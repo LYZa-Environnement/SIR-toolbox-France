@@ -79,7 +79,7 @@ export interface Classement {
 const ELUAT_FAMILLE = 'Lixiviation (éluat)'
 
 /** The soil results of the model as a lab reading, for the ISDI module. */
-function lectureSols(m: Modele, parametres: ParametreSol[]): { lecture: Lecture; ids: { cle: string; forage: string; echantillon: string; nom: string }[] } {
+export function lectureSols(m: Modele, parametres: ParametreSol[]): { lecture: Lecture; ids: { cle: string; forage: string; echantillon: string; nom: string }[] } {
   const params: Parametre[] = parametres.map((p) => ({
     cle: p.cle,
     famille: p.eluat ? ELUAT_FAMILLE : p.famille,

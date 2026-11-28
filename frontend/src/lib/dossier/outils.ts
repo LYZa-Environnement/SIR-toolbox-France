@@ -22,6 +22,7 @@ export const OUTILS_DOSSIER: Record<string, OutilDossier> = {
   'interpretation-pfas': { titre: 'Interprétation PFAS', route: '/interpretation-pfas' },
   chromatogrammes: { titre: 'Chromatogrammes hydrocarbures', route: '/chromatogrammes' },
   'modele-3d': { titre: 'Modèle 3D du site', route: '/modele-3d' },
+  'zone-source': { titre: 'Pollution concentrée et terres', route: '/zone-source' },
   'conformite-rejets': { titre: 'Conformité des rejets', route: '/conformite-rejets' },
   'verification-livrables': { titre: 'Vérification de livrables SSP', route: '/verification-livrables' },
 }

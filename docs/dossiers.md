@@ -49,6 +49,7 @@ n'est envoyé à un serveur : le partage passe par la synchronisation OneDrive.
   interpretation-pfas.json
   chromatogrammes.json
   modele-3d.json          fichiers déposés dans Modèle 3D, coordonnées saisies, formations, schéma conceptuel, réglages
+  zone-source.json        pollution concentrée : réglages, seuil retenu, critères des filières, installations, prix
   conformite-rejets.json
   verification-livrables.json
   sources/                fichiers déposés dans les outils, copiés tels quels
@@ -60,7 +61,8 @@ n'est envoyé à un serveur : le partage passe par la synchronisation OneDrive.
 - **Modèle 3D du site** relit les fichiers de Logs de forage, Suivi temporel
   et Résultats labo (sans les modifier), les points d'investigation et les
   parcelles du site pour les réunir dans une même vue ; il n'enregistre que
-  ce qui lui est propre.
+  ce qui lui est propre. **Pollution concentrée et terres** relit de même les
+  sols de Logs de forage et de Résultats labo.
 - **Le site** est saisi une fois, dans l'Assistant Site Setting, et repris
   par Réseaux (point de recherche), Création maillage (parcelles, quand le
   maillage est vide) et Données environnementales (carte centrée, emprise

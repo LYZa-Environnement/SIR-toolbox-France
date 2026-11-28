@@ -14,6 +14,7 @@ const Chromatogrammes = lazy(() => import('./pages/Chromatogrammes'))
 const Reseaux = lazy(() => import('./pages/Reseaux'))
 const Modele3D = lazy(() => import('./pages/Modele3D'))
 const Localisations = lazy(() => import('./pages/Localisations'))
+const ZoneSource = lazy(() => import('./pages/ZoneSource'))
 
 export default function App() {
   return (
@@ -30,6 +31,7 @@ export default function App() {
         <Route path="/reseaux" element={<Reseaux />} />
         <Route path="/modele-3d" element={<Modele3D />} />
         <Route path="/points" element={<Localisations />} />
+        <Route path="/zone-source" element={<ZoneSource />} />
         {/* Conditions de la nappe now lives in Résultats labo (groundwater). */}
         <Route path="/conditions-nappe" element={<Navigate to="/resultats-labo" replace />} />
         <Route path="/declaration-iota" element={<Navigate to="/verification-livrables" replace />} />

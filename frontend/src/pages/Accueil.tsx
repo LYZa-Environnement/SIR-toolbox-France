@@ -126,7 +126,7 @@ const CATEGORIES: Categorie[] = [
     id: 'synthese',
     titre: 'Synthèse et modèle conceptuel',
     etape: 'Synthétiser',
-    description: 'Réunir les logs, la géologie, les eaux souterraines et les résultats du dossier dans une même vue, pour lire le site comme un tout.',
+    description: 'Réunir les logs, la géologie, les eaux souterraines et les résultats du dossier dans une même vue, pour lire le site comme un tout, puis délimiter les pollutions concentrées et préparer le plan de gestion.',
     outils: [
       {
         titre: 'Modèle 3D du site',
@@ -135,6 +135,14 @@ const CATEGORIES: Categorie[] = [
           'Formations géologiques continues dans les parcelles du site, nappe krigée et isopièzes à chaque date, panache et son évolution, terres par filière, gaz du sol, schéma conceptuel : on choisit ce qu’on affiche, on coupe, on compare deux dates.',
         points: ['Reprend Logs de forage, Suivi temporel, Résultats labo et le site du dossier', 'Krigeage et incertitude, relief IGN, BD TOPO, carte géologique BRGM'],
         route: '/modele-3d',
+      },
+      {
+        titre: 'Pollution concentrée et terres',
+        accroche: 'Plan de gestion, bilan coûts-avantages',
+        description:
+          'Délimitez la pollution concentrée des sols : distribution des concentrations, polygones de Thiessen par tranche de profondeur, bilan massique et courbe de Pareto, seuil de coupure. Puis les volumes par tranche et par filière (ISDI, ISDI+, biocentre, ISDND, ISDD, traitement thermique), les installations les plus proches et les coûts.',
+        points: ['Méthodologie nationale SSP 2017, § 3.2.1', 'Installations classées Géorisques, distances par la route IGN, export Excel'],
+        route: '/zone-source',
       },
     ],
   },

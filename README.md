@@ -28,6 +28,7 @@ dans `docs/`.
 | | [Interprétation PFAS](docs/interpretation-pfas.md) | Somme des 20, profils, indicateurs, pistes de sources, références |
 | | [Lecture des chromatogrammes](docs/chromatogrammes.md) | Chromatogrammes d'hydrocarbures C10–C40 (PDF, capture, CSV), étalons C10/C40, HAP et BTEX du laboratoire : produit, origine, biodégradation, âge approché, comparaison d'échantillons (démarche BRGM RP-64174-FR) |
 | 4. Synthèse et modèle conceptuel | [Modèle 3D du site](docs/modele-3d.md) | Logs, géologie, eaux, sols et gaz du sol du dossier en 3D : formations continues dans les parcelles du site, nappe krigée et isopièzes, panache et son évolution, terres par filière (ISDI, ISDND, ISDD), schéma conceptuel exportable, comparaison de dates, forage virtuel |
+| | [Pollution concentrée et terres](docs/zone-source.md) | Délimitation de la pollution concentrée des sols (méthodologie 2017, § 3.2.1) : distribution, polygones de Thiessen par tranche de profondeur, bilan massique et courbe de Pareto, seuil de coupure ; volumes par tranche et filière (ISDI, ISDI+, biocentre, ISDND, ISDD, traitement thermique), installations les plus proches (Géorisques), coûts pour le bilan coûts-avantages |
 | 5. Contrôle de conformité | [Conformité des rejets](docs/conformite-rejets.md) | Rejets air / eau et arrêté du 2 février 1998 |
 | | [Vérification de livrables SSP](docs/verification-livrables.md) | ATTES, IOTA, NF X31-620, référentiel LNE SSP |
 
