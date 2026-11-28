@@ -15,14 +15,15 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { CSS2DObject, CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js'
-import type { Batiment } from '../../lib/modele3d/cibles.ts'
+import { hauteurDessinee, type Batiment } from '../../lib/modele3d/cibles.ts'
 import { ORDRE_FILIERES, FILIERES, type VolumesFilieres } from '../../lib/modele3d/filieres.ts'
 import { pasRond, valeurEn, type Grille } from '../../lib/modele3d/interpolation.ts'
 import { CLASSES_LITHO } from '../../lib/modele3d/lithologie.ts'
-import type { Proposition, SegmentBord } from '../../lib/modele3d/delimitation.ts'
+import type { Proposition } from '../../lib/modele3d/delimitation.ts'
 import type { Enveloppe, Modele, Nappe } from '../../lib/modele3d/modele.ts'
 import { USAGES } from '../../lib/modele3d/usages.ts'
-import { facesBlocs, geometrieFormation, grilleEnGeometrie, type Faces } from './geometries.ts'
+import { graduations as ticks, type Verticale } from '../../lib/modele3d/verticale.ts'
+import { facesBlocs, geometrieBatiment, geometrieFormation, grilleEnGeometrie, solDessine, type Faces } from './geometries.ts'
 
 export type Selection =
   | { type: 'point'; cle: string }
@@ -127,8 +128,6 @@ const COULEUR_NAPPE = '#3d8fd1'
 const COULEUR_CREPINE = '#1f4e8c'
 const COULEUR_SELECTION = '#00c896'
 const COULEUR_PROPOSITION = '#6a3fb5'
-const COULEUR_BORD = '#2f8f5b'
-const COULEUR_BORD_OUVERT = '#b3261e'
 
 const estVisible = (o: THREE.Object3D | null): boolean => {
   for (let x = o; x; x = x.parent) if (!x.visible) return false
@@ -187,6 +186,11 @@ export class Rendu3D {
   private appui: { x: number; y: number } | null = null
   private outil: Outil = 'selection'
   private mesure: THREE.Vector3[] = []
+  /** Heights read as elevations or as depths below the ground (the frame's ticks). */
+  private lecture: Verticale = 'ngf'
+  /** Buildings shown: their geometry follows the exaggerated ground, rebuilt when it changes. */
+  private batimentsCourants: { liste: Batiment[]; surSite: (b: Batiment) => boolean; voisinsEnVolume: boolean } | null = null
+  private selectionCourante: Selection | null = null
 
   constructor(conteneur: HTMLElement, rappels: Rappels) {
     this.conteneur = conteneur
@@ -422,6 +426,7 @@ export class Rendu3D {
     this.listeReperes = []
     this.enveloppeCourante = null
     this.filieresCourantes = null
+    this.batimentsCourants = null
     this.etiquettesParCle.clear()
     if (this.halo) this.monde.remove(this.halo)
     this.halo = null
@@ -600,16 +605,22 @@ export class Rendu3D {
       this.groupes.cadre.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(ligne), new THREE.LineBasicMaterial({ color: '#0d2421' })))
     }
 
-    // Elevation ticks on the south-west edge.
-    const pas = pasRond((z1 - z0) / 5)
-    for (let z = Math.ceil(z0 / pas) * pas; z <= z1 + 1e-6; z += pas) {
+    // Elevation ticks on the south-west edge: elevations, or depths below the ground at that corner.
+    const solCoin = valeurEn(m.sol, e.xmin, e.ymin)
+    for (const t of ticks(m, this.lecture, z0, z1, solCoin, pasRond((z1 - z0) / 5))) {
       const div = document.createElement('div')
       div.className = 'm3d-graduation'
-      div.textContent = m.relatif ? `${fr(z)} m` : `${fr(z)} m NGF`
+      div.textContent = t.texte
       const o = new CSS2DObject(div)
       o.center.set(1.08, 0.5)
       this.graduations.add(o)
-      this.placer(o, e.xmin, e.ymin, z)
+      this.placer(o, e.xmin, e.ymin, t.z)
+    }
+    if (this.lecture === 'profondeur' && !m.relatif) {
+      // The depths count from the ground at the corner: a tick on the ground says so.
+      const sol = new THREE.Mesh(new THREE.SphereGeometry(this.rayon * 0.9, 10, 8), new THREE.MeshBasicMaterial({ color: '#0d2421' }))
+      this.graduations.add(sol)
+      this.placer(sol, e.xmin, e.ymin, solCoin)
     }
     // Distances along the south edge.
     const pasX = pasRond((e.xmax - e.xmin) / 5)
@@ -645,9 +656,25 @@ export class Rendu3D {
     this.monde.position.y = -this.modele.zmin * e
     for (const r of this.listeReperes) r.objet.position.copy(this.vers(r.x, r.y, r.z))
     this.controles.target.set(cible.x, yAvant * e, cible.z)
+    // The buildings stand on the stretched ground: built again, with their highlight.
+    if (this.batimentsCourants) {
+      this.construireBatiments()
+      this.selectionner(this.selectionCourante)
+    }
     this.effacerMesure()
     this.appliquerCoupe()
     this.controles.update()
+    this.dessiner()
+  }
+
+  /** Heights read as elevations (m NGF) or depths below the ground: the frame's ticks follow. */
+  verticale(v: Verticale) {
+    if (v === this.lecture) return
+    this.lecture = v
+    if (!this.modele) return
+    this.vider(this.groupes.cadre)
+    this.vider(this.graduations)
+    this.construireCadre()
     this.dessiner()
   }
 
@@ -828,7 +855,8 @@ export class Rendu3D {
       const s = l.segments[Math.floor(l.segments.length / 2)]
       const div = document.createElement('div')
       div.className = 'm3d-isopieze'
-      div.textContent = m.relatif ? `${fr(l.niveau)}` : `${fr(l.niveau)} m`
+      // Heads: in elevation whatever the reading of the heights, said so when the frame shows depths.
+      div.textContent = m.relatif ? `${fr(l.niveau)}` : `${fr(l.niveau)} m${this.lecture === 'profondeur' ? ' NGF' : ''}`
       const o = new CSS2DObject(div)
       // In the stretched group: placed in model units.
       o.position.set((s[0] + s[2]) / 2, l.niveau, -(s[1] + s[3]) / 2)
@@ -838,28 +866,13 @@ export class Rendu3D {
   }
 
   /**
-   * Delineation of the plume: the edge of the sampled wells drawn on the
-   * ground, red where the interpolated plume reaches the comparison value on
-   * it (the plume runs out of the wells there), green elsewhere; the proposed wells
-   * as tubes from the ground to 3 m below the water (6 m without a water
-   * table), labelled N1, N2…
+   * Delineation of the plume: the proposed wells as tubes from the ground to
+   * 3 m below the water (6 m without a water table), labelled N1, N2…
    */
-  delimitation(d: { bord: SegmentBord[]; propositions: Proposition[] } | null) {
+  delimitation(d: { propositions: Proposition[] } | null) {
     this.vider(this.groupes.delimitation)
     const m = this.modele
     if (!m || !d) return this.dessiner()
-    // On the ground: a plan outline, continuous whatever the reach of the water table.
-    const z = (x: number, y: number) => valeurEn(m.sol, x, y)
-    const traits: Record<string, number[]> = { [COULEUR_BORD]: [], [COULEUR_BORD_OUVERT]: [] }
-    for (const s of d.bord) traits[s.depasse ? COULEUR_BORD_OUVERT : COULEUR_BORD].push(s.x1, z(s.x1, s.y1) + 0.08, -s.y1, s.x2, z(s.x2, s.y2) + 0.08, -s.y2)
-    for (const [couleur, pos] of Object.entries(traits)) {
-      if (!pos.length) continue
-      const geo = new THREE.BufferGeometry()
-      geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
-      const mat = new THREE.LineBasicMaterial({ color: couleur })
-      mat.clippingPlanes = this.plans
-      this.groupes.delimitation.add(new THREE.LineSegments(geo, mat))
-    }
     const r = this.rayon
     for (const p of d.propositions) {
       const sol = valeurEn(m.sol, p.x, p.y)
@@ -1006,39 +1019,47 @@ export class Rendu3D {
 
   /**
    * Buildings (BD TOPO), coloured by their use (usages.ts): raised to their
-   * height (unstretched, standing on the ground), the roof in the colour of
-   * the secondary use when it differs. Those of the site are see-through
-   * (the boreholes drilled inside them stay visible); the neighbours are
-   * raised too, or drawn as flat footprints when they would hide the ground.
+   * height (LiDAR HD when read, else BD TOPO; unstretched), the roof in the
+   * colour of the secondary use when it differs. Each stands on the ground
+   * and is never cut by it: its walls go down to the ground along every
+   * edge, its roof stands its height above the highest ground under it
+   * (geometrieBatiment). Those of the site are see-through (the boreholes
+   * drilled inside them stay visible); the neighbours are raised too, or
+   * laid on the ground as flat footprints when they would hide it.
    */
   batiments(liste: Batiment[], surSite: (b: Batiment) => boolean, voisinsEnVolume: boolean) {
+    this.batimentsCourants = { liste, surSite, voisinsEnVolume }
+    this.construireBatiments()
+    this.dessiner()
+  }
+
+  private construireBatiments() {
     this.vider(this.groupes.batiments)
     const m = this.modele
-    if (!m) return
+    const c = this.batimentsCourants
+    if (!m || !c) return
     const e = m.emprise
+    const sol = (x: number, y: number) => solDessine(m.sol, x, y)
+    const pas = Math.max(0.5, Math.min(m.sol.dx, m.sol.dy) / 3)
     const arete = this.materiau('arete-batiment', () => new THREE.LineBasicMaterial({ color: '#3d3a35', transparent: true, opacity: 0.45 }))
-    liste.forEach((b, i) => {
+    c.liste.forEach((b, i) => {
       const pts = b.anneau.filter(([x, y]) => x > e.xmin - 50 && x < e.xmax + 50 && y > e.ymin - 50 && y < e.ymax + 50)
       if (pts.length < 3) return
-      const cx = pts.reduce((s, p) => s + p[0], 0) / pts.length
-      const cy = pts.reduce((s, p) => s + p[1], 0) / pts.length
-      const forme = new THREE.Shape(b.anneau.map(([x, y]) => new THREE.Vector2(x - cx, y - cy)))
-      const site = surSite(b)
-      const volume = site || voisinsEnVolume
-      const geo = new THREE.ExtrudeGeometry(forme, { depth: volume ? (b.hauteur ?? 6) : 0.4, bevelEnabled: false })
-      geo.rotateX(-Math.PI / 2)
+      const site = c.surSite(b)
+      const volume = site || c.voisinsEnVolume
+      const g = geometrieBatiment(b.anneau, sol, volume ? hauteurDessinee(b).hauteur : 0.4, this.exag, pas, !volume, noeudsSous(m.sol, b.anneau))
+      if (!g) return
       const opacite = site ? 0.7 : volume ? 1 : 0.8
-      const murs = this.lambert(USAGES[b.categorie].couleur, opacite, site)
-      // ExtrudeGeometry: group 0 the caps (roof and floor), group 1 the walls.
-      const toit = volume && b.secondaire ? this.lambert(USAGES[b.secondaire].couleur, opacite, site) : murs
-      const mesh = new THREE.Mesh(geo, [toit, murs])
+      const murs = this.lambert(USAGES[b.categorie].couleur, opacite, true)
+      // Group 0 the roof, group 1 the walls.
+      const toit = volume && b.secondaire ? this.lambert(USAGES[b.secondaire].couleur, opacite, true) : murs
+      const mesh = new THREE.Mesh(g.geometrie, [toit, murs])
       mesh.userData.selection = { type: 'batiment', index: i } satisfies Selection
       mesh.renderOrder = 4
-      if (volume) mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, 30), arete))
+      if (volume) mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(g.geometrie, 30), arete))
       this.groupes.batiments.add(mesh)
-      this.placer(mesh, cx, cy, valeurEn(m.sol, cx, cy))
+      this.placer(mesh, g.cx, g.cy, g.zRef)
     })
-    this.dessiner()
   }
 
   /** Watercourses draped on the ground, within the extent. */
@@ -1223,6 +1244,7 @@ export class Rendu3D {
 
   /** Highlights the selected borehole or well (a ring around it, its label stressed and kept in front). */
   selectionner(s: Selection | null) {
+    this.selectionCourante = s
     if (this.halo) {
       this.halo.parent?.remove(this.halo)
       this.halo.traverse((o) => {
@@ -1367,6 +1389,19 @@ export class Rendu3D {
     this.bulle.remove()
     this.echelle.remove()
   }
+}
+
+/** Nodes of a grid within the bounding box of a ring: where the drawn ground may peak under a building. */
+function noeudsSous(g: Grille, anneau: [number, number][]): [number, number][] {
+  const xs = anneau.map((p) => p[0])
+  const ys = anneau.map((p) => p[1])
+  const i0 = Math.max(0, Math.ceil((Math.min(...xs) - g.x0) / g.dx))
+  const i1 = Math.min(g.nx - 1, Math.floor((Math.max(...xs) - g.x0) / g.dx))
+  const j0 = Math.max(0, Math.ceil((Math.min(...ys) - g.y0) / g.dy))
+  const j1 = Math.min(g.ny - 1, Math.floor((Math.max(...ys) - g.y0) / g.dy))
+  const out: [number, number][] = []
+  for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) out.push([g.x0 + i * g.dx, g.y0 + j * g.dy])
+  return out
 }
 
 /** Labels kept first: the selected point, then the monitoring wells, then the other screened points. */

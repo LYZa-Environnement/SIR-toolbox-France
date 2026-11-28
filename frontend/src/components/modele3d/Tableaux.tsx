@@ -1,5 +1,5 @@
 import type { Tendance } from '../../lib/modele3d/calcul'
-import type { Batiment } from '../../lib/modele3d/cibles'
+import { etatLidar, hauteurDessinee, type Batiment } from '../../lib/modele3d/cibles'
 import { couleurValeur, type Echelle } from '../../lib/modele3d/couleurs'
 import { fr, frM } from '../../lib/modele3d/format'
 import type { Modele, Nappe, Panache, PointSol } from '../../lib/modele3d/modele'
@@ -7,6 +7,7 @@ import { CLASSES } from '../../lib/suivi/analyse'
 import { formatDate } from '../../lib/suivi/dates'
 import type { Compose } from '../../lib/suivi/modele'
 import { USAGES } from '../../lib/modele3d/usages'
+import { cote, type Verticale } from '../../lib/modele3d/verticale'
 
 interface Props {
   modele: Modele
@@ -25,6 +26,10 @@ interface Props {
   /** Buildings of the BD TOPO with their place (on the site, up- or downstream), or null when the layer is off. */
   batiments: { b: Batiment; index: number; site: boolean; position: 'aval' | 'amont' | 'lateral' | null }[] | null
   surBatiment: (index: number) => void
+  /** Takes a building out of the view and the conceptual model. */
+  surRetirerBatiment: (index: number) => void
+  /** Heights read as elevations or depths below the ground. */
+  verticale: Verticale
 }
 
 /** The values shown in the view, as tables: water levels and concentrations of the date, soil results, buildings and their uses. */
@@ -60,7 +65,7 @@ export default function Tableaux(props: Props) {
                     return (
                       <tr key={p.cle}>
                         <th scope="row">{p.nom}</th>
-                        <td>{c ? (modele.relatif ? `${frM(-c.charge)} sous le sol` : `${fr(c.charge)} m NGF`) : '–'}</td>
+                        <td>{c ? cote(modele, props.verticale, c.charge, p.zSol) : '–'}</td>
                         <td>{c?.profondeur != null ? frM(c.profondeur) : '–'}</td>
                         {etapeA && <td>{c && ca ? `${c.charge - ca.charge >= 0 ? '+' : '−'}${frM(Math.abs(c.charge - ca.charge))}` : '–'}</td>}
                         {compose && (
@@ -140,6 +145,7 @@ export default function Tableaux(props: Props) {
                     <th>Emplacement</th>
                     <th>Hauteur</th>
                     <th>Logements</th>
+                    <th />
                   </tr>
                 </thead>
                 <tbody>
@@ -157,8 +163,17 @@ export default function Tableaux(props: Props) {
                         {l.b.nature && !/^indiff/i.test(l.b.nature) ? ` · ${l.b.nature}` : ''}
                       </td>
                       <td>{[l.site ? 'Sur le site' : 'Voisin', l.position && !l.site ? l.position.replace('lateral', 'latéral') : ''].filter(Boolean).join(', ')}</td>
-                      <td>{l.b.hauteur !== null ? frM(l.b.hauteur) : '–'}</td>
+                      <td>
+                        {hauteurDessinee(l.b).source === 'defaut' ? '–' : frM(hauteurDessinee(l.b).hauteur)}
+                        {hauteurDessinee(l.b).source === 'lidar' && <span className="st-note"> LiDAR HD{l.b.hauteur !== null ? ` (BD TOPO ${frM(l.b.hauteur)})` : ''}</span>}
+                        {etatLidar(l.b) === 'absent' && <span className="st-note"> · aucun bâtiment vu par le LiDAR HD</span>}
+                      </td>
                       <td>{l.b.logements ?? '–'}</td>
+                      <td>
+                        <button type="button" className="btn btn--ghost btn--petit" onClick={() => props.surRetirerBatiment(l.index)} aria-label="Retirer ce bâtiment de la vue et du schéma conceptuel">
+                          Retirer
+                        </button>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -166,7 +181,8 @@ export default function Tableaux(props: Props) {
             </div>
             <p className="st-note">
               Usages de la BD TOPO® (IGN), issus des Fichiers fonciers : à confirmer par la visite du site et de ses abords. Amont, aval : d’après le sens d’écoulement de la
-              dernière campagne, depuis le centre des ouvrages.
+              dernière campagne, depuis le centre des ouvrages. Hauteur : 90e centile du modèle numérique de hauteur LiDAR HD (IGN) dans l’emprise, sinon celle de la BD
+              TOPO. Un bâtiment retiré sort de la vue et du schéma conceptuel (rétabli depuis l’onglet Calques).
             </p>
           </>
         )}

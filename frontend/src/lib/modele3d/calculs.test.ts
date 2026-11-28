@@ -458,7 +458,7 @@ describe('délimitation du panache', () => {
     expect(versDirection(gauche.azimut)).toBe('l’est')
     expect(r.cotes.find((c) => c.cote === 'aval')!.temoins[0].nom).toBe('PZ4')
     expect(r.cotes.find((c) => c.cote === 'amont')!.temoins[0].nom).toBe('PZ1')
-    expect(r.partBord).toBeGreaterThan(0)
+    expect(r).not.toHaveProperty('bord')
     const ps = [...r.probabilite!].filter(Number.isFinite)
     expect(Math.min(...ps)).toBeGreaterThanOrEqual(0)
     expect(Math.max(...ps)).toBeLessThanOrEqual(1)

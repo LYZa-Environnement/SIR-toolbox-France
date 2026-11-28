@@ -11,15 +11,20 @@
 import { bboxToPolygon, fromLambert93, toLambert93, type Bbox } from '../geo.ts'
 import { fetchPrelevements } from '../hubeau.ts'
 import { requete } from '../reseau.ts'
+import { hauteurDansEmprise, type HauteurLidar, type RasterLidar } from './lidar.ts'
 import type { Modele } from './modele.ts'
 import { classerBatiment, type Classement } from './usages.ts'
 
 const WFS = 'https://apicarto.ign.fr/api/wfs-geoportail/search'
 
 export interface Batiment extends Classement {
+  /** BD TOPO identifier (`cleabs`, a part number added for a multipolygon), stable from one session to the next. */
+  id: string
   anneau: [number, number][]
   /** Height (m), when BD TOPO gives it. */
   hauteur: number | null
+  /** Height read in the LiDAR HD height model inside the footprint, once loaded (null: not read, or too few pixels). */
+  lidar?: HauteurLidar | null
   /** Main and secondary use as written (« Résidentiel, Commercial et services »), or « Indifférencié ». */
   usage: string
   /** BD TOPO `nature` (« Indifférenciée », « Industriel, agricole ou commercial »…), or null. */
@@ -35,14 +40,17 @@ const entier = (v: unknown) => {
   return Number.isFinite(n) && n >= 0 ? Math.round(n) : null
 }
 
-/** A building from the properties of a BD TOPO feature. */
-export function lireBatiment(anneau: [number, number][], p: Record<string, unknown>): Batiment {
+/** A building from the properties of a BD TOPO feature; `id` defaults to its `cleabs`, else its centre. */
+export function lireBatiment(anneau: [number, number][], p: Record<string, unknown>, id?: string): Batiment {
   const usage1 = texte(p.usage_1)
   const usage2 = texte(p.usage_2)
   const nature = texte(p.nature)
   const logements = entier(p.nombre_de_logements)
   const h = typeof p.hauteur === 'number' ? p.hauteur : Number(p.hauteur)
+  const cx = anneau.reduce((s, c) => s + c[0], 0) / Math.max(1, anneau.length)
+  const cy = anneau.reduce((s, c) => s + c[1], 0) / Math.max(1, anneau.length)
   return {
+    id: id ?? texte(p.cleabs) ?? `centre:${cx.toFixed(1)},${cy.toFixed(1)}`,
     anneau,
     hauteur: Number.isFinite(h) && h > 0 ? h : null,
     usage: [usage1, usage2].filter(Boolean).join(', ') || 'Indifférencié',
@@ -108,12 +116,14 @@ export async function chargerCibles(m: Modele): Promise<Cibles> {
           const g = f.geometry
           const p = f.properties ?? {}
           const polys = g?.type === 'Polygon' ? [g.coordinates as number[][][]] : g?.type === 'MultiPolygon' ? (g.coordinates as number[][][][]) : []
-          return polys.map((poly) =>
-            lireBatiment(
-              poly[0].map((c) => versLocal(m, [c[0], c[1]])),
-              p,
-            ),
-          )
+          // The identifier of the BD TOPO, else the Lambert 93 centre of the first ring (the local frame moves with the model).
+          const cle = texte(p.cleabs)
+          return polys.map((poly, k) => {
+            const anneau = poly[0].map((c) => versLocal(m, [c[0], c[1]]))
+            const [x, y] = toLambert93(poly[0][0][1], poly[0][0][0])
+            const id = cle ? (k ? `${cle}:${k}` : cle) : `l93:${Math.round(x)},${Math.round(y)}:${k}`
+            return lireBatiment(anneau, p, id)
+          })
         }),
       )
       .catch((e) => {
@@ -147,4 +157,29 @@ export async function chargerCibles(m: Modele): Promise<Cibles> {
     }),
   ])
   return { batiments, coursDEau, prelevements, erreurs }
+}
+
+/** Height below which the LiDAR is taken to see no building there (demolished, or a mismatch of the footprint). */
+export const HAUTEUR_LIDAR_MIN = 1.5
+
+/**
+ * The buildings with their height read in the LiDAR HD height model (MNH,
+ * Lambert 93 raster): 90th percentile of the pixels inside the footprint
+ * (local ring + the model's origin).
+ */
+export function hauteursLidar(batiments: Batiment[], r: RasterLidar, origine: { x: number; y: number }): Batiment[] {
+  return batiments.map((b) => ({ ...b, lidar: hauteurDansEmprise(r, b.anneau.map(([x, y]) => [x + origine.x, y + origine.y] as [number, number])) }))
+}
+
+/** What the LiDAR says of a building: its height, none seen there, or not read. */
+export function etatLidar(b: Batiment): 'lu' | 'absent' | null {
+  if (!b.lidar) return null
+  return b.lidar.hauteur >= HAUTEUR_LIDAR_MIN ? 'lu' : 'absent'
+}
+
+/** Height drawn: the LiDAR's, else the BD TOPO's, else 6 m. */
+export function hauteurDessinee(b: Batiment): { hauteur: number; source: 'lidar' | 'bdtopo' | 'defaut' } {
+  if (b.lidar && b.lidar.hauteur >= HAUTEUR_LIDAR_MIN) return { hauteur: b.lidar.hauteur, source: 'lidar' }
+  if (b.hauteur !== null) return { hauteur: b.hauteur, source: 'bdtopo' }
+  return { hauteur: 6, source: 'defaut' }
 }

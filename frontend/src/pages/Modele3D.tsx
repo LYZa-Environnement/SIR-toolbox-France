@@ -1,5 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
 import ZoneDepot from '../components/ZoneDepot'
+import CartesParcelle from '../components/modele3d/CartesParcelle'
 import Delimitation from '../components/modele3d/Delimitation'
 import Evolution from '../components/modele3d/Evolution'
 import Fiche, { type ForageVirtuel, type SelectionPage } from '../components/modele3d/Fiche'
@@ -10,6 +11,7 @@ import Legende from '../components/modele3d/Legende'
 import MethodeLimites from '../components/modele3d/Methode'
 import { dansRampe, divergente, RAMPE_INCERTITUDE, RAMPE_PID } from '../components/modele3d/palettes'
 import Points from '../components/modele3d/Points'
+import Rattachements from '../components/modele3d/Rattachements'
 import Schema from '../components/modele3d/Schema'
 import Tableaux from '../components/modele3d/Tableaux'
 import Vue3D from '../components/modele3d/Vue3D'
@@ -22,7 +24,7 @@ import { lireFeuilles, telechargerBlob } from '../lib/fichiers'
 import { jourIso } from '../lib/format'
 import { ringsOfGeometry, toLambert93 } from '../lib/geo'
 import { assembler } from '../lib/modele3d/assemblage'
-import { chargerCibles, type Cibles } from '../lib/modele3d/cibles'
+import { chargerCibles, hauteurDessinee, hauteursLidar, type Cibles } from '../lib/modele3d/cibles'
 import { centreBatiment, centrePoints, positionHydraulique, schemaConceptuel, schemaSvg } from '../lib/modele3d/conceptuel'
 import type { Systeme } from '../lib/modele3d/coordonnees'
 import { couleurChamp, couleurValeur, etendue, type Echelle } from '../lib/modele3d/couleurs'
@@ -33,8 +35,9 @@ import { exemple } from '../lib/modele3d/exemple'
 import { FILIERES, ORDRE_FILIERES } from '../lib/modele3d/filieres'
 import { fr, frM } from '../lib/modele3d/format'
 import { motsCles, type ConfigFormations } from '../lib/modele3d/formations'
-import { chargerMnt, FONDS, urlFond, type FondSol } from '../lib/modele3d/ign'
-import { valeurEn, type Grille } from '../lib/modele3d/interpolation'
+import { chargerMnt, FONDS, LIBELLES_RELIEF, urlFond, type FondSol, type Relief } from '../lib/modele3d/ign'
+import { valeurEn } from '../lib/modele3d/interpolation'
+import { chargerLidar, type RasterLidar } from '../lib/modele3d/lidar'
 import { LIBELLES_METHODE, type Methode } from '../lib/modele3d/krigeage'
 import { CLASSES_LITHO } from '../lib/modele3d/lithologie'
 import { lireClasseurLogs } from '../lib/modele3d/logs'
@@ -50,11 +53,15 @@ import {
   pointsSol,
   predicatEmprise,
   relevesSansCampagne,
+  type Modele,
   type Representation,
   type SaisiePoint,
 } from '../lib/modele3d/modele'
+import { candidatsRattachement, type LienEau } from '../lib/modele3d/rattachements'
+import { composesADessiner } from '../lib/modele3d/parcelle'
 import type { Source } from '../lib/modele3d/types'
 import { compterUsages, ORDRE_USAGES, USAGES } from '../lib/modele3d/usages'
+import { cote, LIBELLES_VERTICALE, type Verticale } from '../lib/modele3d/verticale'
 import { valeurGuideEn } from '../lib/resultats/guides'
 import { LectureImpossible } from '../lib/resultats/parse'
 import { CLASSES, reference } from '../lib/suivi/analyse'
@@ -107,6 +114,16 @@ interface Reglages {
   valeursSurvol: boolean
   /** Neighbouring buildings raised to their height (else flat footprints). */
   voisinsEnVolume: boolean
+  /** Buildings taken out of the view and the conceptual model (BD TOPO identifiers). */
+  batimentsRetires: string[]
+  /** Heights read as elevations (m NGF) or depths below the ground. */
+  verticale: Verticale
+  /** Water wells of the monitoring attached to a point with coordinates. */
+  liensEaux: LienEau[]
+  /** Parcel of the maps of concentrations (its identifier), '' for all the site's parcels. */
+  parcelle: string
+  /** Compounds mapped over the parcel; null: the one shown and those above their value. */
+  composesParcelle: string[] | null
   /** Items of the conceptual model kept or set aside by the user. */
   schema: Record<string, boolean>
 }
@@ -167,6 +184,11 @@ const REGLAGES_DEFAUT: Reglages = {
   densite: 1.8,
   valeursSurvol: false,
   voisinsEnVolume: true,
+  batimentsRetires: [],
+  verticale: 'ngf',
+  liensEaux: [],
+  parcelle: '',
+  composesParcelle: null,
   schema: {},
 }
 
@@ -183,7 +205,7 @@ const LIBELLES_COUCHES: [NomCouche, string][] = [
   ['echantillons', 'Échantillons de sol'],
   ['gaz', 'Gaz du sol'],
   ['filieres', 'Terres par filière'],
-  ['delimitation', 'Délimitation du panache (limite des ouvrages, emplacements proposés)'],
+  ['delimitation', 'Délimitation du panache (emplacements proposés)'],
   ['batiments', 'Bâtiments et usages (BD TOPO)'],
   ['coursdeau', 'Cours d’eau (BD TOPO)'],
   ['etiquettes', 'Noms des forages'],
@@ -266,8 +288,10 @@ function guidesSol(parametres: { cle: string; nom: string; cas: string; unite: s
 }
 
 // Elevation grids and surroundings already fetched, by extent: going back to a dossier asks nothing again.
-const MNT = new Map<string, Grille | null>()
+const MNT = new Map<string, Relief | null>()
 const CIBLES = new Map<string, Cibles>()
+// LiDAR HD height model under the buildings, by extent.
+const MNH = new Map<string, RasterLidar | null>()
 const AUCUNE: Source[] = []
 const AUCUNE_ERREUR: string[] = []
 const RIEN: never[] = []
@@ -356,7 +380,8 @@ export default function Modele3D() {
     () => [...sourcesDossier.filter((s) => !exclues.includes(s.id)), ...(sourceExemple ? [sourceExemple] : []), ...fichiers],
     [sourcesDossier, exclues, sourceExemple, fichiers],
   )
-  const donnees = useMemo(() => (sources.length ? assembler(sources, pointsDossier) : null), [sources, pointsDossier])
+  const liensEaux = reglages.liensEaux
+  const donnees = useMemo(() => (sources.length ? assembler(sources, pointsDossier, liensEaux) : null), [sources, pointsDossier, liensEaux])
   // The parcels of the dossier's site (Lambert 93); else those of a source (the example's).
   const parcellesSite = useMemo(
     () => (siteDossier?.emprise ? ringsOfGeometry(siteDossier.emprise).map((a) => a.map(([lon, lat]) => toLambert93(lat, lon) as [number, number])) : undefined),
@@ -394,9 +419,12 @@ export default function Modele3D() {
       actif = false
     }
   }, [cleMnt])
-  const grilleMnt = cleMnt ? (MNT.get(cleMnt) ?? null) : null
+  const relief = cleMnt ? (MNT.get(cleMnt) ?? null) : null
   const mntPret = !cleMnt || MNT.has(cleMnt) || erreurMnt?.cle === cleMnt
-  const argsModele = useMemo(() => (presente && mntPret ? ([donnees!, { ...optionsBase, mnt: grilleMnt ? { grille: grilleMnt } : null }] as const) : null), [presente, mntPret, donnees, optionsBase, grilleMnt])
+  const argsModele = useMemo(
+    () => (presente && mntPret ? ([donnees!, { ...optionsBase, mnt: relief ? { grille: relief.grille, source: relief.source } : null }] as const) : null),
+    [presente, mntPret, donnees, optionsBase, relief],
+  )
   const calculModele = useCalcul('construireModele', argsModele)
   const modele = calculModele.resultat
   const base = donnees?.base ?? null
@@ -415,8 +443,35 @@ export default function Modele3D() {
       actif = false
     }
   }, [cleEmprise, modele])
-  const ciblesCourantes = cibles && cibles.cle === cleEmprise ? cibles.cibles : null
-  const etatCibles = !modele?.georef ? 'indisponible' : ciblesCourantes ? 'ok' : 'chargement'
+  const ciblesChargees = cibles && cibles.cle === cleEmprise ? cibles.cibles : null
+  const etatCibles = !modele?.georef ? 'indisponible' : ciblesChargees ? 'ok' : 'chargement'
+  // Heights of the buildings in the LiDAR HD height model, fetched when the buildings are shown.
+  const cleMnh = reglages.couches.batiments && ciblesChargees?.batiments.length && cleEmprise ? cleEmprise : null
+  const [etatMnh, setEtatMnh] = useState<{ cle: string; erreur: string | null } | null>(null)
+  useEffect(() => {
+    if (!cleMnh || !modele || MNH.has(cleMnh)) return
+    let actif = true
+    const [x0, y0, x1, y1] = cleMnh.split(',').map(Number)
+    // The buildings are sought 30 m around the extent (cibles.ts).
+    chargerLidar('MNH', x0 - 30, y0 - 30, x1 + 30, y1 + 30, 0.5)
+      .then((r) => {
+        MNH.set(cleMnh, r.couverture > 0.05 ? r : null)
+        if (actif) setEtatMnh({ cle: cleMnh, erreur: r.couverture > 0.05 ? null : 'pas de LiDAR HD sur l’emprise' })
+      })
+      .catch((e) => actif && setEtatMnh({ cle: cleMnh, erreur: (e as Error).message }))
+    return () => {
+      actif = false
+    }
+  }, [cleMnh, modele])
+  const mnh = cleMnh ? (MNH.get(cleMnh) ?? null) : null
+  const erreurMnh = cleMnh && etatMnh?.cle === cleMnh ? etatMnh.erreur : null
+  const chargementMnh = !!cleMnh && !MNH.has(cleMnh) && etatMnh?.cle !== cleMnh
+  const batimentsRetires = reglages.batimentsRetires
+  const ciblesCourantes = useMemo<Cibles | null>(() => {
+    if (!ciblesChargees || !modele) return null
+    const avecLidar = mnh ? hauteursLidar(ciblesChargees.batiments, mnh, modele.origine) : ciblesChargees.batiments
+    return { ...ciblesChargees, batiments: batimentsRetires.length ? avecLidar.filter((b) => !batimentsRetires.includes(b.id)) : avecLidar }
+  }, [ciblesChargees, modele, mnh, batimentsRetires])
   const lignesCoursEau = useMemo(() => ciblesCourantes?.coursDEau.flatMap((c) => c.lignes) ?? RIEN, [ciblesCourantes])
   // On the site: within its parcels, else between the boreholes.
   const dansSite = useMemo(() => (modele ? predicatEmprise({ ...modele, etendre: false }) : null), [modele])
@@ -727,6 +782,87 @@ export default function Modele3D() {
   )
   const evolution = useCalcul('evolutionPanache', argsEvolution).resultat
 
+  // ---- Concentrations over the parcel ------------------------------------------------------------
+  const parcellesDossier = useMemo(() => siteDossier?.parcelles ?? [], [siteDossier])
+  const zoneCarte = useMemo(() => {
+    if (!modele) return null
+    const o = modele.origine
+    const versLocal = (a: [number, number][]) => a.map(([lon, lat]) => {
+      const [x, y] = toLambert93(lat, lon)
+      return [x - o.x, y - o.y] as [number, number]
+    })
+    if (modele.georef && parcellesDossier.length) {
+      const choisies = reglages.parcelle ? parcellesDossier.filter((p) => p.idu === reglages.parcelle) : []
+      const liste = choisies.length ? choisies : parcellesDossier
+      return {
+        anneaux: liste.flatMap((p) => ringsOfGeometry(p.geometry).map((a) => versLocal(a as [number, number][]))),
+        libelle: liste.length === 1 ? libelleParcelle(liste[0]) : `${liste.length} parcelles du site`,
+      }
+    }
+    if (modele.georef && siteDossier?.emprise) return { anneaux: ringsOfGeometry(siteDossier.emprise).map((a) => versLocal(a as [number, number][])), libelle: 'emprise du site' }
+    if (modele.parcelles) return { anneaux: modele.parcelles, libelle: 'parcelles du site' }
+    // No parcel: the wells' surroundings, within the reach of the interpolation.
+    const places = modele.points.filter((p) => p.place && p.ouvrage)
+    if (!places.length) return null
+    const d = Math.max(10, modele.portee / 2)
+    const [x0, x1, y0, y1] = [Math.min(...places.map((p) => p.x)) - d, Math.max(...places.map((p) => p.x)) + d, Math.min(...places.map((p) => p.y)) - d, Math.max(...places.map((p) => p.y)) + d]
+    return {
+      anneaux: [
+        [
+          [x0, y0],
+          [x1, y0],
+          [x1, y1],
+          [x0, y1],
+        ] as [number, number][],
+      ],
+      libelle: 'abords des ouvrages (pas de parcelle du site)',
+    }
+  }, [modele, parcellesDossier, siteDossier, reglages.parcelle])
+  const referenceDe = useCallback(
+    (cle: string) => {
+      const k = base?.composes.find((x) => x.cle === cle)
+      return k && corrections && !k.terrain ? (reference(k, corrections)?.valeur ?? null) : null
+    },
+    [base, corrections],
+  )
+  const composesCarte = useMemo(() => {
+    if (!base || !campagne) return RIEN as string[]
+    const choisis = reglages.composesParcelle ?? composesADessiner(base, campagne, referenceDe, cleCompose)
+    return choisis.filter((c) => base.composes.some((x) => x.cle === c))
+  }, [base, campagne, reglages.composesParcelle, referenceDe, cleCompose])
+  // Compounds that can be mapped at the campaign: quantified at a well with coordinates at least.
+  const composesQuantifies = useMemo(() => {
+    if (!base || !campagne || !modele) return []
+    const places = new Set(modele.points.filter((p) => p.place).map((p) => p.cle))
+    const cles = new Set(base.resultats.filter((r) => r.campagne === campagne && !r.exclu && !r.inferieur && places.has(r.ouvrage)).map((r) => r.compose))
+    return base.composes.filter((c) => cles.has(c.cle) || composesCarte.includes(c.cle))
+  }, [base, campagne, modele, composesCarte])
+  const argsCartes = useMemo(
+    () =>
+      modele && base && campagne && zoneCarte && composesCarte.length
+        ? ([
+            modele,
+            base,
+            composesCarte.map((c) => ({ cle: c, reference: referenceDe(c), lineaire: !!base.composes.find((x) => x.cle === c)?.terrain })),
+            campagne,
+            zoneCarte.anneaux,
+            { anisotropie: optionsPanache.anisotropie, garder: optionsPanache.garder },
+          ] as const)
+        : null,
+    [modele, base, campagne, zoneCarte, composesCarte, referenceDe, optionsPanache],
+  )
+  const calculCartes = useCalcul('cartesParcelle', argsCartes)
+  const echellesCartes = useMemo(() => {
+    const e: Record<string, Echelle> = {}
+    for (const c of composesCarte) {
+      const k = base?.composes.find((x) => x.cle === c)
+      if (!k || !base) continue
+      const lineaire = !!k.terrain
+      e[c] = { reference: lineaire ? null : referenceDe(c), lineaire, ...etendue(base.resultats.filter((r) => r.compose === c && !r.exclu), lineaire) }
+    }
+    return e
+  }, [composesCarte, base, referenceDe])
+
   // ---- Conceptual model --------------------------------------------------------------------
   const schema = useMemo(
     () =>
@@ -759,6 +895,23 @@ export default function Modele3D() {
       })
       .sort((a, b) => Number(b.site) - Number(a.site) || ORDRE_USAGES.indexOf(a.b.categorie) - ORDRE_USAGES.indexOf(b.b.categorie) || a.distance - b.distance)
   }, [modele, ciblesCourantes, nappeSchema, batimentSurSite])
+  // A building taken out (demolished, beside the point): out of the view, the tables and the conceptual model.
+  const retirerBatiment = useCallback(
+    (index: number) => {
+      const b = ciblesCourantes?.batiments[index]
+      if (!b) return
+      setReglages((r) => ({ ...r, batimentsRetires: [...new Set([...r.batimentsRetires, b.id])] }))
+      setSelection(null)
+    },
+    [ciblesCourantes],
+  )
+
+  // ---- Water wells and the points they are drawn at ----------------------------------------------
+  const candidats = useMemo(() => (modele && donnees ? candidatsRattachement(modele, donnees.pointsDossier) : []), [modele, donnees])
+  const ouvragesSansCoordonnees = useMemo(
+    () => (modele && base ? base.ouvrages.filter((w) => !w.exclu && !modele.points.find((p) => p.cle === w.cle)?.place).length : 0),
+    [modele, base],
+  )
   const usagesVisibles = useMemo(() => (reglages.couches.batiments && ciblesCourantes?.batiments.length ? compterUsages(ciblesCourantes.batiments) : null), [reglages.couches.batiments, ciblesCourantes])
 
   // ---- View --------------------------------------------------------------------------------
@@ -856,7 +1009,7 @@ export default function Modele3D() {
         if (!p) return ''
         const r = pan?.valeurs.find((x) => x.cle === s.cle)?.resultat
         const c = nappe?.charges.find((x) => x.cle === s.cle)
-        return [p.nom, p.forage?.profondeur ? `${frM(p.forage.profondeur)} de profondeur` : '', c && !modele.relatif ? `eau à ${fr(c.charge)} m NGF` : '', r && compose ? `${compose.nom} : ${r.brut} ${compose.unite}` : '']
+        return [p.nom, p.forage?.profondeur ? `${frM(p.forage.profondeur)} de profondeur` : '', c ? `eau à ${cote(modele, reglages.verticale, c.charge, p.zSol)}` : '', r && compose ? `${compose.nom} : ${r.brut} ${compose.unite}` : '']
           .filter(Boolean)
           .join(' · ')
       }
@@ -864,8 +1017,8 @@ export default function Modele3D() {
         const v = sols.find((x) => x.cle === s.cle && x.echantillon === s.echantillon)
         return v && parametreSol ? `${s.echantillon} · ${parametreSol.nom} : ${v.brut} ${parametreSol.unite}` : s.echantillon
       }
-      if (s.type === 'bloc') return `${CLASSES_LITHO[s.classe]?.libelle ?? s.classe} · ${modele.relatif ? `${frM(-s.z)} sous le sol` : `${fr(s.z)} m NGF`}`
-      if (s.type === 'formation') return `${modele.formations?.formations[s.index]?.nom ?? ''} · ${modele.relatif ? `${frM(-s.z)} sous le sol` : `${fr(s.z)} m NGF`}`
+      if (s.type === 'bloc') return `${CLASSES_LITHO[s.classe]?.libelle ?? s.classe} · ${cote(modele, reglages.verticale, s.z, valeurEn(modele.sol, s.x, s.y))}`
+      if (s.type === 'formation') return `${modele.formations?.formations[s.index]?.nom ?? ''} · ${cote(modele, reglages.verticale, s.z, valeurEn(modele.sol, s.x, s.y))}`
       if (s.type === 'filiere') return FILIERES[ORDRE_FILIERES[s.rang]].libelle
       if (s.type === 'pid') {
         const m = modele.points.find((x) => x.cle === s.cle)?.forage?.pid[s.index]
@@ -882,7 +1035,11 @@ export default function Modele3D() {
       }
       if (s.type === 'batiment') {
         const b = ciblesCourantes?.batiments[s.index]
-        return b ? [USAGES[b.categorie].libelle, b.secondaire ? `et ${USAGES[b.secondaire].libelle.toLowerCase()}` : '', b.logements ? `${b.logements} logement${b.logements > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ') : 'Bâtiment'
+        return b
+          ? [USAGES[b.categorie].libelle, b.secondaire ? `et ${USAGES[b.secondaire].libelle.toLowerCase()}` : '', b.logements ? `${b.logements} logement${b.logements > 1 ? 's' : ''}` : '', `${frM(hauteurDessinee(b).hauteur)} de haut${hauteurDessinee(b).source === 'lidar' ? ' (LiDAR HD)' : ''}`]
+              .filter(Boolean)
+              .join(' · ')
+          : 'Bâtiment'
       }
       if (s.type === 'enveloppe') return parametreSol && seuil ? `${parametreSol.nom} ≥ ${fr(seuil)} ${parametreSol.unite} (interpolé)` : ''
       if (s.type === 'proposition') {
@@ -891,7 +1048,7 @@ export default function Modele3D() {
       }
       return ''
     },
-    [modele, pan, nappe, compose, sols, parametreSol, seuil, donnees, parametreGaz, ciblesCourantes, delimitation],
+    [modele, pan, nappe, compose, sols, parametreSol, seuil, donnees, parametreGaz, ciblesCourantes, delimitation, reglages.verticale],
   )
 
   // ---- Files -------------------------------------------------------------------------------
@@ -968,6 +1125,8 @@ export default function Modele3D() {
     ...(modele?.avertissements ?? []),
     ...(calculModele.erreur ? [`Calcul du modèle : ${calculModele.erreur}`] : []),
     ...(cleMnt && erreurMnt?.cle === cleMnt ? [`Relief IGN indisponible (${erreurMnt.message}) : le sol passe par les cotes des forages.`] : []),
+    ...(relief?.note ? [`Relief : ${relief.note} ; le RGE ALTI® de l’IGN est utilisé à la place du LiDAR HD.`] : []),
+    ...(erreurMnh ? [`Hauteurs des bâtiments : ${erreurMnh} ; celles de la BD TOPO sont dessinées.`] : []),
     ...(etatSol === 'erreur'
       ? [
           reglages.fond === 'geologie' && vignetteKo !== urlSol
@@ -1143,7 +1302,7 @@ export default function Modele3D() {
               <>
                 <p className="m3d-resume" aria-live="polite">
                   {pluriel(modele.points.length, 'point')} · {pluriel(nbForages, 'log')} · {base ? pluriel(base.campagnes.length, 'campagne') : 'pas de suivi des eaux'}
-                  {modele.georef ? ` · Lambert 93${grilleMnt ? ', relief IGN' : ''}` : ' · coordonnées locales'}
+                  {modele.georef ? ` · Lambert 93${relief ? `, relief IGN (${LIBELLES_RELIEF[relief.source]})` : ''}` : ' · coordonnées locales'}
                   {modele.parcelles ? ' · limité aux parcelles du site' : ''} · {LIBELLES_METHODE[modele.methode].toLowerCase()} · exagération ×{exag}
                   {calculModele.enCours ? ' · mise à jour…' : ''}
                 </p>
@@ -1179,6 +1338,20 @@ export default function Modele3D() {
                         </button>
                       ))}
                       <span className="m3d-barre__espace" />
+                      <span className="m3d-barre__titre">Hauteurs</span>
+                      {(Object.keys(LIBELLES_VERTICALE) as Verticale[]).map((v) => (
+                        <button
+                          key={v}
+                          type="button"
+                          className={`btn btn--petit${reglages.verticale === v && !modele.relatif ? '' : ' btn--ghost'}`}
+                          aria-pressed={reglages.verticale === v}
+                          disabled={modele.relatif}
+                          title={modele.relatif ? 'Aucune cote NGF : le modèle est lu en profondeur.' : v === 'ngf' ? 'Cotes en mètres NGF' : 'Profondeurs sous le sol au même endroit'}
+                          onClick={() => regler('verticale', v)}
+                        >
+                          {v === 'ngf' ? 'Cote NGF' : 'Profondeur'}
+                        </button>
+                      ))}
                       <span className="m3d-barre__titre">Outil</span>
                       {(
                         [
@@ -1200,6 +1373,7 @@ export default function Modele3D() {
                       ecart={reglages.ecart}
                       points={pointsVisibles}
                       coupe={coupe}
+                      verticale={modele.relatif ? 'profondeur' : reglages.verticale}
                       fond={urlSol}
                       opaciteSol={reglages.opaciteSol}
                       nappe={nappe}
@@ -1236,7 +1410,7 @@ export default function Modele3D() {
                         comparaison={etapeA ? (comparaisonConc ? 'concentration' : 'charge') : null}
                         incertitude={!etapeA && reglages.incertitude && !(reglages.probabilite && delimitation?.probabilite) && !!nappe?.incertitude}
                         probabilite={!etapeA && reglages.probabilite && !!delimitation?.probabilite ? (refEaux?.valeur ?? null) : null}
-                        delimitation={reglages.couches.delimitation && !!delimitation && (delimitation.bord.length > 0 || delimitation.propositions.length > 0)}
+                        delimitation={reglages.couches.delimitation && !!delimitation && delimitation.propositions.length > 0}
                         parametre={reglages.couches.echantillons ? parametreSol : null}
                         echelleSol={echelleSol}
                         gaz={reglages.couches.gaz ? parametreGaz : null}
@@ -1284,6 +1458,8 @@ export default function Modele3D() {
                           referenceEaux={refEaux?.valeur ?? null}
                           virtuel={virtuel}
                           lienLog={lienLog}
+                          verticale={reglages.verticale}
+                          surRetirerBatiment={retirerBatiment}
                           surFermer={() => setSelection(null)}
                         />
                       )}
@@ -1335,8 +1511,23 @@ export default function Modele3D() {
                                     ? 'Bâtiments : coordonnées en Lambert 93 nécessaires.'
                                     : etatCibles === 'chargement'
                                       ? 'Recherche des bâtiments…'
-                                      : `${ciblesCourantes?.batiments.length ? pluriel(ciblesCourantes.batiments.length, 'bâtiment') : 'Aucun bâtiment'} de la BD TOPO, colorés par usage ; ceux du site en transparence.`}
+                                      : `${ciblesCourantes?.batiments.length ? pluriel(ciblesCourantes.batiments.length, 'bâtiment') : 'Aucun bâtiment'} de la BD TOPO, colorés par usage ; ceux du site en transparence ; posés sur le sol, jamais coupés par lui.`}
+                                  {etatCibles === 'ok' &&
+                                    (chargementMnh
+                                      ? ' Lecture des hauteurs dans le LiDAR HD…'
+                                      : mnh && ciblesCourantes
+                                        ? ` Hauteurs : LiDAR HD de l’IGN pour ${pluriel(ciblesCourantes.batiments.filter((b) => hauteurDessinee(b).source === 'lidar').length, 'bâtiment')}, BD TOPO sinon.`
+                                        : '')}
                                 </p>
+                                {batimentsRetires.length > 0 && (
+                                  <p className="st-note">
+                                    {pluriel(batimentsRetires.length, 'bâtiment')} retiré{batimentsRetires.length > 1 ? 's' : ''} de la vue et du schéma conceptuel.{' '}
+                                    <button type="button" className="m3d-lien" onClick={() => regler('batimentsRetires', [])}>
+                                      Tout rétablir
+                                    </button>
+                                  </p>
+                                )}
+                                <p className="st-note">Pour retirer un bâtiment (démoli, hors sujet) : cliquez-le, puis « Retirer » dans sa fiche, ou dans le tableau des bâtiments.</p>
                               </div>
                             )}
                           </Fragment>
@@ -1600,7 +1791,7 @@ export default function Modele3D() {
                         {reglages.coupe.axe !== 'aucune' && bornesCoupe && (
                           <div className="m3d-sous">
                             <label className="champ">
-                              <span>{libelleCoupe(reglages.coupe.axe, coupe.valeur, bornesCoupe, modele.relatif)}</span>
+                              <span>{libelleCoupe(reglages.coupe.axe, coupe.valeur, bornesCoupe, modele, reglages.verticale)}</span>
                               <input
                                 type="range"
                                 min={bornesCoupe[reglages.coupe.axe][0]}
@@ -1660,7 +1851,19 @@ export default function Modele3D() {
                             ))}
                           </ul>
                         </fieldset>
-                        <button type="button" className="btn btn--ghost btn--petit" onClick={() => setReglages((r) => ({ ...REGLAGES_DEFAUT, saisies: r.saisies, formations: r.formations, systeme: r.systeme, schema: r.schema, hydro: r.hydro }))}>
+                        <button type="button" className="btn btn--ghost btn--petit" onClick={() =>
+                            setReglages((r) => ({
+                              ...REGLAGES_DEFAUT,
+                              saisies: r.saisies,
+                              formations: r.formations,
+                              systeme: r.systeme,
+                              schema: r.schema,
+                              hydro: r.hydro,
+                              liensEaux: r.liensEaux,
+                              batimentsRetires: r.batimentsRetires,
+                              verticale: r.verticale,
+                            }))
+                          }>
                           Réglages de vue par défaut
                         </button>
                       </fieldset>
@@ -1715,6 +1918,75 @@ export default function Modele3D() {
                   </details>
                 )}
 
+                {base && base.campagnes.length > 0 && zoneCarte && (
+                  <details className="m3d-tableaux" open>
+                    <summary>
+                      Concentrations dans la nappe sur la parcelle
+                      {etape ? ` · ${etape.libelle}` : ''}
+                    </summary>
+                    <p className="st-note">
+                      Champ interpolé comme le panache de la vue 3D ({LIBELLES_METHODE[modele.methode].toLowerCase()} sur le logarithme des concentrations, la moitié de la LQ pour
+                      un résultat non quantifié{hydro.anisotropie && avalDelimitation !== null ? ', étiré dans le sens de l’écoulement' : ''}
+                      {hydro.limiterAquifere && masque ? ', limité à l’aquifère' : ''}), lu sur la parcelle à la campagne choisie dans la frise. Seulement entre les ouvrages et à
+                      moins de {fr(Math.max(modele.portee, 20))} m d’eux : au-delà, rien n’est estimé. Une lecture du modèle pour situer le panache dans la parcelle, pas une
+                      mesure.
+                    </p>
+                    <div className="m3d-cartes__choix">
+                      {modele.georef && parcellesDossier.length > 1 && (
+                        <label className="champ">
+                          <span>Parcelle</span>
+                          <select value={reglages.parcelle} onChange={(e) => regler('parcelle', e.target.value)}>
+                            <option value="">Toutes les parcelles du site ({parcellesDossier.length})</option>
+                            {parcellesDossier.map((p) => (
+                              <option key={p.idu} value={p.idu}>
+                                {libelleParcelle(p)}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      )}
+                      {composesQuantifies.length > 0 && (
+                        <details className="m3d-cartes__composes">
+                          <summary>
+                            Composés cartographiés ({composesCarte.length}){reglages.composesParcelle === null ? ' · le composé affiché et ceux au-dessus de leur valeur de comparaison' : ''}
+                          </summary>
+                          <ul>
+                            {composesQuantifies.map((c) => (
+                              <li key={c.cle}>
+                                <label className="st-coche">
+                                  <input
+                                    type="checkbox"
+                                    checked={composesCarte.includes(c.cle)}
+                                    onChange={(e) => regler('composesParcelle', e.target.checked ? [...composesCarte, c.cle] : composesCarte.filter((x) => x !== c.cle))}
+                                  />{' '}
+                                  {c.nom}
+                                </label>
+                              </li>
+                            ))}
+                          </ul>
+                          {reglages.composesParcelle !== null && (
+                            <button type="button" className="m3d-lien" onClick={() => regler('composesParcelle', null)}>
+                              Revenir au choix automatique
+                            </button>
+                          )}
+                        </details>
+                      )}
+                    </div>
+                    {!campagne ? (
+                      <p className="st-note">Choisissez dans la frise une campagne d’analyses (la date affichée n’a que des niveaux d’eau).</p>
+                    ) : !composesCarte.length ? (
+                      <p className="st-note">Choisissez un composé (onglet Eaux, ou la liste ci-dessus).</p>
+                    ) : calculCartes.resultat?.length ? (
+                      <CartesParcelle cartes={calculCartes.resultat} composes={base.composes} echelles={echellesCartes} anneaux={zoneCarte.anneaux} parcelle={zoneCarte.libelle} date={etape?.libelle ?? ''} />
+                    ) : calculCartes.enCours ? (
+                      <p className="st-note">Calcul…</p>
+                    ) : (
+                      <p className="st-note">Aucun ouvrage placé n’a de résultat pour ces composés à cette campagne.</p>
+                    )}
+                    {calculCartes.erreur && <p className="alerte">Cartes : {calculCartes.erreur}</p>}
+                  </details>
+                )}
+
                 {filieres && <Filieres filieres={filieres} densite={reglages.densite} surDensite={(v) => regler('densite', v)} />}
 
                 {schema && (
@@ -1735,6 +2007,24 @@ export default function Modele3D() {
                   <details className="m3d-tableaux">
                     <summary>Formations géologiques</summary>
                     <Formations config={modele.configFormations} motsCles={motsClesLogs} volumes={modele.formations.volumes} surChange={(c) => regler('formations', c)} />
+                  </details>
+                )}
+
+                {base && base.ouvrages.length > 0 && (
+                  <details className="m3d-tableaux" open={ouvragesSansCoordonnees > 0 || undefined}>
+                    <summary>
+                      Échantillons d’eau et ouvrages
+                      {ouvragesSansCoordonnees > 0 ? ` · ${pluriel(ouvragesSansCoordonnees, 'ouvrage')} sans coordonnées` : ''}
+                      {liensEaux.length ? ` · ${pluriel(liensEaux.length, 'rattachement')}` : ''}
+                    </summary>
+                    <Rattachements
+                      modele={modele}
+                      base={base}
+                      liens={liensEaux}
+                      candidats={candidats}
+                      surLier={(l) => regler('liensEaux', [...liensEaux.filter((x) => x.de !== l.de), l])}
+                      surDelier={(de) => regler('liensEaux', liensEaux.filter((x) => x.de !== de))}
+                    />
                   </details>
                 )}
 
@@ -1770,6 +2060,8 @@ export default function Modele3D() {
                   echelleSol={echelleSol}
                   batiments={reglages.couches.batiments ? lignesBatiments : null}
                   surBatiment={(index) => setSelection({ type: 'batiment', index })}
+                  surRetirerBatiment={retirerBatiment}
+                  verticale={reglages.verticale}
                 />
 
                 <MethodeLimites />
@@ -1785,8 +2077,15 @@ export default function Modele3D() {
 const ROSE = ['le nord', 'le nord-est', 'l’est', 'le sud-est', 'le sud', 'le sud-ouest', 'l’ouest', 'le nord-ouest']
 const direction = (azimut: number) => `${ROSE[Math.round(azimut / 45) % 8]} (${Math.round(azimut)}°)`
 
-function libelleCoupe(axe: 'x' | 'y' | 'z', v: number, bornes: Record<'x' | 'y' | 'z', [number, number]>, relatif: boolean): string {
-  if (axe === 'z') return relatif ? `À ${frM(-v)} sous le sol` : `À ${fr(v)} m NGF`
+function libelleCoupe(axe: 'x' | 'y' | 'z', v: number, bornes: Record<'x' | 'y' | 'z', [number, number]>, m: Modele, verticale: Verticale): string {
+  if (axe === 'z') {
+    if (m.relatif) return `À ${frM(-v)} sous le sol`
+    if (verticale === 'ngf') return `À ${fr(v)} m NGF`
+    // A horizontal plane: its depth below the mean ground of the points.
+    const places = m.points.filter((p) => p.place)
+    const sol = places.length ? places.reduce((s, p) => s + p.zSol, 0) / places.length : valeurEn(m.sol, 0, 0)
+    return `À ${cote(m, 'profondeur', v, sol)} moyen des forages (${fr(v)} m NGF)`
+  }
   const d = v - bornes[axe][0]
   return axe === 'x' ? `À ${frM(d)} du bord ouest` : `À ${frM(d)} du bord sud`
 }
@@ -1800,4 +2099,10 @@ function groupes<T extends { famille: string }>(liste: T[]): [string, T[]][] {
     m.get(f)!.push(x)
   }
   return [...m]
+}
+
+/** « Parcelle AB 123 (Lyon) », from the cadastre's fields. */
+function libelleParcelle(p: { idu: string; section: string | null; numero: string | null; commune: string | null }): string {
+  const ref = p.section && p.numero ? `${p.section} ${p.numero.replace(/^0+/, '')}` : p.idu
+  return `parcelle ${ref}${p.commune ? ` (${p.commune})` : ''}`
 }

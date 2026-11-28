@@ -1,14 +1,16 @@
 import type { MesureGaz } from '../../lib/modele3d/assemblage'
 import type { Tendance } from '../../lib/modele3d/calcul'
-import type { Batiment } from '../../lib/modele3d/cibles'
+import { etatLidar, hauteurDessinee, type Batiment } from '../../lib/modele3d/cibles'
 import { couleurValeur, type Echelle } from '../../lib/modele3d/couleurs'
 import { versDirection, type Proposition } from '../../lib/modele3d/delimitation'
 import { FILIERES, ORDRE_FILIERES, type VolumesFilieres } from '../../lib/modele3d/filieres'
 import { fr, frM } from '../../lib/modele3d/format'
+import { valeurEn } from '../../lib/modele3d/interpolation'
 import { CLASSES_LITHO } from '../../lib/modele3d/lithologie'
 import { chronique, LIBELLES_ORIGINE_CHARGE, LIBELLES_ORIGINE_Z, type Enveloppe, type Modele, type Nappe } from '../../lib/modele3d/modele'
 import type { ParametreSol } from '../../lib/modele3d/types'
 import { USAGES } from '../../lib/modele3d/usages'
+import { cote, type Verticale } from '../../lib/modele3d/verticale'
 import { LIBELLES_POSITION } from '../../lib/resultats/expert/amontAval'
 import { CLASSES } from '../../lib/suivi/analyse'
 import { formatDate } from '../../lib/suivi/dates'
@@ -56,6 +58,10 @@ interface Props {
   referenceEaux: number | null
   virtuel: ForageVirtuel | null
   lienLog: (nom: string) => string
+  /** Heights read as elevations or depths below the ground. */
+  verticale: Verticale
+  /** Takes a building out of the view and the conceptual model. */
+  surRetirerBatiment: (index: number) => void
   surFermer: () => void
 }
 
@@ -70,12 +76,12 @@ export default function Fiche(p: Props) {
       {s.type === 'point' && <FichePoint {...p} cle={s.cle} />}
       {s.type === 'echantillon' && <FicheEchantillon {...p} cle={s.cle} echantillon={s.echantillon} />}
       {s.type === 'bloc' && <FicheBloc {...p} classe={s.classe} x={s.x} y={s.y} z={s.z} />}
-      {s.type === 'formation' && <FicheFormation {...p} index={s.index} z={s.z} />}
+      {s.type === 'formation' && <FicheFormation {...p} index={s.index} x={s.x} y={s.y} z={s.z} />}
       {s.type === 'enveloppe' && (
         <>
           <h3>Sols au-dessus du seuil</h3>
           <p>
-            {p.parametreSol?.nom} ≥ {fr(p.seuil)} {p.parametreSol?.unite} à {fr(s.z)} m{p.modele.relatif ? '' : ' NGF'}.
+            {p.parametreSol?.nom} ≥ {fr(p.seuil)} {p.parametreSol?.unite} à {cote(p.modele, p.verticale, s.z, valeurEn(p.modele.sol, s.x, s.y), true)}.
           </p>
           {p.enveloppe && (
             <p>
@@ -91,7 +97,7 @@ export default function Fiche(p: Props) {
             <span className="m3d-pastille m3d-pastille--grande" style={{ background: FILIERES[ORDRE_FILIERES[s.rang]].couleur }} aria-hidden="true" />
             {FILIERES[ORDRE_FILIERES[s.rang]].libelle}
           </h3>
-          <p className="m3d-fiche__nature">Terres à {fr(s.z)} m{p.modele.relatif ? '' : ' NGF'} : filière de l’échantillon le plus proche</p>
+          <p className="m3d-fiche__nature">Terres à {cote(p.modele, p.verticale, s.z, valeurEn(p.modele.sol, s.x, s.y))} : filière de l’échantillon le plus proche</p>
           {p.filieres && <p>Volume de la filière dans le site : {fr(p.filieres.volumes[ORDRE_FILIERES[s.rang]])} m³.</p>}
           <p className="st-note">Orientation d’après l’annexe II de l’arrêté du 12 décembre 2014 et les seuils de lixiviation de la décision 2003/33/CE : l’exploitant du site receveur a le dernier mot.</p>
         </>
@@ -99,15 +105,17 @@ export default function Fiche(p: Props) {
       {s.type === 'pid' && <FichePid {...p} cle={s.cle} index={s.index} />}
       {s.type === 'observation' && <FicheObservation {...p} cle={s.cle} index={s.index} />}
       {s.type === 'gaz' && <FicheGaz {...p} cle={s.cle} />}
-      {s.type === 'batiment' && p.batiments[s.index] && <FicheBatiment b={p.batiments[s.index]} />}
+      {s.type === 'batiment' && p.batiments[s.index] && <FicheBatiment b={p.batiments[s.index]} surRetirer={() => p.surRetirerBatiment(s.index)} />}
       {s.type === 'proposition' && <FicheProposition {...p} rang={s.rang} />}
       {s.type === 'virtuel' && p.virtuel && <FicheVirtuelle {...p} v={p.virtuel} />}
     </aside>
   )
 }
 
-function FicheBatiment({ b }: { b: Batiment }) {
+function FicheBatiment({ b, surRetirer }: { b: Batiment; surRetirer: () => void }) {
   const u = USAGES[b.categorie]
+  const h = hauteurDessinee(b)
+  const lidar = etatLidar(b)
   return (
     <>
       <h3>
@@ -148,9 +156,33 @@ function FicheBatiment({ b }: { b: Batiment }) {
           </>
         )}
         <dt>Hauteur</dt>
-        <dd>{b.hauteur !== null ? frM(b.hauteur) : 'non renseignée (6 m dessinés)'}</dd>
+        <dd>
+          {h.source === 'lidar' ? (
+            <>
+              {frM(h.hauteur)} <span className="st-note">(LiDAR HD, 90e centile sur {b.lidar!.pixels} points ; médiane {frM(b.lidar!.mediane)})</span>
+            </>
+          ) : h.source === 'bdtopo' ? (
+            <>
+              {frM(h.hauteur)} <span className="st-note">(BD TOPO)</span>
+            </>
+          ) : (
+            'non renseignée (6 m dessinés)'
+          )}
+        </dd>
+        {h.source === 'lidar' && b.hauteur !== null && (
+          <>
+            <dt>BD TOPO</dt>
+            <dd>{frM(b.hauteur)}</dd>
+          </>
+        )}
       </dl>
+      {lidar === 'absent' && (
+        <p className="alerte">Le LiDAR HD ne voit pas de bâtiment dans cette emprise (moins de 1,5 m de haut) : démoli depuis, ou emprise décalée ? Hauteur de la BD TOPO dessinée ; à vérifier sur place.</p>
+      )}
       <p className="st-note">Usage issu des Fichiers fonciers par la BD TOPO : à confirmer sur place (visite, enquête de voisinage), notamment la présence d’établissements sensibles.</p>
+      <button type="button" className="btn btn--ghost btn--petit" onClick={surRetirer}>
+        Retirer ce bâtiment de la vue et du schéma
+      </button>
     </>
   )
 }
@@ -206,6 +238,7 @@ function FichePoint(p: Props & { cle: string }) {
             <dt>Crépine</dt>
             <dd>
               {frM(pt.crepine.de)} à {frM(pt.crepine.a)}
+              {p.verticale === 'ngf' && !p.modele.relatif ? ` (${fr(pt.zSol - pt.crepine.de)} à ${fr(pt.zSol - pt.crepine.a)} m NGF)` : ''}
             </dd>
           </>
         )}
@@ -219,8 +252,8 @@ function FichePoint(p: Props & { cle: string }) {
           <>
             <dt>Niveau d’eau</dt>
             <dd>
-              {p.modele.relatif ? `${frM(-charge.charge)} sous le sol` : `${fr(charge.charge)} m NGF`}
-              {charge.profondeur !== null && !p.modele.relatif ? ` (${frM(charge.profondeur)} sous le repère)` : ''}{' '}
+              {cote(p.modele, p.verticale, charge.charge, pt.zSol, true)}
+              {charge.profondeur !== null && !p.modele.relatif ? ` · ${frM(charge.profondeur)} sous le repère` : ''}{' '}
               <span className="st-note">{LIBELLES_ORIGINE_CHARGE[charge.origine]}</span>
             </dd>
           </>
@@ -421,8 +454,8 @@ function FicheBloc(p: Props & { classe: string; x: number; y: number; z: number 
       </h3>
       <p className="m3d-fiche__nature">Bloc du modèle géologique</p>
       <dl className="m3d-fiche__dl">
-        <dt>Cote</dt>
-        <dd>{p.modele.relatif ? `${frM(-p.z)} sous le sol` : `${fr(p.z)} m NGF`}</dd>
+        <dt>{p.verticale === 'profondeur' || p.modele.relatif ? 'Profondeur' : 'Cote'}</dt>
+        <dd>{cote(p.modele, p.verticale, p.z, valeurEn(p.modele.sol, p.x, p.y), true)}</dd>
         {v !== undefined && (
           <>
             <dt>Volume modélisé</dt>
@@ -435,7 +468,7 @@ function FicheBloc(p: Props & { classe: string; x: number; y: number; z: number 
   )
 }
 
-function FicheFormation(p: Props & { index: number; z: number }) {
+function FicheFormation(p: Props & { index: number; x: number; y: number; z: number }) {
   const r = p.modele.formations
   const f = r?.formations[p.index]
   if (!r || !f) return null
@@ -447,7 +480,7 @@ function FicheFormation(p: Props & { index: number; z: number }) {
         {f.nom}
       </h3>
       <p className="m3d-fiche__nature">
-        Formation {p.index + 1} sur {r.formations.length}, à {p.modele.relatif ? `${frM(-p.z)} sous le sol` : `${fr(p.z)} m NGF`}
+        Formation {p.index + 1} sur {r.formations.length}, à {cote(p.modele, p.verticale, p.z, valeurEn(p.modele.sol, p.x, p.y), true)}
       </p>
       <dl className="m3d-fiche__dl">
         <dt>Volume dans le site</dt>
@@ -590,7 +623,18 @@ function FicheVirtuelle(p: Props & { v: ForageVirtuel }) {
             {v.couches.map((c, i) => (
               <tr key={i}>
                 <td className="m3d-num">
-                  {fr(Math.max(0, Math.round((v.sol - c.haut) * 100) / 100))}–{fr(Math.round((v.sol - c.bas) * 100) / 100)} m
+                  {p.verticale === 'ngf' && !p.modele.relatif ? (
+                    <>
+                      {fr(c.haut)} → {fr(c.bas)} m NGF{' '}
+                      <span className="st-note">
+                        ({fr(Math.max(0, Math.round((v.sol - c.haut) * 100) / 100))}–{fr(Math.round((v.sol - c.bas) * 100) / 100)} m)
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      {fr(Math.max(0, Math.round((v.sol - c.haut) * 100) / 100))}–{fr(Math.round((v.sol - c.bas) * 100) / 100)} m
+                    </>
+                  )}
                 </td>
                 <td>
                   <span className="m3d-pastille" style={{ background: c.couleur }} aria-hidden="true" />
@@ -609,7 +653,7 @@ function FicheVirtuelle(p: Props & { v: ForageVirtuel }) {
           <>
             <dt>Nappe</dt>
             <dd>
-              {p.modele.relatif ? `${frM(-v.charge)} sous le sol` : `${fr(v.charge)} m NGF`} ({frM(v.sol - v.charge)} sous le sol)
+              {cote(p.modele, p.verticale, v.charge, v.sol, true)}
               {v.ecartCharge !== null && Number.isFinite(v.ecartCharge) ? ` ± ${fr(v.ecartCharge, 2)} m` : ''}
             </dd>
           </>

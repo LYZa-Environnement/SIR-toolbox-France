@@ -60,7 +60,42 @@ logs n'est pas modifié). Coordonnées : saisies, sinon celles des fichiers,
 sinon celles des points d'investigation du dossier (pas avec des fichiers
 en repère local, sans lien avec le Lambert 93). Cote du sol : saisie,
 sinon celle du log, sinon celle des points d'investigation, sinon le MNT
-IGN (RGE ALTI®) recalé sur les forages, sinon la cote du repère.
+IGN recalé sur les forages, sinon la cote du repère.
+
+**Relief** (`ign.ts`, `lidar.ts`) : le MNT du **LiDAR HD** de l'IGN
+(modèle numérique de terrain, 50 cm), lu en valeurs brutes sur le WMS-R de
+la Géoplateforme (couche
+`IGNF_LIDAR-HD_MNT_ELEVATION.ELEVATIONGRIDCOVERAGE.LAMB93`, format
+`image/x-bil;bits=32` : un flottant 32 bits par pixel, lignes du nord au
+sud, −9999 sans donnée), environ 256 pixels de côté sur l'emprise ; quand il
+couvre moins de 90 % de l'emprise, le RGE ALTI® (service d'altimétrie,
+grille de 14 × 14 points). La source retenue est dite dans le résumé du
+modèle.
+
+**Cotes NGF ou profondeurs** (`verticale.ts`) : boutons « Hauteurs » de la
+barre de la vue. En profondeur, chaque hauteur est lue sous le sol au même
+endroit : graduations du cadre comptées depuis le sol du coin sud-ouest où
+elles sont dressées (« 0 m (sol) », 2 m, 4 m…, repère sur le sol), niveaux
+d'eau, blocs et formations au survol et dans les fiches, forage virtuel,
+tableau des eaux, coupe horizontale (sous le sol moyen des forages, avec sa
+cote) ; la cote NGF suit entre parenthèses dans les fiches. Les isopièzes
+restent des cotes (« 52 m NGF »). Un modèle sans aucune cote est lu en
+profondeur quel que soit le choix.
+
+**Échantillons d'eau et ouvrages** (`rattachements.ts`, section sous la
+vue) : chaque ouvrage du suivi des eaux, ses échantillons et s'il a des
+coordonnées (ceux qui n'en ont pas d'abord, placés hors modèle). Un
+ouvrage se rattache à un ouvrage ou forage du modèle qui a des coordonnées,
+ou à un point d'investigation du dossier ; un ouvrage dont le nom commence
+par celui d'un ouvrage placé suivi d'autre chose qu'un chiffre (« PZ1 bis »
+→ PZ1), ou qui n'en diffère que d'une lettre au même numéro, est proposé.
+Le rattachement passe par ceux de Suivi temporel
+(`Corrections.rattachements`, composés : un échantillon que Suivi temporel
+envoie vers un ouvrage rattaché ici va jusqu'au point, les chaînes sont
+suivies) avant que le suivi soit réuni : résultats et niveaux d'eau suivent
+l'ouvrage, qui prend les coordonnées, les cotes et le log du point. Deux
+échantillons d'une même campagne au même ouvrage : le plus élevé est
+retenu (règle de Suivi temporel). Propre au modèle, annulable.
 
 ## Géologie
 
@@ -115,6 +150,34 @@ quadratique moyen). Inverse distance en option. Références : Matheron
   baisse) ou rapport des concentrations (÷ 10 vert à × 10 rouge), sur la
   surface et les étiquettes.
 
+## Concentrations dans la nappe sur la parcelle
+
+`parcelle.ts`, `CartesParcelle.tsx` (section sous la vue, calcul dans le
+Web Worker) : une carte par composé des concentrations interpolées sur la
+parcelle choisie (une des parcelles du site du dossier, ou toutes ; sinon
+l'emprise du site, les parcelles d'une source, ou à défaut les abords des
+ouvrages), à la campagne de la frise.
+
+- Même champ que le panache de la vue 3D (krigeage du logarithme des
+  concentrations, la moitié de la LQ pour un résultat non quantifié, étiré
+  dans le sens de l'écoulement et limité à l'aquifère selon les réglages de
+  la délimitation), lu sur une grille propre à la parcelle (160 mailles sur
+  son grand côté) plutôt que sur la grille du sol du modèle.
+- Rien n'est estimé au-delà de la portée des ouvrages (entre eux et à moins
+  d'une portée, comme la vue 3D) ni hors de l'aquifère : en gris clair.
+- Couleurs des classes de la vue contre la valeur de comparaison (sans
+  valeur : de la plus faible à la plus forte mesurée) ; isoconcentrations à
+  la moitié de la valeur (tirets), à la valeur (trait épais) et à dix fois
+  la valeur (sans valeur : les puissances de dix) ; ouvrages de la campagne
+  sur la parcelle et à moins d'une demi-parcelle autour, avec leur résultat ;
+  nord et échelle graphique.
+- Surfaces : de la parcelle, estimée, au-dessus de la valeur de comparaison
+  (et sa part de la surface estimée) ; concentrations estimées extrêmes.
+- Composés : celui de l'onglet Eaux, puis ceux qui dépassent leur valeur de
+  comparaison à un ouvrage à cette campagne, le plus fort rapport d'abord
+  (quatre au plus), ou ceux cochés. Image PNG de chaque carte (titre,
+  nord, échelle compris).
+
 ## Délimitation du panache
 
 `delimitation.ts` : le panache est-il délimité par les ouvrages ? Pour le
@@ -134,9 +197,6 @@ vue, calcul dans le Web Worker).
   (au-dessus de la valeur, sans autre ouvrage au-dessus de la valeur
   au-delà) et l'ouvrage qui ferme le plus proche. Un quadrant est convexe :
   les témoins des ouvrages situés plus loin sont aussi ceux de l'ouvrage.
-- **Pourtour des ouvrages** : le long de l'enveloppe convexe des ouvrages
-  analysés, la part où le champ interpolé atteint la valeur ; tracée au sol
-  dans la vue (rouge : le panache sort des ouvrages ; vert : en deçà).
 - **Probabilité de dépassement** à chaque nœud, d'après le krigeage du
   logarithme des concentrations, l'erreur supposée gaussienne :
   P = 1 − Φ((log10 valeur − m) / σ) (Goovaerts, 1997, chapitre 7). Surfaces
@@ -297,6 +357,28 @@ classe est alors signalée comme déduite. Ambre pour l'habitat et violet pour
 l'industrie reprennent les cartes d'occupation du sol (PLU, MOS) ; la palette
 est vérifiée pour les daltonismes sur le fond clair de la vue.
 
+**Hauteurs** (`lidar.ts`) : lues dans le modèle numérique de hauteur du
+LiDAR HD de l'IGN (MNH = MNS − MNT, couche
+`IGNF_LIDAR-HD_MNH_ELEVATION.ELEVATIONGRIDCOVERAGE.LAMB93`, 50 cm), chargé
+à l'affichage des bâtiments sur l'emprise et 30 m autour : 90e centile des
+pixels dont le centre est dans l'emprise du bâtiment (le haut du toit, une
+cheminée ou une antenne écartée), six pixels au moins. Sous 1,5 m, le LiDAR
+ne voit pas de bâtiment (démoli, emprise décalée) : signalé, la hauteur de
+la BD TOPO est gardée. Sinon la BD TOPO, sinon 6 m.
+
+**Posés sur le sol** (`geometries.ts`, `geometrieBatiment`) : chaque
+bâtiment a ses murs jusqu'au sol dessiné de la vue, suivi le long de chaque
+façade (exagération verticale comprise), et son toit à sa hauteur au-dessus
+du point le plus haut du sol sous son emprise (façades, intérieur et nœuds
+du maillage du sol) : le sol ne le coupe jamais. Reconstruit quand
+l'exagération change. Les emprises au sol (option) sont drapées sur le sol.
+
+**Retirer un bâtiment** (démoli, sans rapport) : « Retirer » dans sa fiche
+ou dans le tableau des bâtiments ; il sort de la vue, des tableaux, de la
+légende et du schéma conceptuel ; « Tout rétablir » dans l'onglet Calques.
+Les bâtiments sont reconnus par leur identifiant BD TOPO (`cleabs`), gardé
+dans le dossier.
+
 Dans la vue : calque « Bâtiments et usages » et préréglage du même nom ;
 bâtiments à leur hauteur réelle (sans exagération, 6 m quand elle manque),
 ceux du site en transparence pour voir les forages, les voisins opaques, ou
@@ -328,13 +410,18 @@ campagne). Usages à confirmer par la visite du site et de ses abords.
   tendances, délimitation et verdicts par campagne) dans un Web Worker ;
   blocs réduits à leurs faces visibles. La scène (three.js, `rendu.ts`) est
   chargée à l'affichage de la vue, dans un fichier à part.
+- Hauteurs en cotes NGF ou en profondeurs (boutons « Hauteurs », voir
+  Coordonnées et cotes).
 - Composants de la page : `Legende.tsx`, `Tableaux.tsx`, `Filieres.tsx`,
-  `Methode.tsx`, `Delimitation.tsx`, couleurs dans `palettes.ts`.
+  `Methode.tsx`, `Delimitation.tsx`, `CartesParcelle.tsx`,
+  `Rattachements.tsx`, couleurs dans `palettes.ts`.
 
 Le modèle enregistre dans le dossier (`modele-3d.json`) les fichiers
 déposés dans l'outil, les sources décochées, les coordonnées et cotes
-saisies, le regroupement des formations, les choix du schéma conceptuel et
-les réglages de la vue.
+saisies, les rattachements d'échantillons d'eau, les bâtiments retirés, le
+regroupement des formations, les choix du schéma conceptuel, la parcelle et
+les composés des cartes, et les réglages de la vue (dont cotes NGF ou
+profondeurs).
 
 ## Tests
 
@@ -345,3 +432,12 @@ outils relus après un aller-retour par l'encodage du dossier, fiches de
 prélèvement, tournées sans analyses, emprise des interpolations),
 `usages.test.ts` (classement des usages, usages mixtes et déduits, lecture
 des propriétés de la BD TOPO) ; cibles selon l'usage dans `calculs.test.ts`.
+`rattachements.test.ts` (composition avec Suivi temporel, chaînes,
+propositions, ouvrage rattaché à un forage placé), `verticale.test.ts`
+(cotes et profondeurs, graduations), `lidar.test.ts` (URL, lecture du BIL
+et sans-donnée, grille du relief, hauteur d'un bâtiment calculée à la
+main), `parcelle.test.ts` (surfaces, nœuds non estimés, isoconcentration de
+la valeur, choix des composés) et
+`components/modele3d/geometries.test.ts` (bâtiment sur un sol en pente :
+toit au-dessus du point le plus haut, murs jusqu'au sol, bosse sous
+l'emprise ; sol dessiné par triangles).

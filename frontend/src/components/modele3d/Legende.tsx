@@ -85,14 +85,6 @@ export default function Legende(p: {
               <strong>Délimitation du panache</strong>
               <ul>
                 <li>
-                  <span className="m3d-trait" style={{ background: '#b3261e' }} aria-hidden="true" />
-                  limite des ouvrages franchie par le panache
-                </li>
-                <li>
-                  <span className="m3d-trait" style={{ background: '#2f8f5b' }} aria-hidden="true" />
-                  limite des ouvrages, panache en deçà
-                </li>
-                <li>
                   <span className="m3d-pastille" style={{ background: '#6a3fb5' }} aria-hidden="true" />
                   N1, N2… emplacements proposés
                 </li>

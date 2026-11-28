@@ -61,7 +61,7 @@ export type OrigineZ = 'forage' | 'dossier' | 'mnt' | 'repere' | 'interpole' | '
 export const LIBELLES_ORIGINE_Z: Record<OrigineZ, string> = {
   forage: 'cote du log, onglet Collars',
   dossier: 'points d’investigation du dossier',
-  mnt: 'MNT IGN (RGE ALTI)',
+  mnt: 'MNT IGN (LiDAR HD ou RGE ALTI)',
   repere: 'cote du repère de l’ouvrage (approchée)',
   interpole: 'interpolée entre les forages voisins',
   relatif: 'sans cote : profondeurs comptées depuis le sol',
@@ -118,6 +118,8 @@ export interface Geologie {
 /** A georeferenced elevation grid (IGN), in Lambert 93. */
 export interface Mnt {
   grille: Grille
+  /** LiDAR HD or RGE ALTI®. */
+  source?: 'lidar' | 'rgealti'
 }
 
 export type Representation = 'formations' | 'blocs'
@@ -153,6 +155,8 @@ export interface Modele {
   configFormations: ConfigFormations | null
   /** Horizontal reach of the interpolations from the boreholes (m). */
   portee: number
+  /** Relief the ground follows: IGN's LiDAR HD or RGE ALTI®, or none (the collars). */
+  sourceMnt: 'lidar' | 'rgealti' | null
   avertissements: string[]
 }
 
@@ -461,6 +465,7 @@ export function construireModele(d: Donnees, o: OptionsModele = {}): Modele {
     formations,
     configFormations,
     portee,
+    sourceMnt: mnt ? (mnt.source ?? 'rgealti') : null,
     avertissements,
   }
 }

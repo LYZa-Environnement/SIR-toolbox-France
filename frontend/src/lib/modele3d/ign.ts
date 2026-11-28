@@ -1,7 +1,9 @@
 /**
  * Public maps laid on the model, when its coordinates are in Lambert 93:
- * - the ground's relief from IGN's altimetry service over RGE ALTI® (one
- *   request for a 14 × 14 grid: the service takes up to about 200 points);
+ * - the ground's relief: IGN's LiDAR HD terrain model (lidar.ts, a raster
+ *   of about 256 pixels a side over the extent) where it covers it, else
+ *   the altimetry service over RGE ALTI® (one request for a 14 × 14 grid:
+ *   the service takes up to about 200 points);
  * - images for the ground: IGN orthophotos and Plan IGN (Géoplateforme WMS,
  *   which allows its images to be used in a WebGL scene), and the BRGM
  *   1/50 000 geological map (BD Scan-Géol-50, the layer shown by Données
@@ -11,12 +13,43 @@
 import { fromLambert93 } from '../geo.ts'
 import { requete } from '../reseau.ts'
 import { nouvelleGrille, type Grille } from './interpolation.ts'
+import { chargerLidar, grilleDeRaster } from './lidar.ts'
 
 const ALTI_URL = 'https://data.geopf.fr/altimetrie/1.0/calcul/alti/rest/elevation.json'
 const COTE = 14
 
-/** Elevation grid over a Lambert 93 box; null when the service gives too little. */
-export async function chargerMnt(xmin: number, ymin: number, xmax: number, ymax: number): Promise<Grille | null> {
+export type SourceRelief = 'lidar' | 'rgealti'
+
+export const LIBELLES_RELIEF: Record<SourceRelief, string> = { lidar: 'LiDAR HD', rgealti: 'RGE ALTI®' }
+
+export interface Relief {
+  grille: Grille
+  source: SourceRelief
+  /** Why the LiDAR HD was not used, when it was tried. */
+  note: string | null
+}
+
+/**
+ * The relief over a Lambert 93 box: the LiDAR HD terrain model when it
+ * covers nine tenths of the box at least, else the RGE ALTI®; null when
+ * neither gives enough.
+ */
+export async function chargerMnt(xmin: number, ymin: number, xmax: number, ymax: number): Promise<Relief | null> {
+  let note: string | null = null
+  try {
+    const r = await chargerLidar('MNT', xmin, ymin, xmax, ymax, Math.max(xmax - xmin, ymax - ymin) / 256, 256)
+    const g = grilleDeRaster(r, 0.9)
+    if (g) return { grille: g, source: 'lidar', note: null }
+    note = `LiDAR HD : ${Math.round(r.couverture * 100)} % de l’emprise couverte`
+  } catch (e) {
+    note = (e as Error).message
+  }
+  const g = await chargerRgeAlti(xmin, ymin, xmax, ymax)
+  return g ? { grille: g, source: 'rgealti', note } : null
+}
+
+/** Elevation grid over a Lambert 93 box from the RGE ALTI®; null when the service gives too little. */
+async function chargerRgeAlti(xmin: number, ymin: number, xmax: number, ymax: number): Promise<Grille | null> {
   const g = nouvelleGrille(xmin, ymin, xmax, ymax, COTE, COTE)
   const lats: string[] = []
   const lons: string[] = []

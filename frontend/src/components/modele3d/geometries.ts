@@ -6,7 +6,7 @@
  */
 
 import * as THREE from 'three'
-import type { Grille } from '../../lib/modele3d/interpolation.ts'
+import { dansAnneaux, type Grille } from '../../lib/modele3d/interpolation.ts'
 import { indexBloc, type GrilleBlocs } from '../../lib/modele3d/modele.ts'
 
 /** A grid as a triangulated surface; cells with an invalid corner left out. */
@@ -175,4 +175,123 @@ export function facesBlocs(g: GrilleBlocs, categorie: (idx: number) => number, m
     out.set(c, { geometrie, blocs: Uint32Array.from(e.blocs) })
   }
   return out
+}
+
+/**
+ * Elevation of the drawn ground at (x, y): the plane of the triangle of the
+ * grid's surface (grilleEnGeometrie splits each cell along the diagonal from
+ * (i + 1, j) to (i, j + 1)), clamped to the grid's edges. Unlike the
+ * bilinear value, what the scene shows.
+ */
+export function solDessine(g: Grille, x: number, y: number): number {
+  if (g.nx < 2 || g.ny < 2) return g.valeurs[0]
+  const fi = Math.min(g.nx - 1, Math.max(0, (x - g.x0) / g.dx))
+  const fj = Math.min(g.ny - 1, Math.max(0, (y - g.y0) / g.dy))
+  const i = Math.min(g.nx - 2, Math.floor(fi))
+  const j = Math.min(g.ny - 2, Math.floor(fj))
+  const u = fi - i
+  const w = fj - j
+  const v = (ii: number, jj: number) => g.valeurs[jj * g.nx + ii]
+  const a = v(i, j)
+  const b = v(i + 1, j)
+  const c = v(i, j + 1)
+  const d = v(i + 1, j + 1)
+  return u + w <= 1 ? a + u * (b - a) + w * (c - a) : d + (1 - u) * (c - d) + (1 - w) * (b - d)
+}
+
+export interface GeometrieBatiment {
+  /** Scene units around the anchor: group 0 the roof, group 1 the walls. */
+  geometrie: THREE.BufferGeometry
+  /** Anchor: the footprint's centre, at the highest ground under it. */
+  cx: number
+  cy: number
+  zRef: number
+}
+
+/**
+ * A building standing on the ground, never cut by it: walls from the ground
+ * (followed along every edge, `pas` metres apart, with the scene's vertical
+ * exaggeration) up to a flat roof `hauteur` metres (not exaggerated) above
+ * the highest ground under the footprint — its edge or its inside, sampled
+ * and at the `noeuds` given (the ground mesh's nodes: a surface of
+ * triangles peaks at one of them). `drape`: a slab `hauteur` thick laid on
+ * the ground instead (a flat footprint). Null for a ring of fewer than three
+ * points.
+ */
+export function geometrieBatiment(
+  anneau: [number, number][],
+  sol: (x: number, y: number) => number,
+  hauteur: number,
+  exag: number,
+  pas: number,
+  drape = false,
+  noeuds: [number, number][] = [],
+): GeometrieBatiment | null {
+  const ring = anneau.slice()
+  while (ring.length > 1 && ring[0][0] === ring[ring.length - 1][0] && ring[0][1] === ring[ring.length - 1][1]) ring.pop()
+  if (ring.length < 3) return null
+  // Counter-clockwise in plan (x east, y north): the walls face out.
+  let aire = 0
+  for (let k = 0; k < ring.length; k++) {
+    const [x1, y1] = ring[k]
+    const [x2, y2] = ring[(k + 1) % ring.length]
+    aire += x1 * y2 - x2 * y1
+  }
+  if (Math.abs(aire) < 1e-6) return null
+  if (aire < 0) ring.reverse()
+  const cx = ring.reduce((s, p) => s + p[0], 0) / ring.length
+  const cy = ring.reduce((s, p) => s + p[1], 0) / ring.length
+  // The outline every `pas` metres, so that the walls follow the ground between the corners.
+  const contour: [number, number][] = []
+  for (let k = 0; k < ring.length; k++) {
+    const [x1, y1] = ring[k]
+    const [x2, y2] = ring[(k + 1) % ring.length]
+    const n = Math.max(1, Math.ceil(Math.hypot(x2 - x1, y2 - y1) / pas))
+    for (let t = 0; t < n; t++) contour.push([x1 + ((x2 - x1) * t) / n, y1 + ((y2 - y1) * t) / n])
+  }
+  const zs = contour.map(([x, y]) => sol(x, y))
+  let zRef = Math.max(...zs)
+  // The inside too: a hump of the ground within the footprint.
+  let x0 = Infinity
+  let x1 = -Infinity
+  let y0 = Infinity
+  let y1 = -Infinity
+  for (const [x, y] of ring) [x0, x1, y0, y1] = [Math.min(x0, x), Math.max(x1, x), Math.min(y0, y), Math.max(y1, y)]
+  const pasInterieur = Math.max(pas, (x1 - x0) / 40, (y1 - y0) / 40)
+  for (let y = y0 + pasInterieur / 2; y < y1; y += pasInterieur)
+    for (let x = x0 + pasInterieur / 2; x < x1; x += pasInterieur) if (dansAnneaux([ring], x, y)) zRef = Math.max(zRef, sol(x, y))
+  for (const [x, y] of noeuds) if (x >= x0 && x <= x1 && y >= y0 && y <= y1 && dansAnneaux([ring], x, y)) zRef = Math.max(zRef, sol(x, y))
+  const marge = 0.03
+  const bas = zs.map((z) => (z - zRef) * exag - marge)
+  const haut = drape ? zs.map((z) => (z - zRef) * exag + hauteur) : zs.map(() => hauteur + marge)
+  const X = (k: number) => contour[k][0] - cx
+  const Z = (k: number) => -(contour[k][1] - cy)
+  const pos: number[] = []
+  const triangle = (a: number[], b: number[], c: number[], haut: boolean) => {
+    // Facing up for the roof (its normal's y > 0); the walls are built facing out.
+    const ny = (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2])
+    if (haut && ny < 0) pos.push(...a, ...c, ...b)
+    else pos.push(...a, ...b, ...c)
+  }
+  const faces = THREE.ShapeUtils.triangulateShape(
+    contour.map(([x, y]) => new THREE.Vector2(x, y)),
+    [],
+  )
+  for (const [a, b, c] of faces) triangle([X(a), haut[a], Z(a)], [X(b), haut[b], Z(b)], [X(c), haut[c], Z(c)], true)
+  const toit = pos.length / 3
+  for (let k = 0; k < contour.length; k++) {
+    const l = (k + 1) % contour.length
+    const ab = [X(k), bas[k], Z(k)]
+    const bb = [X(l), bas[l], Z(l)]
+    const bt = [X(l), haut[l], Z(l)]
+    const at = [X(k), haut[k], Z(k)]
+    triangle(ab, bb, bt, false)
+    triangle(ab, bt, at, false)
+  }
+  const geo = new THREE.BufferGeometry()
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  geo.addGroup(0, toit, 0)
+  geo.addGroup(toit, pos.length / 3 - toit, 1)
+  geo.computeVertexNormals()
+  return { geometrie: geo, cx, cy, zRef }
 }

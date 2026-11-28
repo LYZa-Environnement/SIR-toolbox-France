@@ -70,7 +70,6 @@ function verdict(d: Delim, nom: string, unite: string): string {
   const motifs = [
     ...(justes.length ? [`${justes.map(au).join(', ')}, l’ouvrage qui le ferme est entre la moitié de la valeur et la valeur (${ref})`] : []),
     ...(reserves.length ? [`${reserves.map(au).join(', ')}, la crépine de l’ouvrage qui le ferme ne convient pas au comportement du composé`] : []),
-    ...(d.partBord > 0 ? [`le champ interpolé dépasse la valeur sur ${pourcent(d.partBord)} du pourtour des ouvrages`] : []),
   ]
   return `Panache de ${nom} délimité, à confirmer${motifs.length ? ` : ${motifs.join(' ; ')}` : ''}.`
 }
@@ -431,14 +430,11 @@ export default function Delimitation(p: Props) {
               </div>
             </>
           )}
-          <ul className="m3d-delimitation__chiffres">
-            {d.bord.length > 0 && (
-              <li>
-                Pourtour des ouvrages franchi par le panache interpolé : <strong>{pourcent(d.partBord)}</strong> (trait rouge au sol dans la vue)
-              </li>
-            )}
-            {d.aire90 !== null && <li>Dépassement quasi certain (≥ 90 %) sur {surface(d.aire90)}.</li>}
-          </ul>
+          {d.aire90 !== null && (
+            <ul className="m3d-delimitation__chiffres">
+              <li>Dépassement quasi certain (≥ 90 %) sur {surface(d.aire90)}.</li>
+            </ul>
+          )}
           {d.avertissements.length > 0 && (
             <ul className="st-note">
               {d.avertissements.map((a) => (

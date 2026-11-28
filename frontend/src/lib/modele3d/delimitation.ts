@@ -11,9 +11,6 @@
  *   A well not quantified with an LQ above the value says nothing. The
  *   wells of an open side with no other well above the value beyond them
  *   are its front.
- * - edge of the data: along the convex hull of the sampled wells, the
- *   stretches where the interpolated field reaches the value — there the
- *   plume runs out of what the wells see.
  * - probability of exceeding the value at each node, from the kriging of
  *   the log10 of the concentrations, the error taken as Gaussian on the
  *   logarithm (multigaussian reading of the kriging): P = 1 − Φ((log10 v −
@@ -62,7 +59,7 @@ import {
   type HypothesesTransport,
   type Transport,
 } from './hydrogeologie.ts'
-import { dansAnneaux, distancePlusProche, enveloppeConvexe, espacementMedian, transformeur, valeurEn, zoneInterpolee, type Grille, type Plan } from './interpolation.ts'
+import { dansAnneaux, distancePlusProche, espacementMedian, transformeur, valeurEn, zoneInterpolee, type Grille, type Plan } from './interpolation.ts'
 import { ecartsKrigeage, interpolerDans } from './krigeage.ts'
 import { champSurGrille, donneesPanache, nappeCampagne, type Modele, type ValeurPoint } from './modele.ts'
 
@@ -117,17 +114,6 @@ export interface BilanCote {
   temoins: Temoin[]
   /** Wells below the value set aside on that side, and why (screened outside the aquifer). */
   ecartes: { nom: string; motif: string }[]
-}
-
-export interface SegmentBord {
-  x1: number
-  y1: number
-  x2: number
-  y2: number
-  /** The interpolated field reaches the value there. */
-  depasse: boolean
-  /** Side the edge faces (its outward normal). */
-  cote: Cote
 }
 
 export interface Proposition {
@@ -187,9 +173,6 @@ export interface Delimitation {
   depassants: OuvrageDepassant[]
   cotes: BilanCote[]
   verdict: Verdict
-  bord: SegmentBord[]
-  /** Share of the edge of the data where the field reaches the value (0–1). */
-  partBord: number
   /** Probability of exceeding the value at the ground grid's nodes (NaN beyond the wells' reach); null without kriging. */
   probabilite: Float64Array | null
   /** Areas where P ≥ 0.5 and P ≥ 0.9, and the doubtful area Σ min(P, 1 − P) × cell (m²). */
@@ -405,33 +388,6 @@ export function delimiterPanache(m: Modele, base: Base, compose: string, campagn
   }
   const dansAquifere = (x: number, y: number) => !garder || garder[noeud(x, y)] === 1
 
-  // ---- Edge of the data --------------------------------------------------------------------
-  const bord: SegmentBord[] = []
-  const enveloppe = places.length >= 3 ? enveloppeConvexe(places) : []
-  if (interp && enveloppe.length >= 3) {
-    const pas = Math.max(0.5, Math.min(g.dx, g.dy))
-    for (let k = 0; k < enveloppe.length; k++) {
-      const a = enveloppe[k]
-      const b = enveloppe[(k + 1) % enveloppe.length]
-      const ex = b.x - a.x
-      const ey = b.y - a.y
-      // Counter-clockwise hull: the outside is on the right of each edge.
-      const cote = coteDe(ey, -ex, axe)
-      const n = Math.max(1, Math.ceil(Math.hypot(ex, ey) / pas))
-      for (let t = 0; t < n; t++) {
-        const x1 = a.x + (ex * t) / n
-        const y1 = a.y + (ey * t) / n
-        const x2 = a.x + (ex * (t + 1)) / n
-        const y2 = a.y + (ey * (t + 1)) / n
-        const [xm, ym] = [(x1 + x2) / 2, (y1 + y2) / 2]
-        bord.push({ x1, y1, x2, y2, depasse: dansAquifere(xm, ym) && interp.estimer(xm, ym).v >= seuil, cote })
-      }
-    }
-  }
-  const longueur = (t: SegmentBord) => Math.hypot(t.x2 - t.x1, t.y2 - t.y1)
-  const perimetre = bord.reduce((t, x) => t + longueur(x), 0)
-  const partBord = perimetre > 0 ? bord.filter((x) => x.depasse).reduce((t, x) => t + longueur(x), 0) / perimetre : 0
-
   // ---- Probability of exceeding ------------------------------------------------------------
   const cellule = g.dx * g.dy
   let probabilite: Float64Array | null = null
@@ -608,11 +564,9 @@ export function delimiterPanache(m: Modele, base: Base, compose: string, campagn
     ? 'aucun-depassement'
     : cotes.some((x) => x.statut === 'ouvert')
       ? 'non-delimite'
-      : cotes.some((x) => x.statut === 'juste' || x.statut === 'reserve') || partBord > 0
+      : cotes.some((x) => x.statut === 'juste' || x.statut === 'reserve')
         ? 'a-confirmer'
         : 'delimite'
-  if (depassants.length && verdict !== 'non-delimite' && partBord > 0)
-    avertissements.push('Le champ interpolé atteint la valeur de comparaison sur la limite des ouvrages : la délimitation repose sur des ouvrages placés de côté, à confirmer.')
 
   return {
     reference,
@@ -621,8 +575,6 @@ export function delimiterPanache(m: Modele, base: Base, compose: string, campagn
     depassants,
     cotes,
     verdict,
-    bord,
-    partBord,
     probabilite,
     aire50,
     aire90,

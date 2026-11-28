@@ -11,6 +11,7 @@ import { lireProfondeur } from '../resultats/expert/profondeur.ts'
 import { facteurUnite } from '../resultats/guides.ts'
 import { CORRECTIONS_VIDES, construireBase, placerLots, type Base, type CampagneSaisie, type Corrections, type Lot, type Releve } from '../suivi/modele.ts'
 import { cleSol } from './logs.ts'
+import { composerRattachements, type LienEau } from './rattachements.ts'
 import type { EchantillonSol, Forage, LectureSol, OuvrageDecrit, ParametreSol, Source, ValeurSol } from './types.ts'
 
 /** A soil gas result set at a probe, matched with a borehole by name. */
@@ -165,9 +166,10 @@ function rattacherSols(forages: Map<string, Forage>, parametres: Map<string, Par
  * The sources put together. `pointsDossier`: the dossier's investigation
  * points, read by the monitoring as Suivi temporel reads them (measuring
  * point elevations, coordinates when no well has its own) and by the model
- * (coordinates and ground elevations the files do not give).
+ * (coordinates and ground elevations the files do not give). `liens`: water
+ * wells attached in the model to a point with coordinates (rattachements.ts).
  */
-export function assembler(sources: Source[], pointsDossier: PointRepere[] = []): Donnees {
+export function assembler(sources: Source[], pointsDossier: PointRepere[] = [], liens: LienEau[] = []): Donnees {
   const avertissements: string[] = []
   const forages = new Map<string, Forage>()
   const parametres = new Map<string, ParametreSol>()
@@ -194,7 +196,8 @@ export function assembler(sources: Source[], pointsDossier: PointRepere[] = []):
   const lots: Lot[] = eaux.flatMap((e) => e.lots)
   const releves: Releve[] = eaux.flatMap((e) => e.releves)
   const ouvragesDecrits: OuvrageDecrit[] = eaux.flatMap((e) => e.ouvrages)
-  const corrections = eaux.find((e) => e.corrections)?.corrections ?? CORRECTIONS_VIDES
+  const correctionsSuivi = eaux.find((e) => e.corrections)?.corrections ?? CORRECTIONS_VIDES
+  const corrections = liens.length ? { ...correctionsSuivi, rattachements: composerRattachements(correctionsSuivi.rattachements, liens) } : correctionsSuivi
   let campagnes: CampagneSaisie[] = eaux.find((e) => e.campagnes.length)?.campagnes ?? []
   const places = new Set(campagnes.flatMap((c) => c.lots))
   campagnes = placerLots(

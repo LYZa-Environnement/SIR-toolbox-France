@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Batiment } from '../../lib/modele3d/cibles'
-import type { Proposition, SegmentBord } from '../../lib/modele3d/delimitation'
+import type { Proposition } from '../../lib/modele3d/delimitation'
 import type { VolumesFilieres } from '../../lib/modele3d/filieres'
 import type { Enveloppe, Modele, Nappe } from '../../lib/modele3d/modele'
+import type { Verticale } from '../../lib/modele3d/verticale'
 // The scene (three.js, the heaviest part of the page) is loaded when the view is shown: types only here.
 import type { Colonne, Couches, Coupe, Isoligne, MarqueurEaux, MarqueurGaz, MarqueurSol, Mesure, Outil, Rendu3D, Selection } from './rendu'
 
@@ -16,6 +17,8 @@ interface Props {
   /** Boreholes and wells shown (null: all). */
   points: Set<string> | null
   coupe: Coupe
+  /** Heights read as elevations or depths below the ground. */
+  verticale: Verticale
   fond: string | null
   opaciteSol: number
   nappe: Nappe | null
@@ -28,8 +31,8 @@ interface Props {
   pid: { cle: string; index: number; de: number; a: number; couleur: string }[]
   observations: { cle: string; index: number; z: number }[]
   gaz: MarqueurGaz[]
-  /** Edge of the sampled wells and proposed wells (delineation of the plume), or null. */
-  delimitation: { bord: SegmentBord[]; propositions: Proposition[] } | null
+  /** Proposed wells (delineation of the plume), or null. */
+  delimitation: { propositions: Proposition[] } | null
   batiments: Batiment[]
   /** Buildings of the site (see-through), the others opaque. */
   batimentSurSite: (b: Batiment) => boolean
@@ -120,7 +123,8 @@ export default function Vue3D(p: Props) {
     )
   }, [rendu, modele, p.fond])
   useEffect(() => rendu?.nappe(p.nappe, p.couleursNappe, p.marqueursEaux), [rendu, modele, p.nappe, p.couleursNappe, p.marqueursEaux])
-  useEffect(() => rendu?.isolignes(p.isolignes), [rendu, modele, p.isolignes])
+  useEffect(() => rendu?.verticale(p.verticale), [rendu, modele, p.verticale])
+  useEffect(() => rendu?.isolignes(p.isolignes), [rendu, modele, p.isolignes, p.verticale])
   useEffect(() => rendu?.echantillons(p.echantillons), [rendu, modele, p.echantillons])
   useEffect(() => rendu?.enveloppe(p.enveloppe), [rendu, modele, p.enveloppe])
   useEffect(() => rendu?.filieres(p.filieres), [rendu, modele, p.filieres])

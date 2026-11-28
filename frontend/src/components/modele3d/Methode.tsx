@@ -6,7 +6,9 @@ export default function MethodeLimites() {
       <ul>
         <li>
           <strong>Position et cotes</strong> : coordonnées des logs (Collars), sinon du suivi (Ouvrages), sinon saisies ; Lambert 93, coniques conformes CC42 à CC50 ou GPS
-          reconnus et convertis en Lambert 93. Cote du sol du log, sinon du MNT IGN (RGE ALTI®) recalé sur les forages, sinon de la cote du repère de l’ouvrage.
+          reconnus et convertis en Lambert 93. Cote du sol du log, sinon du MNT IGN (LiDAR HD, sinon RGE ALTI®) recalé sur les forages, sinon de la cote du repère de
+          l’ouvrage. Hauteurs lues au choix en cotes NGF ou en profondeurs sous le sol au même endroit. Un échantillon d’eau nommé autrement que son ouvrage se rattache
+          à un ouvrage qui a des coordonnées.
         </li>
         <li>
           <strong>Formations</strong> : mots-clés des logs regroupés en formations ordonnées ; contact entre deux formations lu dans chaque forage, interpolé (krigeage des
@@ -28,7 +30,7 @@ export default function MethodeLimites() {
         </li>
         <li>
           <strong>Délimitation du panache</strong> : autour de chaque ouvrage au-dessus de la valeur de comparaison, quatre quadrants orientés sur l’écoulement, chacun
-          fermé ou non par un ouvrage sous la valeur ; pourtour des ouvrages franchi par le champ interpolé ; probabilité de dépassement tirée du krigeage du logarithme
+          fermé ou non par un ouvrage sous la valeur ; probabilité de dépassement tirée du krigeage du logarithme
           (erreur gaussienne) ; emplacements proposés au-delà des fronts ouverts, puis là où le classement est le plus douteux, la variance de krigeage recalculée avec
           chaque ouvrage ajouté.
         </li>
@@ -49,8 +51,15 @@ export default function MethodeLimites() {
         </li>
         <li>
           <strong>Bâtiments</strong> : BD TOPO® (IGN), usage principal et secondaire issus des Fichiers fonciers ; usage indifférencié complété par le nombre de
-          logements, puis par la nature du bâtiment (signalé comme déduit). Hauteur réelle, sans exagération ; 6 m quand elle manque. À confirmer par la visite du site
-          et de ses abords, en particulier les établissements sensibles (circulaire du 8 février 2007).
+          logements, puis par la nature du bâtiment (signalé comme déduit). Hauteur lue dans le modèle numérique de hauteur LiDAR HD de l’IGN (90e centile dans
+          l’emprise), sinon celle de la BD TOPO, sans exagération ; 6 m quand elle manque. Chaque bâtiment posé sur le sol : murs jusqu’au sol, toit au-dessus du point
+          le plus haut de son emprise. Un bâtiment retiré sort aussi du schéma conceptuel. À confirmer par la visite du site et de ses abords, en particulier les
+          établissements sensibles (circulaire du 8 février 2007).
+        </li>
+        <li>
+          <strong>Concentrations sur la parcelle</strong> : le champ du panache (même interpolation que la vue 3D) lu sur une grille propre à la parcelle choisie ;
+          rien n’est estimé au-delà de la portée des ouvrages ; surfaces au-dessus de la valeur de comparaison et isoconcentrations à la moitié de la valeur, à la
+          valeur et à dix fois la valeur. Une lecture du modèle, pas une mesure.
         </li>
       </ul>
     </details>
