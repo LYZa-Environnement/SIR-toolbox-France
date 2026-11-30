@@ -25,6 +25,8 @@ export default defineConfig({
   // the workflow passes the repository name so a rename needs no edit here.
   base: process.env.GITHUB_PAGES ? `/${process.env.PAGES_BASE ?? 'SIR-toolbox-France'}/` : '/',
   plugins: [react(), dossierAutonome()],
+  // Workers are created as modules (type: 'module') and import code on demand: built as such.
+  worker: { format: 'es' },
   build: {
     rolldownOptions: {
       input: { main: 'index.html', dossier: 'src/dossier-autonome.ts' },

@@ -25,8 +25,6 @@ export default function Legende(p: {
   pid: boolean
   enveloppe: { volume: number } | null
   seuil: number | null
-  /** Groundwater plume in depth: its threshold and volume. */
-  panache3d?: { seuil: number | null; volume: number; unite: string } | null
   /** Buildings shown, by use, or null. */
   usages: [CategorieUsage, number][] | null
   /** Some buildings have a secondary use (their roof). */
@@ -36,7 +34,7 @@ export default function Legende(p: {
   if (p.compose && p.echelleEaux && !p.comparaison) blocs.push({ titre: `Eaux : ${p.compose.nom}`, echelle: p.echelleEaux, unite: p.compose.unite })
   if (p.parametre) blocs.push({ titre: `Sols : ${p.parametre.nom}`, echelle: p.echelleSol, unite: p.parametre.unite })
   if (p.gaz && p.echelleGaz) blocs.push({ titre: `Gaz du sol : ${p.gaz.nom}`, echelle: p.echelleGaz, unite: p.gaz.unite })
-  const vide = !blocs.length && !p.enveloppe && !p.panache3d && !p.comparaison && !p.incertitude && p.probabilite === null && !p.delimitation && !p.filieres && !p.pid && !p.usages
+  const vide = !blocs.length && !p.enveloppe && !p.comparaison && !p.incertitude && p.probabilite === null && !p.delimitation && !p.filieres && !p.pid && !p.usages
   if (vide) return null
   return (
     <div className={`m3d-legende${p.ouverte ? '' : ' m3d-legende--repliee'}`}>
@@ -164,18 +162,6 @@ export default function Legende(p: {
                 ))}
                 {p.mixtes && <li className="st-note">toit : usage secondaire, s’il diffère</li>}
               </ul>
-            </div>
-          )}
-          {p.panache3d?.seuil && p.panache3d.volume > 0 && (
-            <div className="m3d-legende__bloc">
-              <strong>Panache en volume (eaux)</strong>
-              <div>
-                <span className="m3d-pastille" style={{ background: '#f6a46c' }} aria-hidden="true" /> ≥ {fr(p.panache3d.seuil)} {p.panache3d.unite}
-              </div>
-              <div>
-                <span className="m3d-pastille" style={{ background: '#c0461c' }} aria-hidden="true" /> ≥ {fr(p.panache3d.seuil * 10)} {p.panache3d.unite}
-              </div>
-              <span className="st-note">{fr(p.panache3d.volume)} m³ d’aquifère, à la profondeur des prélèvements</span>
             </div>
           )}
           {p.enveloppe && p.seuil && (

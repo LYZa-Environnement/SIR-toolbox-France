@@ -85,15 +85,6 @@ export default function Fiche(p: Props) {
           <p className="st-note">Interpolation inverse distance sur le logarithme des résultats : un ordre de grandeur pour orienter des investigations complémentaires, pas une cubature.</p>
         </>
       )}
-      {s.type === 'panache3d' && (
-        <>
-          <h3>Panache en volume</h3>
-          <p>
-            Concentration interpolée {s.niveau === 2 ? 'au-dessus de dix fois' : 'au-dessus de'} la valeur de comparaison à {fr(s.z)} m{p.modele.relatif ? '' : ' NGF'}.
-          </p>
-          <p className="st-note">Krigeage en trois dimensions des résultats placés à leur profondeur de prélèvement : un ordre de grandeur, pas une cubature.</p>
-        </>
-      )}
       {s.type === 'filiere' && (
         <>
           <h3>

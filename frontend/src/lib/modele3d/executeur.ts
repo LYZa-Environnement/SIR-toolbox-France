@@ -28,8 +28,6 @@ function demarrer(): Worker | null {
     worker.onerror = (e) => {
       for (const a of attentes.values()) a.ko(new Error(e.message || 'calcul interrompu'))
       attentes.clear()
-      // A worker started again holds nothing: everything is sent anew.
-      gardes = []
     }
   } catch {
     indisponible = true
@@ -48,36 +46,8 @@ export function executer<N extends NomCalcul>(nom: N, ...args: Parameters<(typeo
     }
   }
   const id = ++compteur
-  const { envoi, oublier } = preparer(args as unknown[])
   return new Promise<Resultat<N>>((ok, ko) => {
     attentes.set(id, { ok: ok as (r: unknown) => void, ko })
-    w.postMessage({ id, nom, args: envoi, oublier })
+    w.postMessage({ id, nom, args })
   })
-}
-
-// ---- Large arguments sent once ---------------------------------------------------------------
-// The model and the monitoring (millions of results in a large dossier) go to the worker with
-// every calculation; copying them each time blocks the page for seconds. An object already sent
-// is named by its number: the worker keeps the last few.
-
-const GARDES = 8
-let numero = 0
-let gardes: { ref: WeakRef<object>; id: number }[] = []
-
-function preparer(args: unknown[]): { envoi: unknown[]; oublier: number[] } {
-  const oublier: number[] = []
-  const envoi = args.map((a) => {
-    if (!a || typeof a !== 'object' || typeof WeakRef === 'undefined') return a
-    const g = gardes.find((x) => x.ref.deref() === a)
-    if (g) {
-      // Most recently used last.
-      gardes = [...gardes.filter((x) => x !== g), g]
-      return { $sirRef: g.id }
-    }
-    const id = ++numero
-    gardes.push({ ref: new WeakRef(a), id })
-    while (gardes.length > GARDES) oublier.push(gardes.shift()!.id)
-    return { $sirDef: id, v: a }
-  })
-  return { envoi, oublier }
 }
