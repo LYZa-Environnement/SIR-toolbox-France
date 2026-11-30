@@ -1,0 +1,137 @@
+/**
+ * Which investigation point a lab sample belongs to. Labs and field teams
+ * name samples after the point, with something around it: "PZ3-HE",
+ * "ERM_PZ03_260310", "PZ3 (doublon)", "S3-0,5-1", "S3 (0,5-1 m)",
+ * "PA2 CM", "AI1-RDC", "AP20bis 980CW". A sample is matched to the point whose name it
+ * contains — written with any case, separators or leading zeros — and,
+ * among several, to a point of the kind the matrix calls for: a well for
+ * groundwater, a borehole for soils, an air point for indoor air, a soil
+ * gas probe for soil gas. The user can correct a match; the correction is
+ * kept on the dataset.
+ *
+ * Pure.
+ */
+
+import { cleOuvrage } from './controles'
+import type { JeuDonnees, Matrice } from './donnees'
+
+/** A point of the dossier and its kind (as in Points d'investigation). */
+export interface PointRef {
+  nom: string
+  /** piezometre, sondage, gaz-sol, sous-dalle, air, traitement, eau-surface, autre */
+  famille: string
+}
+
+export const LIBELLES_FAMILLE: Record<string, string> = {
+  piezometre: 'piézomètre',
+  sondage: 'sondage de sol',
+  'gaz-sol': 'piézair',
+  'sous-dalle': 'vapor pin',
+  air: "point de prélèvement d'air",
+  traitement: 'ouvrage de traitement',
+  'eau-surface': "point d'eau de surface",
+  autre: 'point',
+}
+
+/** Kinds of points a sample of each matrix is taken from, most likely first. */
+export const FAMILLES_ATTENDUES: Record<Matrice, string[]> = {
+  eau: ['piezometre', 'traitement', 'eau-surface'],
+  // Soil samples are also taken while drilling a well or a soil gas probe.
+  sol: ['sondage', 'piezometre', 'gaz-sol'],
+  gaz: ['gaz-sol', 'sous-dalle'],
+  air: ['air', 'sous-dalle'],
+  rejet: ['traitement'],
+}
+
+/** Kind of a point from its name, when nothing else tells it (usual French prefixes). */
+export function familleParNom(nom: string): string {
+  const n = nom.normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase()
+  if (/^(PZA|PA|PG|PGS|PZR)\s*[-_]?\d/.test(n)) return 'gaz-sol'
+  if (/^(VP|SD|SSD)\s*[-_]?\d/.test(n)) return 'sous-dalle'
+  if (/^(AI|AA|AE|AMB|AIR)\s*[-_]?\d/.test(n)) return 'air'
+  if (/^(PZ|PIEZO|MW|P)\s*[-_]?\d/.test(n)) return 'piezometre'
+  if (/^(S|SC|SD|T|TM|TP|F|BH|SB)\s*[-_]?\d/.test(n)) return 'sondage'
+  return 'autre'
+}
+
+/**
+ * The dossier's points: those of Points d'investigation first (their kind
+ * as read there), then the boreholes of the logs (a well when screened),
+ * then the names met nowhere else are left out.
+ */
+export function referentiel(points: PointRef[], jeux: JeuDonnees[]): PointRef[] {
+  const parCle = new Map<string, PointRef>()
+  for (const p of points) if (!parCle.has(cleOuvrage(p.nom))) parCle.set(cleOuvrage(p.nom), { nom: p.nom, famille: p.famille === 'autre' ? familleParNom(p.nom) : p.famille })
+  for (const j of jeux) {
+    if (j.type !== 'logs') continue
+    for (const nom of j.ouvrages) {
+      const cle = cleOuvrage(nom)
+      if (!parCle.has(cle)) parCle.set(cle, { nom, famille: j.typesOuvrages?.[nom] ?? familleParNom(nom) })
+    }
+  }
+  return [...parCle.values()]
+}
+
+export interface Association {
+  point: string
+  famille: string
+  /** False when the point is not of a kind the matrix calls for, or when two points fit as well. */
+  sur: boolean
+}
+
+const tokens = (nom: string) =>
+  nom
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toUpperCase()
+    .split(/[^A-Z0-9]+/)
+    .filter(Boolean)
+
+/** Keys of the names a sample may contain: tokens, and tokens joined after a letter ("PZ 01" → PZ1). */
+function candidats(echantillon: string): string[] {
+  const t = tokens(echantillon)
+  const c: string[] = []
+  for (let i = 0; i < t.length; i++) {
+    let joint = ''
+    for (let j = i; j < Math.min(t.length, i + 3); j++) {
+      // Joined after a letter ("PZ 01"), or with a word of letters only ("AP20 bis", "PZ3 B").
+      if (j > i && !/[A-Z]$/.test(t[j - 1]) && !/^[A-Z]+$/.test(t[j])) break
+      joint += t[j]
+      c.push(cleOuvrage(joint))
+    }
+  }
+  return c
+}
+
+/** The point a sample belongs to, or null when its name contains no point's name. */
+export function associer(echantillon: string, matrice: Matrice | null, ref: PointRef[]): Association | null {
+  if (!ref.length) return null
+  const parCle = new Map(ref.map((p) => [cleOuvrage(p.nom), p]))
+  const trouves = new Map<string, PointRef>()
+  for (const k of candidats(echantillon)) {
+    // The whole token is a point's name ("PZ3"), or starts with it, not followed by a digit ("PZ3HE", not "PZ31").
+    const exact = parCle.get(k)
+    if (exact) trouves.set(exact.nom, exact)
+    for (const [cle, p] of parCle) if (k.length > cle.length && k.startsWith(cle) && !/\d/.test(k[cle.length]) && /\d$/.test(cle)) trouves.set(p.nom, p)
+  }
+  if (!trouves.size) return null
+  const attendues = matrice ? FAMILLES_ATTENDUES[matrice] : []
+  const rang = (p: PointRef) => {
+    const i = attendues.indexOf(p.famille)
+    return i < 0 ? attendues.length + 1 : i
+  }
+  const liste = [...trouves.values()].sort((a, b) => rang(a) - rang(b) || cleOuvrage(b.nom).length - cleOuvrage(a.nom).length)
+  const [meilleur, second] = liste
+  const ex = !!second && rang(second) === rang(meilleur) && cleOuvrage(second.nom).length === cleOuvrage(meilleur.nom).length
+  return { point: meilleur.nom, famille: meilleur.famille, sur: rang(meilleur) < attendues.length && !ex }
+}
+
+/** The point of a dataset's sample: the user's choice, else the match ('' chosen: no point). */
+export function pointDe(j: Pick<JeuDonnees, 'associations' | 'matrice'>, echantillon: string, ref: PointRef[]): string | null {
+  const choisi = j.associations?.[echantillon]
+  if (choisi !== undefined) return choisi || null
+  return associer(echantillon, j.matrice, ref)?.point ?? null
+}
+
+/** Datasets whose samples are named after points (not a treatment plant's outlets). */
+export const aDesEchantillons = (j: JeuDonnees) => (j.type === 'labo' || j.type === 'fiches' || j.type === 'historique') && j.matrice !== 'rejet'

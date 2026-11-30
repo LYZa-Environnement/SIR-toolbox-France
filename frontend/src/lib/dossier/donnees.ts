@@ -96,6 +96,10 @@ export interface JeuDonnees {
   familles: string[]
   /** Units of a lab report's results, to notice a change from one campaign to the next. */
   unites: string[]
+  /** Sample → point chosen by the user ('' : no point), over the automatic match (association.ts). */
+  associations?: Record<string, string>
+  /** Logs: kind of each borehole (piezometre when screened, else sondage). */
+  typesOuvrages?: Record<string, string>
   /** What the reading noticed and the user should check; emptied once checked. */
   aVerifier: string[]
   ajoute: Trace

@@ -10,7 +10,9 @@
 
 import type { Campagne, JeuDonnees, Matrice } from './donnees'
 import type { ReglagesDossier } from './format'
+import type { PointRef } from './association'
 import { cleOuvrage, ouvrageDeEchantillon } from './controles'
+import { pointDuJeu } from './ouvrage'
 
 export interface ResultatLivrables {
   fichiers: string[]
@@ -23,7 +25,7 @@ const LIBELLES: Partial<Record<Matrice, string>> = { eau: 'eaux souterraines', s
 
 const nomPropre = (t: string) => t.replace(/[\\/:*?"<>|]/g, '-')
 
-export async function preparerLivrables(campagne: Campagne, reglages: ReglagesDossier, lire: (j: JeuDonnees) => Promise<File | null>): Promise<ResultatLivrables> {
+export async function preparerLivrables(campagne: Campagne, reglages: ReglagesDossier, lire: (j: JeuDonnees) => Promise<File | null>, ref: PointRef[] = []): Promise<ResultatLivrables> {
   const r: ResultatLivrables = { fichiers: [], erreurs: [], ecartes: [] }
   const [{ lireFeuilles }, { lireClasseur }, { fusionnerLectures }, { ordonnerCOHV }, { ajouterSommesCalculees }, { ordonnerParProfondeur }, guides, { qualifierAuto }, { positionsAuto }, { construireClasseur }, { copierExport }] =
     await Promise.all([
@@ -44,7 +46,7 @@ export async function preparerLivrables(campagne: Campagne, reglages: ReglagesDo
     const jeux = campagne.jeux.filter((j) => j.type === 'labo' && j.matrice === m)
     if (!jeux.length) continue
     try {
-      const lus = []
+      const lus: { nom: string; lecture: import('../resultats/parse.ts').Lecture; jeu: JeuDonnees }[] = []
       for (const j of jeux) {
         const f = await lire(j)
         if (!f) {
@@ -61,7 +63,7 @@ export async function preparerLivrables(campagne: Campagne, reglages: ReglagesDo
             continue
           }
         } else lecture = lireClasseur(feuilles, 'tout')
-        lus.push({ nom: f.name, lecture })
+        lus.push({ nom: f.name, lecture, jeu: j })
       }
       if (!lus.length) continue
       const brute = lus.length > 1 ? fusionnerLectures(lus).lecture : lus[0].lecture
@@ -73,7 +75,10 @@ export async function preparerLivrables(campagne: Campagne, reglages: ReglagesDo
       const positions = m === 'eau' ? positionsAuto(lecture.points) : undefined
       if (positions && reglages.amont?.length) {
         const amont = new Set(reglages.amont.map(cleOuvrage))
-        for (const p of lecture.points) if (amont.has(cleOuvrage(ouvrageDeEchantillon(p.nom)))) positions[p.nom] = 'amont'
+        for (const p of lecture.points) {
+          const point = lus.map((x) => pointDuJeu(x.jeu, p.nom, ref)).find(Boolean) ?? ouvrageDeEchantillon(p.nom)
+          if (amont.has(cleOuvrage(point))) positions[p.nom] = 'amont'
+        }
       }
       const libelle = LIBELLES[m]!
       const titre = `${reglages.prefixeTitre?.trim() || 'Tableau X -'} Résultats dans ${libelle.startsWith('air') ? "l'" : 'les '}${libelle} — ${campagne.libelle.toLowerCase()}`

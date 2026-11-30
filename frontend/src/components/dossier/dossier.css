@@ -1257,3 +1257,71 @@
   border: 0;
   background: #fff;
 }
+
+/* ---- Samples and points ---- */
+
+.dos-jeu__detail--alerte {
+  color: var(--verif);
+  font-weight: 600;
+}
+
+.dos-erreur {
+  color: #9e3524;
+}
+
+.dos-associations {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.dos-associations__titre {
+  font-size: 0.8rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.dos-associations ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  max-height: 20rem;
+  overflow-y: auto;
+}
+
+.dos-associations li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem 0.6rem;
+  font-size: 0.88rem;
+}
+
+.dos-associations__ech {
+  min-width: 9rem;
+  overflow-wrap: anywhere;
+}
+
+.dos-choix-point select {
+  min-height: 40px;
+  max-width: 100%;
+  font: inherit;
+  font-size: 0.88rem;
+  padding: 0 0.5rem;
+  border: 1px solid var(--color-deep-muted);
+  border-radius: 6px;
+  background: var(--color-surface);
+}
+
+.dos-choix-point--compact select {
+  min-height: 36px;
+}
+
+.dos-attribution {
+  align-items: center;
+}
