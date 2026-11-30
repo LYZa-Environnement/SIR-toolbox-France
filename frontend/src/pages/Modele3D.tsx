@@ -1,4 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import ZoneDepot from '../components/ZoneDepot'
 import Delimitation from '../components/modele3d/Delimitation'
 import Evolution from '../components/modele3d/Evolution'
@@ -18,7 +19,7 @@ import { useCalcul } from '../components/modele3d/useCalcul'
 import type { Repertoire } from '../lib/dossier/acces'
 import type { PointDossier } from '../lib/dossier/points'
 import { useDossier, usePointsDossier, useSynchroDossier } from '../lib/dossier/useSynchroDossier'
-import { lireFeuilles, telechargerBlob } from '../lib/fichiers'
+import { telechargerBlob } from '../lib/fichiers'
 import { jourIso } from '../lib/format'
 import { ringsOfGeometry, toLambert93 } from '../lib/geo'
 import { assembler } from '../lib/modele3d/assemblage'
@@ -26,7 +27,8 @@ import { chargerCibles, type Cibles } from '../lib/modele3d/cibles'
 import { centreBatiment, centrePoints, positionHydraulique, schemaConceptuel, schemaSvg } from '../lib/modele3d/conceptuel'
 import type { Systeme } from '../lib/modele3d/coordonnees'
 import { couleurChamp, couleurValeur, etendue, type Echelle } from '../lib/modele3d/couleurs'
-import { gazDeResultats, lireSourcesDossier } from '../lib/modele3d/dossier'
+import { lireSourcesDossier } from '../lib/modele3d/dossier'
+import { sourceDeFichier } from '../lib/modele3d/fichiers'
 import type { Proposition } from '../lib/modele3d/delimitation'
 import { aquifereDe, HYDRO_DEFAUT, hypothesesDe, masqueAquifere, RAPPORT_ANISOTROPIE, type ReglagesHydro } from '../lib/modele3d/hydrogeologie'
 import { exemple } from '../lib/modele3d/exemple'
@@ -37,7 +39,6 @@ import { chargerMnt, FONDS, urlFond, type FondSol } from '../lib/modele3d/ign'
 import { valeurEn, type Grille } from '../lib/modele3d/interpolation'
 import { LIBELLES_METHODE, type Methode } from '../lib/modele3d/krigeage'
 import { CLASSES_LITHO } from '../lib/modele3d/lithologie'
-import { lireClasseurLogs } from '../lib/modele3d/logs'
 import {
   construireModele,
   isolignes,
@@ -59,7 +60,6 @@ import { valeurGuideEn } from '../lib/resultats/guides'
 import { LectureImpossible } from '../lib/resultats/parse'
 import { CLASSES, reference } from '../lib/suivi/analyse'
 import { formatDate } from '../lib/suivi/dates'
-import { lireFichier } from '../lib/suivi/import'
 import type { Compose, Niveau } from '../lib/suivi/modele'
 import { anneeDecimale } from '../lib/suivi/stats'
 
@@ -902,31 +902,9 @@ export default function Modele3D() {
     for (const f of liste) {
       const id = `fichier:${f.name}:${Date.now().toString(36)}${lus.length}`
       try {
-        const logs = lireClasseurLogs(await lireFeuilles(f, { cellDates: true }), f.name)
-        if (logs) {
-          lus.push({ ...logs, id })
-          continue
-        }
-        const fl = await lireFichier(f)
-        const lot = fl.lots[0]
-        const unites = lot?.lecture.unites.join(' ') ?? ''
-        if (fl.type === 'labo' && lot && /\/\s*kg/i.test(unites))
-          lus.push({ id, origine: 'fichier', nom: f.name, resume: `Résultats sur sols · ${fl.resume}`, forages: [], parametresSol: [], sols: [{ fichier: f.name, lecture: lot.lecture, date: lot.date }], eaux: null, avertissements: [] })
-        else if (fl.type === 'labo' && lot && /g\s*\/\s*m\s*[3³]/i.test(unites) && !/\/\s*l\b/i.test(unites)) {
-          const g = gazDeResultats({ lecture: { ...lot.lecture, mode: 'concentration' }, infoPrincipale: { date: lot.date } }, f.name)
-          if (g) lus.push({ id, origine: 'fichier', nom: f.name, resume: `Gaz du sol · ${fl.resume}`, forages: [], parametresSol: [], sols: [], eaux: null, gaz: [g.gaz], avertissements: [] })
-        } else
-          lus.push({
-            id,
-            origine: 'fichier',
-            nom: f.name,
-            resume: `Eaux souterraines · ${fl.resume}`,
-            forages: [],
-            parametresSol: [],
-            sols: [],
-            eaux: { lots: fl.lots, campagnes: [], releves: fl.releves, ouvrages: fl.ouvrages, corrections: null },
-            avertissements: fl.avertissements,
-          })
+        const source = await sourceDeFichier(f, id)
+        if (source) lus.push(source)
+        else errs.push(`« ${f.name} » : rien que le modèle puisse lire (gaz du sol en µg/support : convertissez-les en µg/m³ dans Résultats labo).`)
       } catch (e) {
         errs.push(e instanceof LectureImpossible ? e.message : `« ${f.name} » : ${(e as Error).message}`)
       }
@@ -1007,12 +985,15 @@ export default function Modele3D() {
             </div>
             {!repertoire ? (
               <p className="st-note">
-                Ouvrez un dossier d’étude (bandeau « Dossier » en haut de page) : le modèle reprend directement le travail des autres outils — Logs de forage (lithologie,
-                équipement, PID, observations, résultats rattachés aux échantillons), Suivi temporel (toutes les campagnes, telles que regroupées et corrigées), Résultats labo
-                (sols, eaux et leurs fiches de prélèvement, gaz du sol) — les points d’investigation (coordonnées et cotes) et les parcelles du site.
+                Ouvrez un dossier d’étude (bandeau « Dossier » en haut de page) : le modèle lit directement les données du dossier — logs de forage, rapports du laboratoire
+                (sols, eaux, gaz du sol), fiches de prélèvement, tableaux historiques, rangés par campagne — ainsi que les points d’investigation (coordonnées et cotes) et
+                les parcelles du site. Sans dossier, déposez les fichiers ci-dessous.
               </p>
             ) : sourcesDossier.length === 0 && !lectureDossier ? (
-              <p className="st-note">Aucune donnée exploitable dans ce dossier pour l’instant : utilisez Logs de forage, Suivi temporel ou Résultats labo, ou déposez les fichiers ci-dessous.</p>
+              <p className="st-note">
+                Aucune donnée exploitable dans ce dossier pour l’instant : déposez les logs, les rapports du laboratoire et les fiches de prélèvement dans le{' '}
+                <Link to="/dossier">dossier</Link>.
+              </p>
             ) : (
               <ul className="m3d-liste-sources">
                 {sourcesDossier.map((s) => (

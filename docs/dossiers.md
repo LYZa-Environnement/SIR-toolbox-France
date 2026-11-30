@@ -13,12 +13,58 @@ poste ou sur celui d'un collègue, et chaque outil reprend où il en était.
 l'utilisateur (API File System Access, absente de Firefox et Safari). Rien
 n'est envoyé à un serveur : le partage passe par la synchronisation OneDrive.
 
+## Deux façons de travailler
+
+L'accueil propose deux entrées :
+
+- **Travailler dans un dossier** : toutes les données d'un site au même
+  endroit, rangées par campagne, reprises par les analyses, les exports et
+  le modèle 3D (page `/dossier`, `frontend/src/pages/Dossier.tsx`).
+- **Outil à la volée** : un fichier, un résultat, rien n'est enregistré,
+  même si un dossier est ouvert dans l'onglet. Le bandeau l'indique
+  (« À la volée ») et propose **Ajouter au dossier…** : les fichiers
+  utilisés sont alors déposés dans le dossier, reconnus et rangés
+  (`enVolee()`, `passerEnVolee()`, `quitterVolee()` dans `session.ts`).
+
+## Le dossier : données, campagnes, sorties
+
+- **Déposez tout ici** (vue d'ensemble) : rapports du laboratoire, fiches de
+  prélèvement, tableaux historiques, logs de forage, points
+  d'investigation, chromatogrammes, rejets, documents à vérifier. Chaque
+  fichier est copié dans `sources/`, reconnu avec les lecteurs des outils
+  (`lib/dossier/reconnaissance.ts`), daté et rangé ; ce qui est incertain
+  est marqué « À vérifier » et se corrige sur place (type, matrice, date,
+  campagne, régime). Un fichier déposé dans un outil pendant que le dossier
+  est ouvert est enregistré de la même façon.
+- **Campagnes** (`lib/dossier/donnees.ts`) : une campagne est un mois,
+  toutes matrices confondues (sols, eaux souterraines, gaz du sol, air,
+  rejets). Les prélèvements à moins de 20 jours les uns des autres restent
+  ensemble et prennent le mois où ils commencent (« 28 mars – 3 avril » =
+  mars). Une campagne choisie à la main l'emporte. Logs, points, documents
+  et tableaux historiques sont des **données du site**, hors campagne. Le
+  régime (hautes / basses eaux) est proposé d'après le mois, modifiable.
+- **Analyser et exporter** : on coche des campagnes, des matrices et, au
+  besoin, des fichiers ; chaque sortie dit si elle est possible avec ces
+  données, ou ce qui manque (`lib/dossier/sorties.ts`). « Ouvrir avec ces
+  données » ouvre l'outil avec les fichiers déjà chargés
+  (`lib/dossier/transmission.ts`, `useTransmission`) : Résultats labo (la
+  campagne la plus récente, comparée aux précédentes, avec ses fiches ;
+  une matrice à la fois), Conditions de la nappe, Suivi temporel (au moins
+  deux campagnes), Interprétation PFAS, Chromatogrammes, Logs de forage
+  (logs et résultats sur sols), Points d'investigation, Conformité des
+  rejets, Vérification de livrables. Les exports des outils sont rangés
+  dans `exports/` et listés dans la vue d'ensemble.
+- **Modèle 3D** : lit directement les données du dossier (logs, rapports
+  sols / eaux / gaz du sol en µg/m³, fiches, historiques), chacune avec sa
+  campagne ; les fichiers des anciens outils ne sont plus lus que pour ce
+  que les données du dossier ne contiennent pas.
+
 ## Utilisation
 
 - Le bandeau **Dossier**, sous l'en-tête (en encart en bas à droite sur les
-  pages autonomes), donne le dossier ouvert, l'état de l'enregistrement de
-  l'outil affiché, et un menu : nouveau dossier, ouvrir un dossier, dossiers
-  récents, fermer.
+  pages autonomes), donne le dossier ouvert (son nom mène à la page du
+  dossier), l'état de l'enregistrement de l'outil affiché, et un menu :
+  nouveau dossier, ouvrir un dossier, dossiers récents, fermer.
 - **Nouveau dossier** : n° d'affaire et nom, puis choisir où le ranger (par
   exemple « OneDrive - ERM › Études ») ; un sous-dossier « n° nom » y est
   créé. Un dossier vide choisi est utilisé tel quel. Le navigateur refuse les
@@ -26,20 +72,18 @@ n'est envoyé à un serveur : le partage passe par la synchronisation OneDrive.
   sous-dossiers).
 - **Ouvrir un dossier** : choisir le dossier ; un dossier sans `dossier.json`
   peut devenir un dossier d'étude, ses fichiers restent en place.
-- **Dossiers récents** : ceux ouverts sur ce poste. Après un redémarrage du
-  navigateur, il redemande l'accès d'un clic (sauf « Autoriser à chaque
-  visite »).
+- **Dossiers récents** : ceux ouverts sur ce poste, aussi sur l'accueil.
+  Après un redémarrage du navigateur, il redemande l'accès d'un clic (sauf
+  « Autoriser à chaque visite »).
 - **Votre nom ou vos initiales** : demandé une fois par poste, inscrit à chaque
   enregistrement pour que les collègues sachent qui a modifié quoi.
-- L'accueil résume le dossier ouvert : site, outils utilisés, qui les a
-  modifiés et quand. Chaque carte d'outil déjà utilisé porte « Dans le
-  dossier ».
 
 ## Contenu du dossier
 
 ```
 0712345 Usine X — Lyon/
   dossier.json            fiche : nom, n° d'affaire, site, création, dernière modification de chaque outil
+  donnees/                un petit fichier par fichier déposé : type, matrice, date, campagne, ce qu'il reste à vérifier
   reseaux.json            un fichier par outil utilisé
   maillage.json
   points.json             points d'investigation : fichiers lus, systèmes choisis, points repris par les outils
@@ -55,12 +99,12 @@ n'est envoyé à un serveur : le partage passe par la synchronisation OneDrive.
   exports/                classeurs, CSV, figures produits par les outils
 ```
 
-- **Un fichier par outil** : deux personnes sur deux outils différents ne se
-  gênent jamais.
-- **Modèle 3D du site** relit les fichiers de Logs de forage, Suivi temporel
-  et Résultats labo (sans les modifier), les points d'investigation et les
-  parcelles du site pour les réunir dans une même vue ; il n'enregistre que
-  ce qui lui est propre.
+- **Un fichier par outil, un fichier par donnée déposée** : deux personnes
+  sur deux outils différents, ou qui déposent des fichiers en même temps,
+  ne se gênent jamais.
+- **Modèle 3D du site** lit les données du dossier (`donnees/` et
+  `sources/`), les points d'investigation et les parcelles du site pour les
+  réunir dans une même vue ; il n'enregistre que ce qui lui est propre.
 - **Le site** est saisi une fois, dans l'Assistant Site Setting, et repris
   par Réseaux (point de recherche), Création maillage (parcelles, quand le
   maillage est vide) et Données environnementales (carte centrée, emprise
@@ -116,7 +160,11 @@ useSynchroDossier({
 })
 ```
 
-puis une entrée dans `OUTILS_DOSSIER` (`lib/dossier/outils.ts`). Les dates,
+puis une entrée dans `OUTILS_DOSSIER` (`lib/dossier/outils.ts`). Pour que
+l'outil s'ouvre depuis « Analyser et exporter » avec les fichiers choisis :
+une sortie dans `SORTIES` (`lib/dossier/sorties.ts`, avec ses conditions
+dans `preparer`) et, dans la page,
+`useTransmission('mon-outil', (t) => void charger(t.fichiers))`. Les dates,
 `Set`, `Map`, tableaux typés et NaN sont conservés tels quels. N'enregistrer
 que ce que l'utilisateur a saisi ou chargé, pas ce qui se recalcule, ni
 l'état d'affichage (volets ouverts).
@@ -132,6 +180,9 @@ modification (voir `creation-maillage.html` et `logs-forage.html`).
   moment verront des conflits, sans perte (le choix leur revient).
 - Chromatogrammes : l'image numérisée est conservée (PNG), mais pas le PDF
   d'origine ; pour changer de page, redéposer le PDF (il est dans `sources/`).
+- Les fichiers déposés dans les pages autonomes (Logs de forage, Création
+  maillage) sont copiés dans `sources/` mais pas reconnus comme données du
+  dossier : déposez-les dans le dossier pour qu'ils y soient rangés.
 - Données environnementales publiques n'enregistre rien (exploration de
   données publiques) ; elle part du site du dossier.
 - Si la configuration du poste interdit l'écriture sur le disque aux sites

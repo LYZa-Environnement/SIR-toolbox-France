@@ -1,8 +1,10 @@
-import { Suspense } from 'react'
+import { Suspense, useEffect } from 'react'
 import { Outlet } from 'react-router-dom'
 import BandeauDossier from './dossier/BandeauDossier'
 import Footer from './Footer'
 import Nav from './Nav'
+import { activerInventaire } from '../lib/dossier/inventaire'
+import { demarrer } from '../lib/dossier/session'
 
 /** Shown while a tool's code is being downloaded (tools are loaded on demand). */
 function Chargement() {
@@ -18,6 +20,10 @@ function Chargement() {
 }
 
 export default function Layout() {
+  // Files handed to the tools of the open dossier become datasets of the dossier.
+  useEffect(() => {
+    void demarrer().then(activerInventaire)
+  }, [])
   return (
     <div style={{ display: 'flex', flexDirection: 'column', minHeight: '100vh' }}>
       <Nav />

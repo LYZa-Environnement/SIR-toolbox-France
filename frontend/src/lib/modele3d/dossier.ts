@@ -8,7 +8,10 @@
  */
 
 import type { Repertoire } from '../dossier/acces.ts'
-import { lireTexte } from '../dossier/acces.ts'
+import { lireFichierDisque, listerFichiers, lireTexte } from '../dossier/acces.ts'
+import { campagneDe, libelleCampagne, SITE, type JeuDonnees } from '../dossier/donnees.ts'
+import { lireJeu, REPERTOIRE_DONNEES } from '../dossier/inventaire.ts'
+import { sourceDeFichier } from './fichiers.ts'
 import { lireEnveloppe, nomFichierOutil } from '../dossier/format.ts'
 import type { Lecture } from '../resultats/parse.ts'
 import type { Regime } from '../resultats/campagnes.ts'
@@ -197,12 +200,68 @@ export interface LectureDossier {
   signature: string
 }
 
-/** Every tool file of the dossier that can feed the model. */
+/** Sources already read, by dataset and version: coming back to the tab reads only what changed. */
+const cache = new Map<string, Source | null>()
+
+/** Types of datasets the model reads. */
+const TYPES_MODELE = new Set(['logs', 'labo', 'fiches', 'historique'])
+
+/**
+ * The dossier's data (donnees/, see lib/dossier/inventaire.ts): one source
+ * per dataset, dated and placed as in the dossier. The tools' former files
+ * (Logs de forage, Suivi temporel, Résultats labo) are still read for what
+ * the dossier's data does not hold — a dossier whose logs are only in the
+ * standalone Logs de forage page, for instance.
+ */
 export async function lireSourcesDossier(repertoire: Repertoire): Promise<LectureDossier> {
   const sources: Source[] = []
   const erreurs: string[] = []
   const signature: string[] = []
+  const jeux: JeuDonnees[] = []
+  for (const f of await listerFichiers(repertoire, REPERTOIRE_DONNEES).catch(() => [])) {
+    if (!f.nom.endsWith('.json')) continue
+    try {
+      const lu = await lireTexte(repertoire, `${REPERTOIRE_DONNEES}/${f.nom}`)
+      if (lu) jeux.push(lireJeu(lu.texte, f.nom))
+    } catch (e) {
+      erreurs.push(`${f.nom} : ${(e as Error).message}`)
+    }
+  }
+  const utiles = jeux.filter((j) => TYPES_MODELE.has(j.type) && j.matrice !== 'rejet' && j.matrice !== 'air')
+  const place = campagneDe(jeux)
+  for (const j of utiles) {
+    const cle = `${j.id}:${j.modifie.le}:${j.taille}:${j.date}:${j.regime}:${place.get(j.id)}`
+    signature.push(cle)
+    try {
+      let s = cache.get(cle)
+      if (s === undefined) {
+        const f = await lireFichierDisque(repertoire, j.source)
+        if (!f) {
+          erreurs.push(`${j.fichier} : introuvable dans ${j.source}.`)
+          continue
+        }
+        const c = place.get(j.id)
+        s = await sourceDeFichier(f, `dossier:jeu:${j.id}`, {
+          origine: 'dossier',
+          matrice: j.matrice,
+          date: j.origineDate === 'saisie' ? j.date : undefined,
+          regime: j.regime,
+          prefixe: c && c !== SITE ? libelleCampagne(c) : undefined,
+        })
+        if (s && j.matrice === 'gaz' && !s.gaz?.length) s = null
+        cache.set(cle, s)
+      }
+      if (s) sources.push(s)
+      else if (j.matrice === 'gaz') erreurs.push(`${j.fichier} : gaz du sol en masse par support, à convertir en µg/m³ dans Résultats labo (durée et débit des prélèvements) pour le modèle.`)
+    } catch (e) {
+      erreurs.push(`${j.fichier} : ${(e as Error).message}`)
+    }
+  }
+  // The former tools' files, for what the dossier's data does not hold.
+  const aDesLogs = utiles.some((j) => j.type === 'logs')
+  const aDesResultats = utiles.some((j) => j.type !== 'logs')
   for (const { outil, lire } of LECTEURS) {
+    if (outil === 'logs-forage' ? aDesLogs : aDesResultats) continue
     const nom = nomFichierOutil(outil)
     try {
       const lu = await lireTexte(repertoire, nom)

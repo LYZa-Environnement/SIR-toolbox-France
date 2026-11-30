@@ -7,6 +7,7 @@ import { BASE_LAYERS } from '../lib/basemap'
 import { ouvrirMenuDossier } from '../components/dossier/bandeau'
 import { FICHIER_POINTS, OUTIL_POINTS, publierPoints, type PointDossier } from '../lib/dossier/points'
 import { useDossier, useSynchroDossier } from '../lib/dossier/useSynchroDossier'
+import { useTransmission } from '../lib/dossier/useSynchroDossier'
 import { telechargerBlob, telechargerClasseurExcel } from '../lib/fichiers'
 import { jourIso } from '../lib/format'
 import { classeurEquis, classeurExcel, modeleSimple, systemeLocal, versCsv, versGeoJson, versGpx, versKml } from '../lib/localisations/export'
@@ -402,6 +403,9 @@ export default function Localisations() {
   const nomFichier = (ext: string) => `points-investigation-${jourIso()}.${ext}`
   const texte = (contenu: string, type: string, ext: string) => telechargerBlob(new Blob([contenu], { type }), nomFichier(ext))
   const rien = vue.points.length === 0
+
+  // Files handed by the dossier ("Analyser et exporter").
+  useTransmission('points', (t) => void ajouter(t.fichiers))
 
   return (
     <>

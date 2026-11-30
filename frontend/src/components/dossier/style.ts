@@ -47,6 +47,8 @@ export const STYLE_BANDEAU = `
   color: var(--sird-accent);
 }
 .sird-discret { color: var(--sird-muted); }
+.sird-nom { font-weight: 700; color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.sird-barre--volee .sird-etiquette { color: #7a4b0f; }
 .sird-synchro {
   display: flex;
   flex-wrap: wrap;

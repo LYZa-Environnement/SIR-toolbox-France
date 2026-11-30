@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ClipboardEvent, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type ReactNode } from 'react'
 import { convertir, debitMoyen, formatConcentration, lireNombre, volumeLitres, type Prelevement, type UniteSortie } from '../lib/resultats/calc'
 import { AnalyseApercu, ControleQualite, ExempleConversion } from '../components/ControleQualite'
 import { telechargerClasseur } from '../lib/resultats/export'
@@ -27,6 +27,9 @@ import { controleBlancs, controleDoublons, controlePercee } from '../lib/resulta
 import { LIBELLES_ETAT } from '../lib/nappe/synthese'
 import { ConditionsNappe, type EtatNappe } from '../components/nappe/ConditionsNappe'
 import { useSynchroDossier } from '../lib/dossier/useSynchroDossier'
+import { useTransmission } from '../lib/dossier/useSynchroDossier'
+import type { OptionsResultats } from '../lib/dossier/sorties'
+import type { Transmission } from '../lib/dossier/transmission'
 import type { Rapport as RapportNappe } from '../lib/nappe/export'
 import { ficheDe, libelleDates, retenir, type FicheGaz, type SourceDebit, type SourceDuree } from '../lib/resultats/fichesGaz'
 import { evaluerQualite, REFERENCES_QUALITE, syntheseQualite } from '../lib/resultats/qualiteGaz'
@@ -823,6 +826,35 @@ export default function ResultatsLabo() {
     ...Object.fromEntries(retenus.map((p) => [`e:${p.nom}`, (pa: Parametre) => valeurApercu(pa, p.nom)])),
   })
   const toutSelectionne = points.length > 0 && selectionnes.length === points.length
+
+  // Files handed by the dossier ("Analyser et exporter"): the matrix is set
+  // first, then the main campaign, the earlier ones and the sampling sheets.
+  const [transmis, setTransmis] = useState<Transmission<OptionsResultats> | null>(null)
+  useTransmission<OptionsResultats>('resultats-labo', (t) => {
+    if (t.options.milieu) setMilieu(t.options.milieu)
+    choisirMatrice(t.options.matrice)
+    setTransmis(t)
+  })
+  useEffect(() => {
+    if (!transmis || matrice !== transmis.options.matrice) return
+    const t = transmis
+    setTransmis(null)
+    const o = t.options
+    const fichiersDe = (indices: number[]) => indices.map((i) => t.fichiers[i]).filter(Boolean)
+    void (async () => {
+      setAutres([])
+      await charger(fichiersDe(o.principale.indices))
+      setInfoPrincipale({ date: o.principale.date, regime: o.principale.regime })
+      for (const a of o.autres) await ajouterCampagne(fichiersDe(a.indices), null)
+      if (o.autres.length) setAutres((liste) => liste.map((c, k) => ({ ...c, date: c.date || o.autres[k]?.date || '', regime: c.regime ?? o.autres[k]?.regime ?? null })))
+      if (o.fiches.length) await chargerFichesPrelevement(fichiersDe(o.fiches))
+      if (o.nappe) {
+        setOuverts((v) => new Set([...v, 'nappe']))
+        setTimeout(() => document.getElementById('volet-nappe')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 300)
+      }
+    })()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [transmis, matrice])
 
   return (
     <>

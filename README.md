@@ -31,16 +31,23 @@ dans `docs/`.
 | 5. Contrôle de conformité | [Conformité des rejets](docs/conformite-rejets.md) | Rejets air / eau et arrêté du 2 février 1998 |
 | | [Vérification de livrables SSP](docs/verification-livrables.md) | ATTES, IOTA, NF X31-620, référentiel LNE SSP |
 
-## Dossiers d'étude
+## Dossiers d'étude et outils à la volée
 
-Dans Edge ou Chrome, le travail se range dans un **dossier d'étude** : un vrai
-dossier sur le disque, typiquement dans OneDrive pour le partager avec les
-collègues. Chaque outil y enregistre son travail au fil de l'eau (un fichier
-par outil), avec les fichiers déposés (`sources/`) et les exports
-(`exports/`) ; le site saisi une fois est repris par les autres outils. Le
-dossier se rouvre plus tard, sur le même poste ou sur celui d'un collègue ;
-une version enregistrée entre-temps par quelqu'un d'autre n'est jamais
-écrasée sans le demander. Voir [docs/dossiers.md](docs/dossiers.md).
+L'accueil propose deux façons de travailler :
+
+- **Dans un dossier d'étude** (Edge ou Chrome) : un vrai dossier sur le
+  disque, typiquement dans OneDrive. On y **dépose tout** (rapports du
+  laboratoire, fiches de prélèvement, logs, points, chromatogrammes,
+  rejets, documents) : chaque fichier est reconnu, daté et rangé dans sa
+  **campagne** (un mois, toutes matrices confondues), et reste enregistré.
+  **Analyser et exporter** : on choisit des campagnes, des matrices, des
+  fichiers, puis une sortie (tableau de résultats, suivi temporel, PFAS,
+  chromatogrammes, logs, conformité…) ; l'outil s'ouvre avec ces données
+  déjà chargées. Le **modèle 3D** lit directement les données du dossier.
+- **À la volée** : un outil, un fichier, un résultat, rien n'est
+  enregistré ; « Ajouter au dossier » range ensuite les fichiers utilisés.
+
+Voir [docs/dossiers.md](docs/dossiers.md).
 
 Le **site** et les **[points d'investigation](docs/points-investigation.md)**
 (sondages, piézomètres, piézairs, vapor pins…) se saisissent une fois par

@@ -154,6 +154,36 @@ export async function nomsDans(rep: Repertoire, dossier: string): Promise<Set<st
   return noms
 }
 
+/** Files of a sub-folder (not its sub-folders), with their size and last change. */
+export async function listerFichiers(rep: Repertoire, dossier: string): Promise<{ nom: string; taille: number; date: number }[]> {
+  const r = await sousRepertoire(rep, dossier.split('/').filter(Boolean), false)
+  const liste: { nom: string; taille: number; date: number }[] = []
+  if (!r) return liste
+  for await (const [nom, p] of r.entries()) {
+    if (p.kind !== 'file') continue
+    const f = await (p as FileSystemFileHandle).getFile()
+    liste.push({ nom, taille: f.size, date: f.lastModified })
+  }
+  return liste
+}
+
+/** A file of the dossier as a File (to hand to a tool), or null when it does not exist. */
+export async function lireFichierDisque(rep: Repertoire, chemin: string): Promise<File | null> {
+  const p = await poignee(rep, chemin, false)
+  return p ? p.getFile() : null
+}
+
+export async function supprimer(rep: Repertoire, chemin: string): Promise<void> {
+  const { dossiers, nom } = decouper(chemin)
+  const r = await sousRepertoire(rep, dossiers, false)
+  if (!r) return
+  try {
+    await r.removeEntry(nom)
+  } catch (e) {
+    if (!(e instanceof DOMException && e.name === 'NotFoundError')) throw e
+  }
+}
+
 export async function creerSousRepertoire(rep: Repertoire, nom: string): Promise<Repertoire> {
   return rep.getDirectoryHandle(nom, { create: true })
 }
