@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from 'react'
 import { useSynchroDossier } from '../lib/dossier/useSynchroDossier'
+import { useTransmission } from '../lib/dossier/useSynchroDossier'
 import { fusionnerLectures } from '../lib/resultats/fusion'
 import { LectureImpossible, lireClasseur, lireGrille, type Lecture } from '../lib/resultats/parse'
 import { LIBELLES_TYPE } from '../lib/resultats/qualite'
@@ -141,6 +142,9 @@ export default function InterpretationPfas({ exemple: auDemarrage = false, impre
   )
   const ecarts = reels.map((e) => ({ e, ecart: controleSomme(e) })).filter((x) => x.ecart)
   const estExemple = fichiers.length === 1 && fichiers[0].nom === 'Exemple fictif'
+
+  // Files handed by the dossier ("Analyser et exporter").
+  useTransmission('interpretation-pfas', (t) => void charger(t.fichiers, false))
 
   return (
     <>

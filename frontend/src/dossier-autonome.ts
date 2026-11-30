@@ -18,6 +18,7 @@
 import { monterBandeau } from './components/dossier/bandeau'
 import { indexer, lireEtatPoints, rafraichirPoints, type PointDossier } from './lib/dossier/points'
 import { abonner, demarrer, dossierOuvert, siteDuDossier } from './lib/dossier/session'
+import { recevoir } from './lib/dossier/transmission'
 import { SynchroOutil, type OptionsSynchro } from './lib/dossier/synchro'
 import type { Site } from './types/site'
 
@@ -42,6 +43,8 @@ interface SirDossier {
   idDossier(): string | null
   surChangement(f: () => void): () => void
   demarrer(): Promise<void>
+  /** Files handed to this page by the dossier ("Analyser et exporter"), taken once; null when none. */
+  transmis(outil: string): Promise<{ fichiers: File[]; options: unknown } | null>
 }
 
 declare global {
@@ -76,6 +79,7 @@ window.SirDossier = {
   idDossier: () => dossierOuvert()?.fiche.id ?? null,
   surChangement: abonner,
   demarrer,
+  transmis: recevoir,
 }
 
 window.dispatchEvent(new Event('sir-dossier:pret'))

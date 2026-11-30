@@ -16,20 +16,24 @@ import {
   creer,
   definirAuteur,
   demarrer,
+  enVolee,
   fermer,
   initialiser,
   lireEtat,
   listerRecents,
+  lireFichiersVolee,
   oublierRecent,
   ouvrirAutre,
   ouvrirRecent,
   ouvrirRepertoire,
+  quitterVolee,
   signature,
   suivreDepots,
   type Recent,
 } from '../../lib/dossier/session'
 import { abonnerActive, synchroActive, type EtatSynchro } from '../../lib/dossier/synchro'
 import { titreOutil } from '../../lib/dossier/outils'
+import { transmettre } from '../../lib/dossier/transmission'
 import { STYLE_BANDEAU } from './style'
 
 type Enfant = Node | string | null | false | undefined
@@ -230,7 +234,7 @@ export function monterBandeau(conteneur: HTMLElement, options: { flottant?: bool
           h(
             'p',
             { class: 'sird-actions' },
-            h('a', { class: 'sird-btn', href: `${import.meta.env.BASE_URL}#/` }, 'Voir le dossier (accueil)'),
+            h('a', { class: 'sird-btn', href: `${import.meta.env.BASE_URL}#/dossier`, onclick: quitterVolee }, 'Voir le dossier'),
             h('a', { class: 'sird-btn', href: `${import.meta.env.BASE_URL}#/points` }, "Points d'investigation"),
             h(
               'button',
@@ -394,8 +398,45 @@ export function monterBandeau(conteneur: HTMLElement, options: { flottant?: bool
     return h('div', { class: 'sird-menu', role: 'dialog', 'aria-label': 'Dossiers' }, ...contenu)
   }
 
+  /** Tools on the fly: nothing is saved; the files used can be added to a dossier. */
+  function barreVolee(): HTMLElement {
+    const s = lireEtat()
+    const fichiers = lireFichiersVolee()
+    const versDossier = () => {
+      quitterVolee()
+      window.location.href = `${import.meta.env.BASE_URL}#/dossier`
+    }
+    const ajouter = async () => {
+      await transmettre('dossier', lireFichiersVolee(), null)
+      versDossier()
+    }
+    return h(
+      'div',
+      { class: 'sird-barre sird-barre--volee' },
+      h(
+        'div',
+        { class: 'sird-gauche' },
+        h('span', { class: 'sird-etiquette' }, 'À la volée'),
+        h('span', { class: 'sird-discret' }, `rien n’est enregistré${fichiers.length ? ` · ${fichiers.length} fichier${fichiers.length > 1 ? 's' : ''} utilisé${fichiers.length > 1 ? 's' : ''}` : ''}`),
+      ),
+      h(
+        'div',
+        { class: 'sird-droite' },
+        fichiers.length
+          ? h(
+              'button',
+              { type: 'button', class: 'sird-btn sird-btn--plein', title: 'Copier ces fichiers dans un dossier : ils y sont reconnus et rangés par campagne', onclick: () => void ajouter() },
+              'Ajouter au dossier…',
+            )
+          : null,
+        s.etat === 'ouvert' ? h('button', { type: 'button', class: 'sird-btn', onclick: versDossier }, `Revenir au dossier ${s.dossier.fiche.nom}`) : null,
+      ),
+    )
+  }
+
   function barre(): HTMLElement {
     const s = lireEtat()
+    if (enVolee()) return barreVolee()
     let gauche: Enfant[]
     let droite: Enfant[] = []
     const menuBouton = (texte: string) =>
@@ -433,7 +474,11 @@ export function monterBandeau(conteneur: HTMLElement, options: { flottant?: bool
         break
       case 'ouvert': {
         const f = s.dossier.fiche
-        gauche = [h('span', { class: 'sird-etiquette' }, 'Dossier'), h('strong', {}, f.nom), f.affaire ? h('span', { class: 'sird-discret' }, f.affaire) : null]
+        gauche = [
+          h('span', { class: 'sird-etiquette' }, 'Dossier'),
+          h('a', { href: `${import.meta.env.BASE_URL}#/dossier`, class: 'sird-nom' }, f.nom),
+          f.affaire ? h('span', { class: 'sird-discret' }, f.affaire) : null,
+        ]
         droite = [menuBouton('Dossier')]
         break
       }
@@ -455,7 +500,7 @@ export function monterBandeau(conteneur: HTMLElement, options: { flottant?: bool
     racine.replaceChildren(barre(), menu.ouvert ? panneau() : '')
     // With a dossier open the banner stays in view: a colleague's version or
     // a conflict must be seen wherever the page is scrolled.
-    if (!options.flottant) conteneur.classList.toggle('sird-colle', lireEtat().etat === 'ouvert' || menu.ouvert)
+    if (!options.flottant) conteneur.classList.toggle('sird-colle', (lireEtat().etat === 'ouvert' && !enVolee()) || menu.ouvert)
     if (cle) {
       const champ = racine.querySelector<HTMLInputElement>(`[data-champ="${cle}"]`)
       champ?.focus()

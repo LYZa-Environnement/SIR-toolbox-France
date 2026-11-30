@@ -57,8 +57,59 @@ export function abonner(f: () => void): () => void {
 
 export const lireEtat = (): EtatSession => etat
 
-export function dossierOuvert(): DossierOuvert | null {
+/** The dossier open in the tab, even while tools are used on the fly. */
+export function dossierReel(): DossierOuvert | null {
   return etat.etat === 'ouvert' ? etat.dossier : null
+}
+
+/**
+ * The dossier the tools work in: none while they are used on the fly
+ * ("à la volée") — nothing is read from or saved to the dossier then.
+ */
+export function dossierOuvert(): DossierOuvert | null {
+  return volee ? null : dossierReel()
+}
+
+// ---- Tools on the fly -------------------------------------------------------------------------
+
+const CLE_VOLEE = 'sir-toolbox.volee'
+
+function lireVolee(): boolean {
+  try {
+    return typeof sessionStorage !== 'undefined' && sessionStorage.getItem(CLE_VOLEE) === '1'
+  } catch {
+    return false
+  }
+}
+
+let volee = lireVolee()
+
+/** Tools used on the fly in this tab: nothing saved, even with a dossier open. */
+export const enVolee = () => volee
+
+function poserVolee(v: boolean) {
+  if (v === volee) return
+  volee = v
+  try {
+    if (v) sessionStorage.setItem(CLE_VOLEE, '1')
+    else sessionStorage.removeItem(CLE_VOLEE)
+  } catch {
+    /* kept until the page is left */
+  }
+  if (!v) fichiersVolee.length = 0
+  poser({ ...etat })
+}
+
+export const passerEnVolee = () => poserVolee(true)
+export const quitterVolee = () => poserVolee(false)
+
+/** Files handed to the tools on the fly in this tab, to add them to a dossier afterwards. */
+const fichiersVolee: File[] = []
+export const lireFichiersVolee = (): File[] => [...fichiersVolee]
+
+function retenirVolee(fichiers: File[]) {
+  for (const f of fichiers) if (!fichiersVolee.some((x) => x.name === f.name && x.size === f.size && x.lastModified === f.lastModified)) fichiersVolee.push(f)
+  poser({ ...etat })
 }
 
 // ---- Author -----------------------------------------------------------------------------------
@@ -116,7 +167,7 @@ export function demarrer(): Promise<void> {
     }
     try {
       if ((await autorisation(recent.repertoire, false)) === 'granted') {
-        await charger(recent.repertoire)
+        await charger(recent.repertoire, false)
         return
       }
     } catch {
@@ -127,12 +178,21 @@ export function demarrer(): Promise<void> {
   return demarrage
 }
 
-async function charger(repertoire: Repertoire): Promise<DossierOuvert> {
+async function charger(repertoire: Repertoire, choisi = true): Promise<DossierOuvert> {
   const lu = await lireTexte(repertoire, FICHIER_FICHE)
   if (!lu) throw new Error(`« ${repertoire.name} » n'est pas (ou plus) un dossier SIR Toolbox : dossier.json est introuvable.`)
   const fiche = lireFiche(lu.texte, repertoire.name)
   const dossier = { repertoire, fiche }
   memoriserCourant(fiche.id)
+  // A dossier opened by hand: back to working in it.
+  if (choisi && volee) {
+    volee = false
+    try {
+      sessionStorage.removeItem(CLE_VOLEE)
+    } catch {
+      /* nothing */
+    }
+  }
   await retenirRecent({ id: fiche.id, nom: fiche.nom, affaire: fiche.affaire, repertoire, ouvert: new Date().toISOString() })
   poser({ etat: 'ouvert', dossier })
   return dossier
@@ -201,6 +261,7 @@ export async function creer(nom: string, affaire: string): Promise<ResultatCreat
 
 export function fermer() {
   memoriserCourant(null)
+  volee = false
   poser({ etat: 'aucun' })
 }
 
@@ -273,19 +334,42 @@ export function tracerOutil(outil: string): Promise<unknown> {
  * (same name, same size) is copied once; another file of the same name is
  * kept beside it, numbered.
  */
-export async function copierSource(fichier: File): Promise<void> {
-  const d = dossierOuvert()
-  if (!d) return
-  const noms = await nomsDans(d.repertoire, REPERTOIRE_SOURCES)
-  const deja = await existe(d.repertoire, `${REPERTOIRE_SOURCES}/${fichier.name}`)
-  if (deja && deja.taille === fichier.size) return
-  const nom = nomLibre(fichier.name, (n) => noms.has(n.toLowerCase()))
-  await ecrire(d.repertoire, `${REPERTOIRE_SOURCES}/${nom}`, fichier)
+let fileCopies: Promise<unknown> = Promise.resolve()
+
+/** Path of the copy in the dossier ("sources/rapport.xlsx"), or null when no dossier is open. */
+export function copierSource(fichier: File, d: DossierOuvert | null = dossierOuvert()): Promise<string | null> {
+  // One copy at a time: two drops of the same file never make "rapport (2).xlsx".
+  const suite = fileCopies.then(async () => {
+    if (!d) return null
+    const deja = await existe(d.repertoire, `${REPERTOIRE_SOURCES}/${fichier.name}`)
+    if (deja && deja.taille === fichier.size) return `${REPERTOIRE_SOURCES}/${fichier.name}`
+    const noms = await nomsDans(d.repertoire, REPERTOIRE_SOURCES)
+    const nom = nomLibre(fichier.name, (n) => noms.has(n.toLowerCase()))
+    await ecrire(d.repertoire, `${REPERTOIRE_SOURCES}/${nom}`, fichier)
+    return `${REPERTOIRE_SOURCES}/${nom}`
+  })
+  fileCopies = suite.catch(() => undefined)
+  return suite
+}
+
+/** Called with the files handed to a tool of the open dossier and their copies: the inventory records them. */
+type SurDepot = (fichiers: { fichier: File; source: string }[]) => void
+let surDepot: SurDepot | null = null
+export function enregistrerSurDepot(f: SurDepot) {
+  surDepot = f
 }
 
 export async function copierSources(fichiers: File[]): Promise<void> {
-  for (const f of fichiers) await copierSource(f).catch(() => undefined)
+  const copies: { fichier: File; source: string }[] = []
+  for (const f of fichiers) {
+    const source = await copierSource(f).catch(() => null)
+    if (source) copies.push({ fichier: f, source })
+  }
+  if (copies.length) surDepot?.(copies)
 }
+
+/** Drops inside these elements are handled by the page itself (the dossier's own drop zone). */
+const horsSuivi = (cible: EventTarget | null) => cible instanceof Element && !!cible.closest('[data-depot-dossier]')
 
 let depotsSuivis = false
 
@@ -301,7 +385,9 @@ export function suivreDepots() {
     'change',
     (e) => {
       const cible = e.target
-      if (dossierOuvert() && cible instanceof HTMLInputElement && cible.type === 'file' && cible.files?.length) void copierSources([...cible.files])
+      if (!(cible instanceof HTMLInputElement) || cible.type !== 'file' || !cible.files?.length || horsSuivi(cible)) return
+      if (dossierOuvert()) void copierSources([...cible.files])
+      else if (volee) retenirVolee([...cible.files])
     },
     true,
   )
@@ -309,7 +395,9 @@ export function suivreDepots() {
     'drop',
     (e) => {
       const fichiers = e.dataTransfer?.files
-      if (dossierOuvert() && fichiers?.length) void copierSources([...fichiers])
+      if (!fichiers?.length || horsSuivi(e.target)) return
+      if (dossierOuvert()) void copierSources([...fichiers])
+      else if (volee) retenirVolee([...fichiers])
     },
     true,
   )

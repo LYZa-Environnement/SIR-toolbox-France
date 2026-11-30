@@ -1,9 +1,11 @@
-import { useState } from 'react'
-import { Link } from 'react-router-dom'
-import ResumeDossier from '../components/dossier/ResumeDossier'
-import { quand, type Trace } from '../lib/dossier/format'
-import { OUTILS_DOSSIER } from '../lib/dossier/outils'
-import { useDossier } from '../lib/dossier/useSynchroDossier'
+import { useEffect, useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
+import { ouvrirMenuDossier } from '../components/dossier/bandeau'
+import '../components/dossier/dossier.css'
+import { ranger } from '../lib/dossier/donnees'
+import { ilYa, quand } from '../lib/dossier/format'
+import { listerRecents, ouvrirRecent, passerEnVolee, quitterVolee, type Recent } from '../lib/dossier/session'
+import { useDossierReel, useInventaire } from '../lib/dossier/useSynchroDossier'
 
 interface Outil {
   titre: string
@@ -72,6 +74,14 @@ const CATEGORIES: Categorie[] = [
     etape: 'Investiguer',
     description: 'Mettre en forme les observations des sondages et des piézomètres.',
     outils: [
+      {
+        titre: "Points d'investigation",
+        accroche: 'Coordonnées des ouvrages',
+        description:
+          'Déposez les fichiers de localisation tels qu’ils arrivent (EQuIS, Field Maps, tableau du géomètre, GPS, SIG) : points convertis en Lambert 93 et WGS 84, réunis sur une carte, exportés.',
+        points: ['Doublons entre fichiers repérés', 'GeoJSON, KML, GPX, Excel, EDD EQuIS'],
+        route: '/points',
+      },
       {
         titre: 'Logs de forage',
         accroche: 'Sondages et piézomètres',
@@ -164,172 +174,185 @@ const CATEGORIES: Categorie[] = [
   },
 ]
 
-/** Small counts written out at the start of a sentence, as in French typography. */
-const EN_LETTRES = ['Zéro', 'Un', 'Deux', 'Trois', 'Quatre', 'Cinq', 'Six', 'Sept', 'Huit', 'Neuf', 'Dix', 'Onze', 'Douze', 'Treize', 'Quatorze', 'Quinze', 'Seize']
-const enLettres = (n: number) => EN_LETTRES[n] ?? String(n)
-
-/** The tool's identifier in a dossier, found from its route or page. */
-const idDossier = (o: Outil) => Object.entries(OUTILS_DOSSIER).find(([, d]) => (o.route ? d.route === o.route : d.page === o.page))?.[0]
-
-function Carte({ outil, numero, trace }: { outil: Outil; numero: number; trace?: Trace }) {
-  const contenu = (
-    <>
-      {trace && (
-        <span className="outil__dossier" title={`Enregistré dans le dossier ouvert, ${quand(trace.le)} par ${trace.par}`}>
-          Dans le dossier · {quand(trace.le)}
-        </span>
-      )}
-      <span className="outil__numero">{String(numero).padStart(2, '0')}</span>
-      <span className="eyebrow" style={{ marginBottom: '0.4rem' }}>
-        {outil.accroche}
-      </span>
-      <h3 className="outil__titre">{outil.titre}</h3>
-      <p className="outil__texte">{outil.description}</p>
-      <ul className="outil__points">
-        {outil.points.map((p) => (
-          <li key={p}>{p}</li>
-        ))}
-      </ul>
-      <span className="outil__ouvrir">Ouvrir l'outil →</span>
-    </>
-  )
-  return outil.route ? (
-    <Link to={outil.route} className="card outil">
-      {contenu}
-    </Link>
-  ) : (
-    <a href={`${import.meta.env.BASE_URL}${outil.page}`} className="card outil">
-      {contenu}
-    </a>
-  )
+const COULEURS: Record<Categorie['id'], string> = {
+  contexte: '#00756a',
+  terrain: '#2f5f9e',
+  labo: '#8a5a12',
+  synthese: '#3a5a78',
+  conformite: '#6b4c9a',
 }
 
-/** Categories the viewer opened, remembered in this browser: all are folded by default. */
-const CLE_OUVERTES = 'accueil.categoriesOuvertes'
+const sansAccents = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 
-function lireRepliees(): Set<string> {
-  const toutes = CATEGORIES.map((c) => c.id as string)
-  try {
-    const brut = localStorage.getItem(CLE_OUVERTES)
-    const ouvertes = new Set(brut ? (JSON.parse(brut) as string[]) : [])
-    return new Set(toutes.filter((id) => !ouvertes.has(id)))
-  } catch {
-    return new Set(toutes)
-  }
+/** Open dossier: its name and campaigns, and the way in. */
+function DossierOuvert() {
+  const etat = useDossierReel()
+  const inventaire = useInventaire()
+  if (etat.etat !== 'ouvert') return null
+  const { fiche } = etat.dossier
+  const jeux = inventaire.etat === 'pret' ? inventaire.jeux : []
+  const r = ranger(jeux)
+  return (
+    <div className="dos-bloc" style={{ marginBottom: '1.25rem', borderColor: 'var(--color-accent)' }}>
+      <span className="dos-note">Dossier ouvert dans cet onglet</span>
+      <span className="accueil-recent__nom" style={{ fontSize: '1.15rem' }}>
+        {[fiche.affaire, fiche.nom].filter(Boolean).join(' ')}
+      </span>
+      <span className="dos-note">
+        {inventaire.etat === 'pret'
+          ? `${jeux.length} fichier${jeux.length > 1 ? 's' : ''} · ${r.campagnes.length} campagne${r.campagnes.length > 1 ? 's' : ''}${r.campagnes.length ? ` (${r.campagnes.map((c) => c.libelle).join(', ')})` : ''} · modifié ${ilYa(fiche.modifie.le)}`
+          : 'Lecture…'}
+      </span>
+      <div className="accueil-actions" style={{ margin: '0.6rem 0 0' }}>
+        <Link className="btn btn--petit" to="/dossier" onClick={quitterVolee}>
+          Ouvrir le dossier
+        </Link>
+        <Link className="btn btn--petit btn--ghost" to="/dossier?vue=analyser" onClick={quitterVolee}>
+          Analyser et exporter
+        </Link>
+      </div>
+    </div>
+  )
 }
 
 export default function Accueil() {
-  const [repliees, setRepliees] = useState<Set<string>>(lireRepliees)
-  const dossier = useDossier()
-  const traces = dossier.etat === 'ouvert' ? dossier.dossier.fiche.outils : {}
-  function changer(suite: Set<string>) {
-    setRepliees(suite)
-    try {
-      localStorage.setItem(CLE_OUVERTES, JSON.stringify(CATEGORIES.map((c) => c.id as string).filter((id) => !suite.has(id))))
-    } catch {
-      /* folding is only a convenience */
-    }
-  }
-  const basculer = (id: string) => {
-    const suite = new Set(repliees)
-    if (suite.has(id)) suite.delete(id)
-    else suite.add(id)
-    changer(suite)
-  }
-  /** From the summary: unfold the category, then bring it into view. */
-  function allerA(id: string) {
-    if (repliees.has(id)) {
-      const suite = new Set(repliees)
-      suite.delete(id)
-      changer(suite)
-    }
-    requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
-  }
-  const toutReplie = CATEGORIES.every((c) => repliees.has(c.id))
+  const etat = useDossierReel()
+  const navigate = useNavigate()
+  const [recents, setRecents] = useState<Recent[]>([])
+  const [erreur, setErreur] = useState<string | null>(null)
+  const [recherche, setRecherche] = useState('')
+  useEffect(() => {
+    if (etat.etat === 'indisponible' || etat.etat === 'demarrage') return
+    listerRecents()
+      .then(setRecents)
+      .catch(() => setRecents([]))
+  }, [etat.etat])
 
-  // One running number across groups, in reading order: each group starts after the previous ones.
-  const debuts = CATEGORIES.map((_, i) => CATEGORIES.slice(0, i).reduce((n, c) => n + c.outils.length, 0))
-  const total = CATEGORIES.reduce((n, c) => n + c.outils.length, 0)
+  async function ouvrir(r: Recent) {
+    setErreur(null)
+    try {
+      if (etat.etat !== 'ouvert' || etat.dossier.fiche.id !== r.id) await ouvrirRecent(r.id)
+      quitterVolee()
+      navigate('/dossier')
+    } catch (e) {
+      setErreur((e as Error).message)
+    }
+  }
+
+  const q = sansAccents(recherche.trim())
+  const categories = CATEGORIES.map((c) => ({
+    ...c,
+    outils: c.outils.filter((o) => !q || sansAccents(`${o.titre} ${o.accroche} ${o.description} ${o.points.join(' ')}`).includes(q)),
+  })).filter((c) => c.outils.length)
+  const ouvertId = etat.etat === 'ouvert' ? etat.dossier.fiche.id : null
+  const autres = recents.filter((r) => r.id !== ouvertId).slice(0, 5)
+
   return (
     <section className="section">
       <div className="container">
         <p className="eyebrow">ERM — boîte à outils</p>
-        <h1 style={{ maxWidth: '22ch' }}>SIR Toolbox France</h1>
-        <p className="lede">
-          {enLettres(total)} outils pour mener une étude de site, de la lecture des données publiques au terrain, à
-          l'interprétation des résultats d'analyses et au contrôle de conformité.
-        </p>
+        <h1 style={{ maxWidth: '22ch' }}>
+          Par où <em>commencez-vous</em> ?
+        </h1>
+        <p className="lede">Travaillez dans un dossier pour garder et croiser les données d’un site, ou utilisez un outil ponctuellement, sans rien enregistrer.</p>
 
-        <ResumeDossier />
-
-        <nav className="categories" aria-label="Catégories d'outils">
-          {CATEGORIES.map((c, i) => (
-            <a
-              key={c.id}
-              href={`#${c.id}`}
-              className={`categories__lien categorie--${c.id}`}
-              onClick={(e) => {
-                e.preventDefault()
-                allerA(c.id)
-              }}
-            >
-              <span className="categories__etape">
-                {i + 1}. {c.etape}
+        <div className="accueil-entrees">
+          <section className="accueil-entree accueil-entree--dossier" aria-labelledby="titre-entree-dossier">
+            <div className="accueil-entree__tete">
+              <span className="accueil-entree__icone" aria-hidden="true">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+                </svg>
               </span>
-              <span className="categories__titre">{c.titre}</span>
-              <span className="categories__nombre">
-                {c.outils.length} outil{c.outils.length > 1 ? 's' : ''}
-              </span>
-            </a>
-          ))}
-        </nav>
+              <h2 id="titre-entree-dossier" className="accueil-entree__titre">
+                Travailler dans un dossier
+              </h2>
+            </div>
+            <p className="accueil-entree__texte">
+              Toutes les données d’un site au même endroit : déposées une fois, rangées par campagne (un mois, toutes matrices confondues), reprises par les analyses,
+              les exports et le modèle 3D. Enregistré sur le disque — dans OneDrive pour le partager avec les collègues.
+            </p>
+            {etat.etat === 'indisponible' ? (
+              <p className="alerte">Les dossiers s’enregistrent sur le disque : ouvrez SIR Toolbox dans Edge ou Chrome.</p>
+            ) : (
+              <>
+                <DossierOuvert />
+                <div className="accueil-actions">
+                  <button type="button" className="btn" onClick={ouvrirMenuDossier}>
+                    {etat.etat === 'ouvert' ? 'Changer de dossier' : etat.etat === 'a-autoriser' ? `Reprendre « ${etat.nom} »` : 'Nouveau ou ouvrir un dossier'}
+                  </button>
+                </div>
+                {erreur && <p className="alerte">{erreur}</p>}
+                {autres.length > 0 && (
+                  <>
+                    <h3 className="accueil-sous-titre">Dossiers récents sur ce poste</h3>
+                    <ul className="accueil-recents">
+                      {autres.map((r) => (
+                        <li key={r.id}>
+                          <button type="button" className="accueil-recent" onClick={() => void ouvrir(r)}>
+                            <span className="accueil-recent__nom">{[r.affaire, r.nom].filter(Boolean).join(' ')}</span>
+                            <span className="dos-note">ouvert {quand(r.ouvert)}</span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                )}
+              </>
+            )}
+          </section>
 
-        <div className="categories__actions">
-          <button type="button" className="btn btn--petit btn--ghost" onClick={() => changer(toutReplie ? new Set() : new Set(CATEGORIES.map((c) => c.id)))}>
-            {toutReplie ? 'Tout déplier' : 'Tout replier'}
-          </button>
+          <section className="accueil-entree accueil-entree--volee" aria-labelledby="titre-entree-volee">
+            <div className="accueil-entree__tete">
+              <span className="accueil-entree__icone" aria-hidden="true">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M13 2 4 14h7l-1 8 9-12h-7z" />
+                </svg>
+              </span>
+              <h2 id="titre-entree-volee" className="accueil-entree__titre">
+                Outil à la volée
+              </h2>
+            </div>
+            <p className="accueil-entree__texte">Un fichier, un résultat : rien n’est enregistré. Un résultat utile peut ensuite être ajouté à un dossier.</p>
+            <label htmlFor="recherche-outil" className="accueil-sous-titre" style={{ display: 'block' }}>
+              Rechercher un outil
+            </label>
+            <input id="recherche-outil" type="search" className="accueil-recherche" placeholder="PFAS, chromatogramme, rejets…" value={recherche} onChange={(e) => setRecherche(e.target.value)} />
+            <div className="accueil-outils">
+              {categories.map((c) => (
+                <div key={c.id}>
+                  <p className="accueil-outils__categorie" style={{ color: COULEURS[c.id] }}>
+                    {c.etape}
+                  </p>
+                  <ul className="accueil-outils__liste">
+                    {c.outils.map((o) => {
+                      const contenu = (
+                        <>
+                          <span className="accueil-outil__nom">{o.titre}</span>
+                          <span className="accueil-outil__texte">{o.accroche}</span>
+                        </>
+                      )
+                      return (
+                        <li key={o.titre}>
+                          {o.route ? (
+                            <Link className="accueil-outil" to={o.route} onClick={passerEnVolee} title={o.description}>
+                              {contenu}
+                            </Link>
+                          ) : (
+                            <a className="accueil-outil" href={`${import.meta.env.BASE_URL}${o.page}`} onClick={passerEnVolee} title={o.description}>
+                              {contenu}
+                            </a>
+                          )}
+                        </li>
+                      )
+                    })}
+                  </ul>
+                </div>
+              ))}
+              {!categories.length && <p className="dos-note">Aucun outil ne correspond à « {recherche} ».</p>}
+            </div>
+          </section>
         </div>
-
-        {CATEGORIES.map((c, i) => {
-          const ouverte = !repliees.has(c.id)
-          return (
-            <section key={c.id} id={c.id} className={`categorie categorie--${c.id}`} aria-labelledby={`titre-${c.id}`}>
-              <header className="categorie__entete">
-                <button
-                  type="button"
-                  className="categorie__bascule"
-                  aria-expanded={ouverte}
-                  aria-controls={`outils-${c.id}`}
-                  onClick={() => basculer(c.id)}
-                >
-                  <span className="categorie__etape">
-                    {i + 1}. {c.etape}
-                  </span>
-                  <h2 id={`titre-${c.id}`} className="categorie__titre">
-                    {c.titre}
-                  </h2>
-                  <span className="categorie__chevron" aria-hidden="true">
-                    {ouverte ? '▾' : '▸'}
-                  </span>
-                </button>
-                <p className="categorie__texte">
-                  {c.description}
-                  {!ouverte && (
-                    <span className="categorie__replie">
-                      {' '}
-                      · {c.outils.length} outil{c.outils.length > 1 ? 's' : ''} : {c.outils.map((o) => o.titre).join(', ')}
-                    </span>
-                  )}
-                </p>
-              </header>
-              <div id={`outils-${c.id}`} className="grid grid--2" style={{ gap: '1.25rem' }} hidden={!ouverte}>
-                {c.outils.map((outil, j) => (
-                  <Carte key={outil.titre} outil={outil} numero={debuts[i] + j + 1} trace={traces[idDossier(outil) ?? '']} />
-                ))}
-              </div>
-            </section>
-          )
-        })}
       </div>
     </section>
   )

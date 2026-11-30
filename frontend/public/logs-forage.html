@@ -1925,6 +1925,22 @@ function brancherDossier(){
   D.surChangement(() => void lirePointsDossier());
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') void lirePointsDossier(); });
   synchroDossier = D.synchroniser({ outil:'logs-forage', version:1, lire:etatDossier, appliquer:appliquerDossier, estVide:() => !state.holes.size && !state.lab });
+  void recevoirDuDossier();
+}
+/** Workbooks handed by the dossier ("Analyser et exporter"): logs, then the soil results, once the saved work is read. */
+async function recevoirDuDossier(){
+  const D = window.SirDossier;
+  if (!D?.transmis) return;
+  for (let i = 0; i < 50 && synchroDossier?.etat() === 'chargement'; i++) await new Promise(r => setTimeout(r, 100));
+  const t = await D.transmis('logs-forage');
+  if (!t) return;
+  const prendre = (indices, accept) => readWorkbooks((indices || []).map(i => t.fichiers[i]).filter(Boolean), accept);
+  try {
+    const logs = await prendre(t.options?.logs, $('#fileLogs').accept);
+    if (logs.read.length) loadLogFiles(logs.read, logs.left);
+    const labo = await prendre(t.options?.labo, $('#fileLab').accept);
+    if (labo.read.length) loadLabFiles(labo.read, labo.left);
+  } catch(e){ alert(e.message); }
 }
 if (window.SirDossier) brancherDossier();
 else window.addEventListener('sir-dossier:pret', brancherDossier);

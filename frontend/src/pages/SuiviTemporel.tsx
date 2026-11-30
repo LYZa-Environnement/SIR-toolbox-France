@@ -16,6 +16,7 @@ import { AmontAval, Degradation, Faits, GrilleGuide, Indicateurs, Methode, Piezo
 import { FichesOuvrages, LegendeClasses, MatriceTendances, TableauTendances } from '../components/suivi/Tendances'
 import type { PointDossier } from '../lib/dossier/points'
 import { usePointsDossier, useSynchroDossier } from '../lib/dossier/useSynchroDossier'
+import { useTransmission } from '../lib/dossier/useSynchroDossier'
 
 /** No dossier points: one empty list, so that the base is not rebuilt for nothing. */
 const AUCUN_POINT: PointDossier[] = []
@@ -294,6 +295,9 @@ export default function SuiviTemporel() {
   const depassements = seriesLabo.filter((s) => (s.ratioDernier ?? 0) > 1)
   const alertes = analyse?.faits.filter((f) => f.niveau === 'alerte').length ?? 0
   const sansDate = campagnes.filter((c) => !c.date)
+
+  // Files handed by the dossier ("Analyser et exporter").
+  useTransmission('suivi-temporel', (t) => void charger(t.fichiers))
 
   return (
     <>

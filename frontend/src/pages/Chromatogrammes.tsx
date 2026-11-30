@@ -16,6 +16,7 @@ import { lireClasseur, type Lecture as LectureLabo } from '../lib/resultats/pars
 import { lireFeuilles, telechargerBlob } from '../lib/fichiers'
 import { jourIso, nombreFr } from '../lib/format'
 import { useSynchroDossier } from '../lib/dossier/useSynchroDossier'
+import { useTransmission } from '../lib/dossier/useSynchroDossier'
 
 type Source =
   | { type: 'image'; nom: string; image: ImageData; pdf?: { doc: PDFDocumentProxy; page: number; suggerees: number[] } }
@@ -456,6 +457,9 @@ export default function Chromatogrammes() {
       <input value={saisie[cle] as string} onChange={(e) => setSaisie({ ...saisie, [cle]: e.target.value })} inputMode="decimal" title={aide} />
     </label>
   )
+
+  // Files handed by the dossier ("Analyser et exporter").
+  useTransmission('chromatogrammes', (t) => void charger(t.fichiers))
 
   return (
     <>

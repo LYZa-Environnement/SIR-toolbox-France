@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useSynchroDossier } from '../lib/dossier/useSynchroDossier'
+import { useTransmission } from '../lib/dossier/useSynchroDossier'
 import { GROUPE_MARQUE, nonConforme, portee, preparer, verifier, type Decision, type Portee, type Resultat, type Statut } from '../lib/livrables/controles'
 import { lireDocument, type Document } from '../lib/livrables/extraction'
 import { lireFaits } from '../lib/livrables/faits'
@@ -243,6 +244,9 @@ export default function VerificationLivrables() {
       setExport(false)
     }
   }
+
+  // Files handed by the dossier ("Analyser et exporter").
+  useTransmission('verification-livrables', (t) => void charger(t.fichiers))
 
   return (
     <>

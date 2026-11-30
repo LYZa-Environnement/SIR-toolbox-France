@@ -1,5 +1,7 @@
-import { useMemo, useState, type ClipboardEvent } from 'react'
+import { useEffect, useMemo, useState, type ClipboardEvent } from 'react'
 import { useSynchroDossier } from '../lib/dossier/useSynchroDossier'
+import { useTransmission } from '../lib/dossier/useSynchroDossier'
+import type { OptionsRejets } from '../lib/dossier/sorties'
 import { debitMoyen, lireNombre, volumeLitres } from '../lib/resultats/calc'
 import { LectureImpossible, lireMesure, type Lecture } from '../lib/resultats/parse'
 import {
@@ -426,6 +428,20 @@ export default function ConformiteRejets() {
   const uniteFlux = milieu === 'air' ? 'g/h' : 'g/j'
   const lignesAffichees = reconnuesSeules ? lignes.filter((l) => l.substance || l.classe) : lignes
   const reconnues = lignes.filter((l) => l.substance).length
+
+  // The file handed by the dossier ("Analyser et exporter"): read once the medium is set.
+  const [transmis, setTransmis] = useState<{ fichier: File; milieu: Milieu } | null>(null)
+  useTransmission<OptionsRejets>('conformite-rejets', (t) => {
+    if (!t.fichiers[0]) return
+    choisir(t.options.milieu)
+    setTransmis({ fichier: t.fichiers[0], milieu: t.options.milieu })
+  })
+  useEffect(() => {
+    if (!transmis || milieu !== transmis.milieu) return
+    setTransmis(null)
+    void charger(transmis.fichier)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [transmis, milieu])
 
   return (
     <>

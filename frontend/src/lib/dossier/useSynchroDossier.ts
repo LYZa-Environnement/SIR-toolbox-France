@@ -1,7 +1,9 @@
-import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { abonnerPoints, lireEtatPoints, rafraichirPoints, suivrePoints, type EtatPoints } from './points'
-import { abonner, demarrer, lireEtat, type EtatSession } from './session'
-import { SynchroOutil, type EtatSynchro, type OptionsSynchro } from './synchro'
+import { abonnerInventaire, activerInventaire, lireEtatInventaire, type EtatInventaire } from './inventaire'
+import { abonner, demarrer, enVolee, lireEtat, type EtatSession } from './session'
+import { synchroActive, SynchroOutil, type EtatSynchro, type OptionsSynchro } from './synchro'
+import { recevoir, type Transmission } from './transmission'
 
 /**
  * Keeps a tool's work in the open dossier.
@@ -39,10 +41,72 @@ export function useSynchroDossier<T>({
   return useSyncExternalStore(synchro.abonner, synchro.lireEtat)
 }
 
-/** The dossier open in this tab. */
+const AUCUN: EtatSession = { etat: 'aucun' }
+const lireEtatOutils = (): EtatSession => (enVolee() ? AUCUN : lireEtat())
+
+/** The dossier the tools of this tab work in: none while they are used on the fly. */
 export function useDossier(): EtatSession {
   useEffect(() => void demarrer(), [])
+  return useSyncExternalStore(abonner, lireEtatOutils)
+}
+
+/** The dossier open in this tab, even while tools are used on the fly (home page, dossier page). */
+export function useDossierReel(): EtatSession {
+  useEffect(() => void demarrer(), [])
   return useSyncExternalStore(abonner, lireEtat)
+}
+
+/** Whether tools are used on the fly in this tab. */
+export function useVolee(): boolean {
+  useEffect(() => void demarrer(), [])
+  return useSyncExternalStore(abonner, enVolee)
+}
+
+/** The datasets of the open dossier (donnees/), read again when coming back to the tab. */
+export function useInventaire(): EtatInventaire {
+  useEffect(() => {
+    void demarrer().then(activerInventaire)
+  }, [])
+  return useSyncExternalStore(abonnerInventaire, lireEtatInventaire)
+}
+
+/**
+ * Files handed to this tool by the dossier ("Analyser et exporter"): `recevoir`
+ * is called once, after the tool has taken up its saved work (it would
+ * otherwise ask which one to keep), with the files and the options.
+ */
+export function useTransmission<O>(outil: string, surReception: (t: Transmission<O>) => void) {
+  const [recue, setRecue] = useState<Transmission<O> | null>(null)
+  useEffect(() => {
+    let actif = true
+    let essais = 0
+    let minuteur: ReturnType<typeof setTimeout> | undefined
+    const essayer = () => {
+      if (!actif) return
+      // Wait (a few seconds at most) for the dossier's own copy of the tool to be read.
+      if (synchroActive()?.lireEtat().statut.etat === 'chargement' && essais++ < 100) {
+        minuteur = setTimeout(essayer, 100)
+        return
+      }
+      void recevoir<O>(outil).then((t) => {
+        if (actif && t) setRecue(t)
+      })
+    }
+    void demarrer().then(() => {
+      minuteur = setTimeout(essayer, 100)
+    })
+    return () => {
+      actif = false
+      clearTimeout(minuteur)
+    }
+  }, [outil])
+  const rappel = useRef(surReception)
+  useLayoutEffect(() => {
+    rappel.current = surReception
+  })
+  useEffect(() => {
+    if (recue) rappel.current(recue)
+  }, [recue])
 }
 
 /**
