@@ -8,7 +8,7 @@
  * Pure: takes the datasets and the dossier's points.
  */
 
-import { aDesEchantillons, FAMILLES_ATTENDUES, LIBELLES_FAMILLE, pointDe, type PointRef } from './association'
+import { aDesEchantillons, FAMILLES_ATTENDUES, LIBELLES_FAMILLE, pointDe, profondeurDe, type PointRef } from './association'
 import { LIBELLES_MATRICE, libelleCampagne, type JeuDonnees, type Matrice } from './donnees'
 
 /** Well name as written across files: "PZ 01", "pz-1" and "Pz1" are one (as in points.ts). */
@@ -108,7 +108,8 @@ export function controler(jeux: JeuDonnees[], ref: PointRef[], place: Map<string
         const k = `${echantillon}→${ouvrage}`
         if (choisi === undefined && j.matrice && famille !== 'autre' && !FAMILLES_ATTENDUES[j.matrice].includes(famille)) noter(groupes.famille, k, j, { matrice: j.matrice, ouvrage })
         // Every match is listed (to come back to it), but a sample named exactly as its well needs no word.
-        else if (choisi !== undefined || ouvrageDeEchantillon(echantillon) !== ouvrage) noter(groupes.associe, k, j, { matrice: j.matrice, ouvrage, origine: choisi !== undefined ? 'choisi' : 'auto' })
+        // A name that is the well's and a depth ("MW1 (0,5-1)", "MW1 0.5-1.0 m") needs no word either.
+        else if (choisi !== undefined || (ouvrageDeEchantillon(echantillon) !== ouvrage && profondeurDe(echantillon, ouvrage)?.reste !== '')) noter(groupes.associe, k, j, { matrice: j.matrice, ouvrage, origine: choisi !== undefined ? 'choisi' : 'auto' })
       }
     }
     const nomDe = (cle: string) => cle.split('→')[0]

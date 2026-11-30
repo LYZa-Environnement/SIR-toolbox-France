@@ -23,7 +23,7 @@ import {
 } from '../lib/dossier/donnees'
 import ChoixPoint from '../components/dossier/ChoixPoint'
 import { Contexte, useContexteDossier } from '../components/dossier/contexte'
-import { referentiel } from '../lib/dossier/association'
+import { libelleProfondeur, profondeurDe, referentiel } from '../lib/dossier/association'
 import { cleOuvrage, controler, type Controle } from '../lib/dossier/controles'
 import { ilYa, quand, type Recette, type ReglagesDossier } from '../lib/dossier/format'
 import { appartient, ouvragesDuDossier, pointsDesJeux } from '../lib/dossier/ouvrage'
@@ -763,6 +763,7 @@ function ListeControles({ controles, voirOuvrage, titre, replie = false }: { con
                     <tr>
                       <th scope="col">Échantillon (laboratoire)</th>
                       <th scope="col">Ouvrage / point de prélèvement</th>
+                      <th scope="col">Profondeur</th>
                       <th scope="col">Association</th>
                       <th scope="col">Changer</th>
                     </tr>
@@ -779,6 +780,10 @@ function ListeControles({ controles, voirOuvrage, titre, replie = false }: { con
                             {c.ouvrage}
                           </button>
                         </td>
+                        <td className="dos-note">{(() => {
+                          const p = profondeurDe(c.echantillon!, c.ouvrage!)
+                          return p ? libelleProfondeur(p) : '—'
+                        })()}</td>
                         <td className="dos-note">{c.origine === 'choisi' ? 'choisie' : 'automatique'}</td>
                         <td>{choix(c, c.origine === 'choisi' ? c.ouvrage : undefined, 'Changer d’ouvrage…')}</td>
                       </tr>

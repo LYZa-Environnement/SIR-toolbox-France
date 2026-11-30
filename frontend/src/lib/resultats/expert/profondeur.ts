@@ -1,6 +1,7 @@
 /**
  * Depth of soil samples, read from their names: sample names often carry the
- * borehole and the depth interval — "MW6 (4-4,5)", "S3 (0,5-1 m)", "T2 (2 m)".
+ * borehole and the depth interval — "MW6 (4-4,5)", "S3 (0,5-1 m)", "T2 (2 m)",
+ * "MW1 0.5-1.0 m", "MW1_2-2,5".
  * Used to sort the samples by borehole then depth, and to print the sampled
  * interval under each sample in the result tables.
  */
@@ -19,6 +20,8 @@ const INTERVALLE = new RegExp(String.raw`^(.*?)[\s_-]*\(\s*${NOMBRE}\s*(?:m\s*)?
 const PONCTUELLE = new RegExp(String.raw`^(.*?)[\s_-]*\(\s*${NOMBRE}\s*m?\s*\)\s*$`, 'i')
 
 const nb = (s: string) => Number(s.replace(',', '.'))
+const N2 = String.raw`(\d{1,2}(?:[.,]\d{1,2})?)`
+const SANS_PARENTHESES = new RegExp(String.raw`^([A-Za-z]{1,6}[\s_-]?\d{1,4}[A-Za-z]?)[\s_-]+${N2}\s*m?\s*(?:-|–|à|a|/|_)\s*${N2}\s*m?$`, 'i')
 
 /** "MW6 (4-4,5)" → { sondage: "MW6", haut: 4, bas: 4.5, milieu: 4.25 } */
 export function lireProfondeur(nom: string): Profondeur | null {
@@ -32,6 +35,13 @@ export function lireProfondeur(nom: string): Profondeur | null {
   if (p && p[1].trim()) {
     const z = nb(p[2])
     if (z < 200) return { sondage: p[1].trim(), haut: z, bas: z, milieu: z }
+  }
+  // Without parentheses: "MW1 0.5-1.0 m", "MW1_2-2,5", "S3-0,5-1" — a borehole name, then two depths.
+  const s = nom.match(SANS_PARENTHESES)
+  if (s) {
+    const haut = nb(s[2])
+    const bas = nb(s[3])
+    if (bas >= haut && bas < 100) return { sondage: s[1].replace(/[\s_-]+$/, ''), haut, bas, milieu: (haut + bas) / 2 }
   }
   return null
 }

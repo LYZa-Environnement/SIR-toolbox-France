@@ -83,6 +83,19 @@ L'accueil propose deux entrées :
   montre « échantillon → point » et permet de corriger ; le choix est gardé
   dans le fichier de données et repris par la fiche ouvrage, les livrables
   et le modèle 3D.
+- **Plusieurs échantillons d'un même ouvrage à plusieurs profondeurs** (les
+  MW1 à MW6 d'un piézomètre ou d'un sondage, par exemple) : la profondeur
+  est lue dans le nom de l'échantillon après celui de l'ouvrage — « MW1
+  (4-4,5) », « MW1 0.5-1.0 m », « MW1_2-2,5 », « MW3 3 m », « MW3-2,5 » ; une
+  date, un code du laboratoire ou un numéro de doublon (« MW1-2 ») n'en est
+  pas une. Chaque échantillon est rattaché à l'ouvrage à sa profondeur : la
+  fiche ouvrage montre le profil de haut en bas, la liste échantillon →
+  ouvrage et les contrôles affichent la profondeur, et le **modèle 3D** place
+  chaque échantillon sur le sondage ou le piézomètre à sa profondeur
+  (`placerSurLesPoints` de `lib/modele3d/dossier.ts`, `rattacherSols` de
+  `assemblage.ts`) — même sans log de forage, sur le point des points
+  d'investigation ; un échantillon sans profondeur dans son nom prend celle
+  de l'onglet Samples du log où il figure.
 - **Contrôles des données du dossier** (vue d'ensemble, et onglet Ouvrages
   sous « Échantillons et ouvrages ») : toujours accessibles, en trois parties
   dépliables — « À regarder », « Échantillons associés à un ouvrage » (chaque

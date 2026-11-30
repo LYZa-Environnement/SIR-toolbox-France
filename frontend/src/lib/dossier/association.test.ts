@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { associer, pointDe, referentiel, type PointRef } from './association'
+import { associer, libelleProfondeur, nomAvecProfondeur, pointDe, profondeurDe, referentiel, type PointRef } from './association'
 import type { JeuDonnees } from './donnees'
 
 const ref: PointRef[] = [
@@ -52,5 +52,33 @@ describe('association des échantillons aux points', () => {
     expect(pointDe(j, 'Blanc', ref)).toBeNull()
     const logs = { type: 'logs', ouvrages: ['S12', 'PZ7'], typesOuvrages: { PZ7: 'piezometre' } } as unknown as JeuDonnees
     expect(referentiel([{ nom: 'S12', famille: 'sondage' }], [logs]).map((p) => `${p.nom}:${p.famille}`)).toEqual(['S12:sondage', 'PZ7:piezometre'])
+  })
+})
+
+describe('profondeur des échantillons sur leur ouvrage', () => {
+  const p = (e: string, o: string) => {
+    const r = profondeurDe(e, o)
+    return r ? [r.haut, r.bas, r.reste] : null
+  }
+  test('les écritures usuelles', () => {
+    expect(p('MW1 (4-4,5)', 'MW1')).toEqual([4, 4.5, ''])
+    expect(p('MW1 0.5-1.0 m', 'MW1')).toEqual([0.5, 1, ''])
+    expect(p('MW01_2-2,5', 'MW1')).toEqual([2, 2.5, ''])
+    expect(p('Mw-1 (1 à 1,5 m)', 'MW1')).toEqual([1, 1.5, ''])
+    expect(p('MW3 3 m', 'MW3')).toEqual([3, 3, ''])
+    expect(p('MW3 (3)', 'MW3')).toEqual([3, 3, ''])
+    expect(p('MW3-2,5', 'MW3')).toEqual([2.5, 2.5, ''])
+    expect(p('ERM-MW2-0,5-1-D', 'MW2')).toEqual([0.5, 1, 'D'])
+  })
+  test('ni date, ni code du laboratoire, ni numéro de doublon', () => {
+    expect(p('MW1 10/03/2026', 'MW1')).toBeNull()
+    expect(p('MW1 01/03/2026', 'MW1')).toBeNull()
+    expect(p('AP20bis 980CW', 'AP20bis')).toBeNull()
+    expect(p('MW1-2', 'MW1')).toBeNull()
+    expect(p('MW12 (1-2)', 'MW12')).toEqual([1, 2, ''])
+  })
+  test('nom canonique, lu par les logs et le modèle 3D', () => {
+    expect(nomAvecProfondeur('MW1', { haut: 0.5, bas: 1 })).toBe('MW1 (0,5-1)')
+    expect(libelleProfondeur({ haut: 3, bas: 3 })).toBe('3 m')
   })
 })

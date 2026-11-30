@@ -13,7 +13,7 @@ import {
 } from '../../lib/dossier/donnees'
 import { quand } from '../../lib/dossier/format'
 import { modifierJeu, retirerJeu } from '../../lib/dossier/inventaire'
-import { aDesEchantillons, associer } from '../../lib/dossier/association'
+import { aDesEchantillons, associer, libelleProfondeur, profondeurDe } from '../../lib/dossier/association'
 import ChoixPoint from './ChoixPoint'
 import { useContexteDossier } from './contexte'
 
@@ -128,11 +128,13 @@ export default function LigneJeu({ jeu, campagnes, campagneCalculee }: { jeu: Je
               <ul>
                 {associations.map((a) => {
                   const point = a.choisi !== undefined ? a.choisi || null : (a.auto?.point ?? null)
+                  const prof = point ? profondeurDe(a.echantillon, point) : null
                   return (
                     <li key={a.echantillon}>
                       <span className="dos-associations__ech">{a.echantillon}</span>
                       <span aria-hidden="true">→</span>
                       <strong className={point ? undefined : 'dos-erreur'}>{point ?? 'aucun ouvrage'}</strong>
+                      {prof && <span className="dos-pastille dos-pastille--site">à {libelleProfondeur(prof)}</span>}
                       <span className="dos-note">{a.choisi !== undefined ? 'choisi' : a.auto ? (a.auto.sur ? 'automatique' : 'automatique, à vérifier') : ''}</span>
                       <ChoixPoint echantillon={a.echantillon} jeux={[jeu]} points={ref} matrice={jeu.matrice} valeur={a.choisi} invite={(a.auto ? 'Changer d’ouvrage…' : 'Associer à…')} compact />
                     </li>

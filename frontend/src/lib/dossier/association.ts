@@ -135,3 +135,74 @@ export function pointDe(j: Pick<JeuDonnees, 'associations' | 'matrice'>, echanti
 
 /** Datasets whose samples are named after points (not a treatment plant's outlets). */
 export const aDesEchantillons = (j: JeuDonnees) => (j.type === 'labo' || j.type === 'fiches' || j.type === 'historique') && j.matrice !== 'rejet'
+
+// ---- Depth of a sample on its well or borehole --------------------------------------------------
+
+/** Sampled interval below ground, in metres (haut = bas for a single depth). */
+export interface ProfondeurEchantillon {
+  haut: number
+  bas: number
+  /** What is left of the name once the well and the depth are taken out ("D" for a duplicate). */
+  reste: string
+}
+
+const SEP = String.raw`[\s_.\-/]*`
+const N = String.raw`(\d{1,2}(?:[.,]\d{1,2})?)`
+/** "0,5-1", "0.5 - 1.0 m", "4 à 4,5", "2/3m", "1_1.5", "(4-4,5)": two depths, nothing glued to them. */
+const INTERVALLE = new RegExp(String.raw`(?<![A-Za-z0-9.,])\(?\s*${N}\s*m?\s*(?:-|–|—|/|_|à|a|to)\s*${N}(?![\d.,]*[/.]\d)(?:\s*m)?(?![A-Za-z0-9])\s*\)?`, 'i')
+/** "3 m", "2,5m", "(3)", "1.5": one depth — a bare whole number ("MW1-2", a second sample) is not one. */
+const PONCTUELLE = [
+  new RegExp(String.raw`(?<![A-Za-z0-9.,])${N}\s*m(?![A-Za-z])`, 'i'),
+  new RegExp(String.raw`\(\s*${N}\s*m?\s*\)`, 'i'),
+  new RegExp(String.raw`(?<![A-Za-z0-9.,])(\d{1,2}[.,]\d{1,2})(?![A-Za-z0-9.,/])`, 'i'),
+]
+const nombre = (s: string) => Number(s.replace(',', '.'))
+
+/** The well's name as written in a sample name: any case, separators, leading zeros ("Mw-01" for MW1). */
+function motifOuvrage(ouvrage: string): RegExp {
+  const morceaux = ouvrage
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '')
+    .match(/[A-Z]+|\d+/g) ?? []
+  const motif = morceaux.map((m) => (/^\d+$/.test(m) ? `0*${String(Number(m))}` : m.split('').join(SEP))).join(SEP)
+  return new RegExp(`${motif}(?![0-9])`, 'i')
+}
+
+/**
+ * The depth of a sample taken on a well or a borehole, read in the sample's
+ * name after the well's name: "MW1 (4-4,5)", "MW1 0.5-1.0 m", "MW1_2-2,5",
+ * "MW3 3 m". Dates ("10/03/2026"), lab codes ("980CW") and replicate numbers
+ * ("MW1-2") are not taken for depths.
+ */
+export function profondeurDe(echantillon: string, ouvrage: string): ProfondeurEchantillon | null {
+  const sans = echantillon.normalize('NFD').replace(/[̀-ͯ]/g, '')
+  const m = motifOuvrage(ouvrage).exec(sans)
+  const reste = m ? sans.slice(m.index + m[0].length) : sans
+  const i = INTERVALLE.exec(reste)
+  if (i) {
+    const haut = nombre(i[1])
+    const bas = nombre(i[2])
+    if (bas >= haut && bas < 100) return { haut, bas, reste: nettoyer(reste.replace(i[0], ' ')) }
+  }
+  for (const re of PONCTUELLE) {
+    const p = re.exec(reste)
+    if (p) {
+      const z = nombre(p[1])
+      if (z < 100) return { haut: z, bas: z, reste: nettoyer(reste.replace(p[0], ' ')) }
+    }
+  }
+  return null
+}
+
+const nettoyer = (s: string) => s.replace(/[\s_.\-/()[\]]+/g, ' ').trim()
+
+const fr = (x: number) => String(x).replace('.', ',')
+
+/** "0,5 – 1 m", "3 m". */
+export const libelleProfondeur = (p: Pick<ProfondeurEchantillon, 'haut' | 'bas'>) => (p.haut === p.bas ? `${fr(p.haut)} m` : `${fr(p.haut)} – ${fr(p.bas)} m`)
+
+/** The sample under its well's name and depth, as the logs and the 3D model read them: "MW1 (0,5-1)". */
+export const nomAvecProfondeur = (ouvrage: string, p: Pick<ProfondeurEchantillon, 'haut' | 'bas'>) =>
+  p.haut === p.bas ? `${ouvrage} (${fr(p.haut)})` : `${ouvrage} (${fr(p.haut)}-${fr(p.bas)})`
