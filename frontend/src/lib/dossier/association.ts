@@ -109,16 +109,37 @@ function candidats(echantillon: string): string[] {
   return c
 }
 
+/** Matches already made with a list of points (the same list: the same answers), and its keys. */
+const caches = new WeakMap<PointRef[], { parCle: Map<string, PointRef>; avecChiffre: [string, PointRef][]; resultats: Map<string, Association | null> }>()
+
+function cacheDe(ref: PointRef[]) {
+  let c = caches.get(ref)
+  if (!c) {
+    const parCle = new Map(ref.map((p) => [cleOuvrage(p.nom), p]))
+    c = { parCle, avecChiffre: [...parCle].filter(([cle]) => /\d$/.test(cle)), resultats: new Map() }
+    caches.set(ref, c)
+  }
+  return c
+}
+
 /** The point a sample belongs to, or null when its name contains no point's name. */
 export function associer(echantillon: string, matrice: Matrice | null, ref: PointRef[]): Association | null {
   if (!ref.length) return null
-  const parCle = new Map(ref.map((p) => [cleOuvrage(p.nom), p]))
+  const cache = cacheDe(ref)
+  const k = `${matrice ?? ''}|${echantillon}`
+  if (cache.resultats.has(k)) return cache.resultats.get(k)!
+  const r = associerSansCache(echantillon, matrice, cache.parCle, cache.avecChiffre)
+  cache.resultats.set(k, r)
+  return r
+}
+
+function associerSansCache(echantillon: string, matrice: Matrice | null, parCle: Map<string, PointRef>, avecChiffre: [string, PointRef][]): Association | null {
   const trouves = new Map<string, PointRef>()
   for (const k of candidats(echantillon)) {
     // The whole token is a point's name ("PZ3"), or starts with it, not followed by a digit ("PZ3HE", not "PZ31").
     const exact = parCle.get(k)
     if (exact) trouves.set(exact.nom, exact)
-    for (const [cle, p] of parCle) if (k.length > cle.length && k.startsWith(cle) && !/\d/.test(k[cle.length]) && /\d$/.test(cle)) trouves.set(p.nom, p)
+    for (const [cle, p] of avecChiffre) if (k.length > cle.length && k.startsWith(cle) && !/\d/.test(k[cle.length])) trouves.set(p.nom, p)
   }
   if (!trouves.size) return null
   const attendues = matrice ? FAMILLES_ATTENDUES[matrice] : []

@@ -22,15 +22,13 @@ import { useDossier, usePointsDossier, useSynchroDossier } from '../lib/dossier/
 import { telechargerBlob } from '../lib/fichiers'
 import { jourIso } from '../lib/format'
 import { ringsOfGeometry, toLambert93 } from '../lib/geo'
-import { assembler } from '../lib/modele3d/assemblage'
 import { chargerCibles, type Cibles } from '../lib/modele3d/cibles'
 import { centreBatiment, centrePoints, positionHydraulique, schemaConceptuel, schemaSvg } from '../lib/modele3d/conceptuel'
 import type { Systeme } from '../lib/modele3d/coordonnees'
 import { couleurChamp, couleurValeur, etendue, type Echelle } from '../lib/modele3d/couleurs'
 import { lireSourcesDossier } from '../lib/modele3d/dossier'
+import { lire } from '../lib/lecture/lire'
 import { LIBELLES_ORIGINE_PROFONDEUR } from '../lib/modele3d/panache3d'
-import { ouvragesConnus, placerParNom, placerSurLesPoints } from '../lib/modele3d/placement'
-import { sourceDeFichier } from '../lib/modele3d/fichiers'
 import type { Proposition } from '../lib/modele3d/delimitation'
 import { aquifereDe, HYDRO_DEFAUT, hypothesesDe, masqueAquifere, RAPPORT_ANISOTROPIE, type ReglagesHydro } from '../lib/modele3d/hydrogeologie'
 import { exemple } from '../lib/modele3d/exemple'
@@ -42,7 +40,6 @@ import { valeurEn, type Grille } from '../lib/modele3d/interpolation'
 import { LIBELLES_METHODE, type Methode } from '../lib/modele3d/krigeage'
 import { CLASSES_LITHO } from '../lib/modele3d/lithologie'
 import {
-  construireModele,
   isolignes,
   limitesCoursDEau,
   nappeCampagne,
@@ -367,12 +364,10 @@ export default function Modele3D() {
   )
   // Samples of the files dropped here and of the former tools' files put on their wells by name, as
   // the dossier's data already are (with the user's corrections): no sample drawn as a well of its own.
-  const placees = useMemo(() => {
-    const ref = ouvragesConnus(sources, pointsDossier)
-    const placer = placerParNom(ref)
-    return sources.map((s) => (s.id.startsWith('dossier:jeu:') || s.origine === 'exemple' ? s : placerSurLesPoints(s, placer)))
-  }, [sources, pointsDossier])
-  const donnees = useMemo(() => (placees.length ? assembler(placees, pointsDossier) : null), [placees, pointsDossier])
+  // Merged in the worker (preparerDonnees): a large monitoring never freezes the page.
+  const argsDonnees = useMemo(() => (sources.length ? ([sources, pointsDossier] as const) : null), [sources, pointsDossier])
+  const calculDonnees = useCalcul('preparerDonnees', argsDonnees)
+  const donnees = argsDonnees ? calculDonnees.resultat : null
   // The parcels of the dossier's site (Lambert 93); else those of a source (the example's).
   const parcellesSite = useMemo(
     () => (siteDossier?.emprise ? ringsOfGeometry(siteDossier.emprise).map((a) => a.map(([lon, lat]) => toLambert93(lat, lon) as [number, number])) : undefined),
@@ -385,7 +380,8 @@ export default function Modele3D() {
   )
   const presente = !!donnees && (donnees.forages.length > 0 || (donnees.base?.ouvrages.length ?? 0) > 0)
   // Extent and system first, without the geology (fast, in place): the relief to fetch depends on them.
-  const apercu = useMemo(() => (presente ? construireModele(donnees!, { ...optionsBase, sansGeologie: true }) : null), [presente, donnees, optionsBase])
+  const argsApercu = useMemo(() => (presente ? ([donnees!, { ...optionsBase, sansGeologie: true }] as const) : null), [presente, donnees, optionsBase])
+  const apercu = useCalcul('construireModele', argsApercu).resultat
   // The example's elevations are made up: IGN's relief of the real place under it would not match them.
   const avecMnt = sources.some((x) => x.origine !== 'exemple')
   const cleEmprise = apercu?.georef
@@ -482,19 +478,33 @@ export default function Modele3D() {
 
   // ---- Groundwater -------------------------------------------------------------------------
   const corrections = donnees?.corrections
+  // Comparison value of each compound, looked up once (thousands of compounds in a large monitoring).
+  const references = useMemo(() => {
+    const m = new Map<string, number | null>()
+    if (base && corrections) for (const c of base.composes) m.set(c.cle, c.terrain ? null : (reference(c, corrections)?.valeur ?? null))
+    return m
+  }, [base, corrections])
   const composeAuto = useMemo(() => {
     if (!base || !corrections) return null
+    // The quantified results of each compound in one pass over the results (not one pass per compound).
+    const quantifies = new Map<string, number[]>()
+    for (const r of base.resultats) {
+      if (r.inferieur || r.exclu) continue
+      const l = quantifies.get(r.compose)
+      if (l) l.push(r.valeur)
+      else quantifies.set(r.compose, [r.valeur])
+    }
     let meilleur: Compose | null = null
     let score = -1
     for (const c of base.composes) {
       if (c.terrain) continue
-      const ref = reference(c, corrections)?.valeur ?? null
-      const q = base.resultats.filter((r) => r.compose === c.cle && !r.inferieur && !r.exclu)
-      const s = (ref ? q.filter((r) => r.valeur > ref).length * 1000 : 0) + q.length
+      const ref = references.get(c.cle) ?? null
+      const q = quantifies.get(c.cle) ?? []
+      const s = (ref ? q.filter((v) => v > ref).length * 1000 : 0) + q.length
       if (s > score) [meilleur, score] = [c, s]
     }
     return meilleur?.cle ?? null
-  }, [base, corrections])
+  }, [base, corrections, references])
   const cleCompose = reglages.compose === null ? composeAuto : reglages.compose || null
   const compose = base?.composes.find((c) => c.cle === cleCompose) ?? null
   const refEaux = compose && corrections ? reference(compose, corrections) : null
@@ -931,7 +941,7 @@ export default function Modele3D() {
     for (const f of liste) {
       const id = `fichier:${f.name}:${Date.now().toString(36)}${lus.length}`
       try {
-        const source = await sourceDeFichier(f, id)
+        const source = await lire('sourceDeFichier', f, id)
         if (source) lus.push(source)
         else errs.push(`« ${f.name} » : rien que le modèle puisse lire (gaz du sol en µg/support : convertissez-les en µg/m³ dans Résultats labo).`)
       } catch (e) {

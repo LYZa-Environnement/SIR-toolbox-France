@@ -11,6 +11,9 @@ import { delimitationsParCampagne, delimiterPanache } from './delimitation.ts'
 import { volumesFilieres } from './filieres.ts'
 import { construireModele, enveloppeSols, evolutionPanache } from './modele.ts'
 import { calculerPanache3D } from './panache3d.ts'
+import { assembler, type Donnees, type PointRepere } from './assemblage.ts'
+import { ouvragesConnus, placerParNom, placerSurLesPoints } from './placement.ts'
+import type { Source } from './types.ts'
 
 export interface Tendance {
   ouvrage: string
@@ -32,6 +35,17 @@ export function tendances(base: Base, corrections: Corrections): Tendance[] {
   return a.series.map((s) => ({ ouvrage: s.ouvrage.cle, compose: s.compose.cle, classe: s.classe, pente: s.sen?.pente ?? null, n: s.n }))
 }
 
-export const CALCULS = { construireModele, enveloppeSols, evolutionPanache, delimiterPanache, delimitationsParCampagne, volumesFilieres, tendances, calculerPanache3D }
+/**
+ * The sources put together, their samples on their wells first (placement.ts):
+ * in the worker, as a large monitoring takes seconds to merge.
+ */
+export function preparerDonnees(sources: Source[], points: (PointRepere & { famille: string })[]): Donnees | null {
+  if (!sources.length) return null
+  const placer = placerParNom(ouvragesConnus(sources, points))
+  const placees = sources.map((s) => (s.id.startsWith('dossier:jeu:') || s.origine === 'exemple' ? s : placerSurLesPoints(s, placer)))
+  return assembler(placees, points)
+}
+
+export const CALCULS = { preparerDonnees, construireModele, enveloppeSols, evolutionPanache, delimiterPanache, delimitationsParCampagne, volumesFilieres, tendances, calculerPanache3D }
 
 export type NomCalcul = keyof typeof CALCULS

@@ -78,8 +78,10 @@ async function tableur(fichier: File): Promise<Reconnu> {
   // 3. History table, sampling sheets or lab report.
   const { lireFichier } = await import('../suivi/import.ts')
   const { LectureImpossible } = await import('../resultats/parse.ts')
+  // The workbook decoded once (raw cells) for the lab report, the sheets and the sampling dates.
+  const feuillesBrutes = await lireFeuilles(fichier)
   try {
-    const lu = await lireFichier(fichier)
+    const lu = await lireFichier(fichier, feuillesBrutes)
     if (lu.type === 'fiches') {
       const { date, dateFin } = minMax(lu.releves.map((r) => r.date))
       return {
@@ -113,9 +115,8 @@ async function tableur(fichier: File): Promise<Reconnu> {
     const noms = lecture.points.map((p) => p.nom)
     const { matrice, sur } = matriceDuRapport(lecture.unites, noms, fichier.name)
     // Every sampling date of the report, for a campaign spanning several days.
-    const { lireFeuilles: lire } = await import('../fichiers.ts')
     const { datesPrelevement } = await import('../suivi/dates.ts')
-    const { parEchantillon, toutes } = datesPrelevement(await lire(fichier), lecture)
+    const { parEchantillon, toutes } = datesPrelevement(feuillesBrutes, lecture)
     const dates = Object.values(parEchantillon).length ? Object.values(parEchantillon) : toutes
     const etendue = minMax(dates)
     const date = lot.date

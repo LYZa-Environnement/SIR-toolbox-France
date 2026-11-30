@@ -26,7 +26,8 @@ import { Contexte, useContexteDossier } from '../components/dossier/contexte'
 import { libelleProfondeur, profondeurDe, referentiel } from '../lib/dossier/association'
 import { cleOuvrage, controler, type Controle } from '../lib/dossier/controles'
 import { ilYa, quand, type Recette, type ReglagesDossier } from '../lib/dossier/format'
-import { appartient, ouvragesDuDossier, pointsDesJeux } from '../lib/dossier/ouvrage'
+import { ouvragesDuDossier, pointDuJeu, pointsDesJeux } from '../lib/dossier/ouvrage'
+import type { PointDossier } from '../lib/dossier/points'
 import { ajouterAuDossier, fichierDuJeu, fichierExport, modifierJeu, rafraichirInventaire, type FichierExport } from '../lib/dossier/inventaire'
 import { enregistrerSite, lireFichiersVolee, modifierFiche, quitterVolee, signature } from '../lib/dossier/session'
 import { LIBELLES_GROUPE, preparer, SORTIES, type GroupeSortie, type IdSortie, type Sortie } from '../lib/dossier/sorties'
@@ -46,6 +47,7 @@ const AUCUN_REGLAGE: ReglagesDossier = {}
 const pluriel = (n: number, mot: string) => `${n} ${mot}${n > 1 ? 's' : ''}`
 const AUCUN_JEU: Jeu[] = []
 const AUCUN_EXPORT: FichierExport[] = []
+const AUCUN_POINT: PointDossier[] = []
 
 // ---- Selection (Analyser et exporter) -----------------------------------------------------------
 
@@ -89,6 +91,12 @@ export default function Dossier() {
   const exportsDossier = inventaire.etat === 'pret' ? inventaire.exports : AUCUN_EXPORT
   const rangement = useMemo(() => ranger(jeux), [jeux])
   const place = useMemo(() => campagneDe(jeux), [jeux])
+  // Computed once per change of the data, not on every display: a dossier holds thousands of samples.
+  const pointsDossier = useMemo(() => (points.etat === 'pret' ? points.points : AUCUN_POINT), [points])
+  const ref = useMemo(() => referentiel(pointsDossier, jeux), [pointsDossier, jeux])
+  const controles = useMemo(() => controler(jeux, ref, place), [jeux, ref, place])
+  const ouvrages = useMemo(() => ouvragesDuDossier(jeux, ref), [jeux, ref])
+  const contexte = useMemo(() => ({ ref, jeux }), [ref, jeux])
   const [selection, setSelection] = useState<Selection>(SELECTION_DEFAUT)
 
   // Files of tools used on the fly, handed over by "Ajouter au dossier".
@@ -151,10 +159,6 @@ export default function Dossier() {
   const aVerifier = jeux.filter((j) => j.aVerifier.length).length
   const site = fiche.site
   const reglages = fiche.reglages ?? AUCUN_REGLAGE
-  const pointsDossier = points.etat === 'pret' ? points.points : []
-  const ref = referentiel(pointsDossier, jeux)
-  const controles = controler(jeux, ref, place)
-  const ouvrages = ouvragesDuDossier(jeux, ref)
 
   return (
     <>
@@ -197,7 +201,7 @@ export default function Dossier() {
         </div>
       </div>
 
-      <Contexte.Provider value={{ ref, jeux }}>
+      <Contexte.Provider value={contexte}>
       <section className="section dos-page">
         <div className="container">
           {inventaire.etat === 'pret' && inventaire.erreurs.length > 0 && (
@@ -827,7 +831,17 @@ function ListeOuvrages({ ouvrages, jeux, points, controles, voir }: { ouvrages: 
   const inconnus = new Set(controles.filter((c) => c.type === 'inconnu').map((c) => c.echantillon))
   const famille = (o: string) => points.find((p) => p.nom === o)?.famille ?? (inconnus.has(o) ? 'inconnu' : 'autre')
   const { ref } = useContexteDossier()
-  const nbFichiers = (o: string) => jeux.filter((j) => j.type !== 'points' && appartient(j, cleOuvrage(o), ref)).length
+  // Files of each well, counted once.
+  const parOuvrage = useMemo(() => {
+    const n = new Map<string, number>()
+    for (const j of jeux) {
+      if (j.type === 'points') continue
+      const cles = new Set(j.ouvrages.map((o) => pointDuJeu(j, o, ref)).filter((p): p is string => !!p).map(cleOuvrage))
+      for (const c of cles) n.set(c, (n.get(c) ?? 0) + 1)
+    }
+    return n
+  }, [jeux, ref])
+  const nbFichiers = (o: string) => parOuvrage.get(cleOuvrage(o)) ?? 0
   const liste = ouvrages.filter((o) => o.toLowerCase().includes(filtre.trim().toLowerCase()))
   if (!ouvrages.length) return <p className="dos-vide">Aucun ouvrage pour l'instant : chargez les points d'investigation ou déposez des rapports du laboratoire.</p>
   return (

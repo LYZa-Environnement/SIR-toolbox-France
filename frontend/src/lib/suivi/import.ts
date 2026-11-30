@@ -29,8 +29,9 @@ export interface FichierLu {
 const pluriel = (n: number, mot: string) => `${n} ${mot}${n > 1 ? 's' : ''}`
 const niveaux = (n: number) => `${n} niveau${n > 1 ? 'x' : ''} d'eau`
 
-export async function lireFichier(f: File): Promise<FichierLu> {
-  const feuilles = await lireFeuilles(f)
+/** `feuilles`: the workbook already decoded (raw cells), not to decode it twice. */
+export async function lireFichier(f: File, deja?: { nom: string; grille: import('../resultats/parse.ts').Cell[][] }[]): Promise<FichierLu> {
+  const feuilles = deja ?? (await lireFeuilles(f))
   const id = nouvelId('f')
 
   // 1. History table (or an export of this tool).

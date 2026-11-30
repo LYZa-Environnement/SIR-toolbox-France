@@ -84,9 +84,9 @@ export default function DepotGlobal() {
       if (!fichiers.length) return
       setMessage(null)
       setLus(fichiers.map((fichier) => ({ fichier, reconnu: null })))
-      void import('../../lib/dossier/reconnaissance').then(async ({ reconnaitre }) => {
+      void import('../../lib/lecture/lire').then(async ({ lire }) => {
         const r: Lu[] = []
-        for (const fichier of fichiers) r.push({ fichier, reconnu: await reconnaitre(fichier).catch(() => null) })
+        for (const fichier of fichiers) r.push({ fichier, reconnu: await lire('reconnaitre', fichier).catch(() => null) })
         setLus(r)
       })
     }
