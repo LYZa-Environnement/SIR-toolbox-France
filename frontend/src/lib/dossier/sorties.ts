@@ -262,7 +262,7 @@ export function preparer(id: IdSortie, selection: JeuDonnees[], place: Map<strin
     }
     case 'modele-3d': {
       const utiles = selection.filter((j) => j.type === 'logs' || j.type === 'points' || j.type === 'historique' || j.type === 'fiches' || (j.type === 'labo' && j.matrice !== 'rejet' && j.matrice !== 'air'))
-      if (!utiles.length) return non('Il faut des logs, des points ou des résultats (eaux, sols, gaz du sol).')
+      if (!utiles.length) return non("Il faut des logs, les coordonnées des ouvrages ou des résultats (eaux, sols, gaz du sol).")
       return { possible: true, jeux: utiles, options: null, resume: `${pluriel(utiles.length, 'fichier')} du dossier` }
     }
     case 'logs-forage': {
@@ -276,8 +276,8 @@ export function preparer(id: IdSortie, selection: JeuDonnees[], place: Map<strin
     }
     case 'points': {
       const jeux = selection.filter((j) => j.type === 'points')
-      if (!jeux.length) return non('Aucun fichier de points dans la sélection.')
-      return { possible: true, jeux, options: null, resume: pluriel(jeux.length, 'fichier') + ' de points' }
+      if (!jeux.length) return non("Aucun fichier de coordonnées d'ouvrages dans la sélection.")
+      return { possible: true, jeux, options: null, resume: `${pluriel(jeux.length, 'fichier')} de coordonnées d'ouvrages` }
     }
     case 'conformite-rejets': {
       const jeux = parCampagne(

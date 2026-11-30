@@ -17,10 +17,10 @@ const FAMILLES_POINT: Record<string, string> = {
   sondage: 'Sondage de sol',
   'gaz-sol': 'Piézair',
   'sous-dalle': 'Vapor pin',
-  air: "Prélèvement d'air",
+  air: "Point de prélèvement d'air",
   traitement: 'Ouvrage de traitement',
-  'eau-surface': "Point d'eau de surface",
-  autre: 'Point',
+  'eau-surface': "Point de prélèvement d'eau de surface",
+  autre: 'Ouvrage',
 }
 
 function TableauResultats({ titre, t, seulementQuantifies }: { titre: string; t: Tableau; seulementQuantifies: boolean }) {
@@ -124,14 +124,14 @@ export default function FicheOuvrage({
       </button>
       <div className="dos-fiche__tete">
         <div>
-          <p className="dos-etape">{point ? FAMILLES_POINT[point.famille] ?? 'Point' : 'Ouvrage'}{amont ? ' · référence amont' : ''}</p>
+          <p className="dos-etape">{point ? FAMILLES_POINT[point.famille] ?? 'Ouvrage' : 'Ouvrage'}{amont ? ' · référence amont' : ''}</p>
           <h2 className="dos-h2">{nom}</h2>
           {point?.description && <p className="dos-note">{point.description}</p>}
         </div>
         <dl className="dos-caracteristiques">
           <div>
             <dt>Lambert 93</dt>
-            <dd>{point ? `${fr(point.x93)} / ${fr(point.y93)}` : <Link to="/points">à ajouter aux points</Link>}</dd>
+            <dd>{point ? `${fr(point.x93)} / ${fr(point.y93)}` : <Link to="/points">à ajouter aux points d'investigation</Link>}</dd>
           </div>
           <div>
             <dt>Terrain naturel</dt>

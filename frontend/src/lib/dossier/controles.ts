@@ -8,7 +8,7 @@
  * Pure: takes the datasets and the dossier's points.
  */
 
-import { aDesEchantillons, FAMILLES_ATTENDUES, LIBELLES_FAMILLE, pointDe, type PointRef } from './association'
+import { aDesEchantillons, FAMILLES_ATTENDUES, LIBELLES_FAMILLE, pointDe, profondeurDe, suffixeApres, type PointRef } from './association'
 import { LIBELLES_MATRICE, libelleCampagne, type JeuDonnees, type Matrice } from './donnees'
 
 /** Well name as written across files: "PZ 01", "pz-1" and "Pz1" are one (as in points.ts). */
@@ -24,20 +24,30 @@ export function cleOuvrage(nom: string): string {
 /** The well a sample belongs to: "S3 (0,5-1 m)" → "S3", "PZ1-B" stays "PZ1-B". */
 export const ouvrageDeEchantillon = (nom: string) => nom.replace(/\s*[([].*$/, '').trim()
 
-export type TypeControle = 'inconnu' | 'rapproche' | 'famille' | 'unites' | 'doublon'
+export type TypeControle = 'inconnu' | 'suffixe' | 'associe' | 'sans-ouvrage' | 'famille' | 'unites' | 'doublon'
 
+/**
+ * One finding on the dossier's data. Words: a **sample** (échantillon) comes
+ * from a lab report; a **well or sampling point** (ouvrage, point de
+ * prélèvement) is a thing on the site — piezometer, borehole, soil gas
+ * probe, indoor air point.
+ */
 export interface Controle {
   type: TypeControle
   /** One sentence for the reader. */
   message: string
   jeux: string[]
-  /** The sample (or well name) concerned, for the inconnus, rapprochés and familles. */
+  /** The lab sample concerned (inconnu, associe, sans-ouvrage, famille). */
+  echantillon?: string
+  /** The well or sampling point the sample is matched to. */
   ouvrage?: string
-  /** Point a sample was matched to. */
-  point?: string
-  /** Inconnus: the dossier's points it most likely belongs to, best first. */
+  /** suffixe: the letter after the well's name ("D" of "MW2D"). */
+  suffixe?: string
+  /** associe: matched by the tool, or chosen by the user. */
+  origine?: 'auto' | 'choisi'
+  /** Wells or sampling points the sample most likely belongs to, best first. */
   suggestions?: string[]
-  /** Matrix of the samples concerned, to offer the right kind of points. */
+  /** Matrix of the samples concerned, to offer the right kind of well or sampling point. */
   matrice?: Matrice | null
 }
 
@@ -74,60 +84,79 @@ export function suggerer(echantillon: string, matrice: Matrice | null, ref: Poin
 
 export function controler(jeux: JeuDonnees[], ref: PointRef[], place: Map<string, string | null>): Controle[] {
   const controles: Controle[] = []
-  // 1. Samples: matched to a point, of the expected kind, or unknown.
+  // 1. Lab samples: matched to a well or sampling point, of the expected kind, or not.
   if (ref.length) {
     const familles = new Map(ref.map((p) => [p.nom, p.famille]))
-    const inconnus = new Map<string, { jeux: Set<string>; matrice: Matrice | null }>()
-    const rapproches = new Map<string, { point: string; jeux: Set<string> }>()
-    const autresFamilles = new Map<string, { point: string; jeux: Set<string>; matrice: Matrice | null }>()
+    type Groupe = { jeux: Set<string>; matrice: Matrice | null; ouvrage?: string; origine?: 'auto' | 'choisi'; suffixe?: string }
+    const groupes = { inconnu: new Map<string, Groupe>(), suffixe: new Map<string, Groupe>(), associe: new Map<string, Groupe>(), sans: new Map<string, Groupe>(), famille: new Map<string, Groupe>() }
+    const noter = (m: Map<string, Groupe>, cle: string, j: JeuDonnees, g: Omit<Groupe, 'jeux'>) => {
+      if (!m.has(cle)) m.set(cle, { jeux: new Set(), ...g })
+      m.get(cle)!.jeux.add(j.id)
+    }
     for (const j of jeux) {
       if (!aDesEchantillons(j)) continue
       for (const echantillon of j.ouvrages) {
         const choisi = j.associations?.[echantillon]
-        if (choisi === '') continue
-        const point = pointDe(j, echantillon, ref)
-        if (!point) {
-          if (!inconnus.has(echantillon)) inconnus.set(echantillon, { jeux: new Set(), matrice: j.matrice })
-          inconnus.get(echantillon)!.jeux.add(j.id)
+        if (choisi === '') {
+          noter(groupes.sans, echantillon, j, { matrice: j.matrice })
           continue
         }
-        const famille = familles.get(point) ?? 'autre'
-        if (choisi === undefined && j.matrice && famille !== 'autre' && !FAMILLES_ATTENDUES[j.matrice].includes(famille)) {
-          const k = `${echantillon}→${point}`
-          if (!autresFamilles.has(k)) autresFamilles.set(k, { point, jeux: new Set(), matrice: j.matrice })
-          autresFamilles.get(k)!.jeux.add(j.id)
-        } else if (ouvrageDeEchantillon(echantillon) !== point) {
-          const k = `${echantillon}→${point}`
-          if (!rapproches.has(k)) rapproches.set(k, { point, jeux: new Set() })
-          rapproches.get(k)!.jeux.add(j.id)
+        const ouvrage = pointDe(j, echantillon, ref)
+        if (!ouvrage) {
+          noter(groupes.inconnu, echantillon, j, { matrice: j.matrice })
+          continue
         }
+        const famille = familles.get(ouvrage) ?? 'autre'
+        const k = `${echantillon}→${ouvrage}`
+        const suffixe = choisi === undefined ? suffixeApres(echantillon, ouvrage) : undefined
+        if (suffixe) noter(groupes.suffixe, k, j, { matrice: j.matrice, ouvrage, suffixe })
+        else if (choisi === undefined && j.matrice && famille !== 'autre' && !FAMILLES_ATTENDUES[j.matrice].includes(famille)) noter(groupes.famille, k, j, { matrice: j.matrice, ouvrage })
+        // Every match is listed (to come back to it), but a sample named exactly as its well needs no word.
+        // A name that is the well's and a depth ("MW1 (0,5-1)", "MW1 0.5-1.0 m") needs no word either.
+        else if (choisi !== undefined || (ouvrageDeEchantillon(echantillon) !== ouvrage && profondeurDe(echantillon, ouvrage)?.reste !== '')) noter(groupes.associe, k, j, { matrice: j.matrice, ouvrage, origine: choisi !== undefined ? 'choisi' : 'auto' })
       }
     }
-    for (const [echantillon, r] of inconnus)
+    const nomDe = (cle: string) => cle.split('→')[0]
+    for (const [echantillon, g] of groupes.inconnu)
       controles.push({
         type: 'inconnu',
-        ouvrage: echantillon,
-        jeux: [...r.jeux],
-        matrice: r.matrice,
-        suggestions: suggerer(echantillon, r.matrice, ref),
-        message: `« ${echantillon} » ne contient le nom d'aucun point du dossier : à associer à un ouvrage existant, ou à laisser sans point (blanc, doublon) ?`,
+        echantillon,
+        jeux: [...g.jeux],
+        matrice: g.matrice,
+        suggestions: suggerer(echantillon, g.matrice, ref),
+        message: `L'échantillon « ${echantillon} » ne contient le nom d'aucun ouvrage ni point de prélèvement du dossier : à associer à un ouvrage existant, ou à laisser sans ouvrage (blanc, doublon) ?`,
       })
-    for (const [k, r] of autresFamilles) {
-      const echantillon = k.split('→')[0]
+    for (const [k, g] of groupes.suffixe) {
+      const echantillon = nomDe(k)
+      controles.push({
+        type: 'suffixe',
+        echantillon,
+        ouvrage: g.ouvrage,
+        suffixe: g.suffixe,
+        jeux: [...g.jeux],
+        matrice: g.matrice,
+        suggestions: suggerer(echantillon, g.matrice, ref).filter((x) => x !== g.ouvrage),
+        message: `L'échantillon « ${echantillon} » est associé à ${g.ouvrage}, mais « ${g.suffixe} » après le nom peut désigner un autre ouvrage (${g.ouvrage}${g.suffixe}, profond ou superficiel par exemple) ou un doublon : à confirmer.`,
+      })
+    }
+    for (const [k, g] of groupes.famille) {
+      const echantillon = nomDe(k)
       controles.push({
         type: 'famille',
-        ouvrage: echantillon,
-        point: r.point,
-        jeux: [...r.jeux],
-        matrice: r.matrice,
-        suggestions: suggerer(echantillon, r.matrice, ref).filter((x) => x !== r.point),
-        message: `« ${echantillon} » (${r.matrice ? LIBELLES_MATRICE[r.matrice].toLowerCase() : 'échantillon'}) associé à ${r.point}, un ${LIBELLES_FAMILLE[familles.get(r.point) ?? 'autre'] ?? 'point'} : est-ce le bon point ?`,
+        echantillon,
+        ouvrage: g.ouvrage,
+        jeux: [...g.jeux],
+        matrice: g.matrice,
+        suggestions: suggerer(echantillon, g.matrice, ref).filter((x) => x !== g.ouvrage),
+        message: `L'échantillon « ${echantillon} » (${g.matrice ? LIBELLES_MATRICE[g.matrice].toLowerCase() : 'laboratoire'}) est associé à ${g.ouvrage}, un ${LIBELLES_FAMILLE[familles.get(g.ouvrage!) ?? 'autre'] ?? 'ouvrage'} : est-ce le bon ouvrage ?`,
       })
     }
-    for (const [k, r] of rapproches) {
-      const echantillon = k.split('→')[0]
-      controles.push({ type: 'rapproche', ouvrage: echantillon, point: r.point, jeux: [...r.jeux], message: `« ${echantillon} » associé à ${r.point}.` })
+    for (const [k, g] of groupes.associe) {
+      const echantillon = nomDe(k)
+      controles.push({ type: 'associe', echantillon, ouvrage: g.ouvrage, origine: g.origine, matrice: g.matrice, jeux: [...g.jeux], message: `Échantillon « ${echantillon} » associé à ${g.ouvrage}.` })
     }
+    for (const [echantillon, g] of groupes.sans)
+      controles.push({ type: 'sans-ouvrage', echantillon, matrice: g.matrice, jeux: [...g.jeux], suggestions: suggerer(echantillon, g.matrice, ref), message: `Échantillon « ${echantillon} » laissé sans ouvrage.` })
   }
   // 2. Units of a matrix changing from one campaign to the next (nothing in common).
   const parMatrice = new Map<Matrice, Map<string, { unites: Set<string>; jeux: string[] }>>()

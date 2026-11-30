@@ -20,8 +20,8 @@ describe('contrôles au dépôt', () => {
   test('ouvrage inconnu des points, noms rapprochés', () => {
     const jeux = [jeu({ ouvrages: ['Pz 01', 'PZ2', 'PZ9'] }), jeu({ matrice: 'sol', ouvrages: ['S3 (0-1 m)', 'S3 (1-2 m)'] })]
     const c = controler(jeux, points, campagneDe(jeux))
-    expect(c.filter((x) => x.type === 'inconnu').map((x) => x.ouvrage)).toEqual(['PZ9'])
-    expect(c.filter((x) => x.type === 'rapproche').map((x) => [x.ouvrage, x.point])).toEqual([['Pz 01', 'PZ1']])
+    expect(c.filter((x) => x.type === 'inconnu').map((x) => x.echantillon)).toEqual(['PZ9'])
+    expect(c.filter((x) => x.type === 'associe').map((x) => [x.echantillon, x.ouvrage, x.origine])).toEqual([['Pz 01', 'PZ1', 'auto']])
     expect(c.find((x) => x.type === 'inconnu')?.suggestions?.[0]).toBe('PZ1')
   })
 
@@ -29,7 +29,10 @@ describe('contrôles au dépôt', () => {
     const jeux = [jeu({ ouvrages: ['PZ9', 'Blanc'], associations: { PZ9: 'PZ2', Blanc: '' } }), jeu({ matrice: 'air', ouvrages: ['AP20bis 980CW', 'PZ1-air'] })]
     const c = controler(jeux, points, campagneDe(jeux))
     expect(c.filter((x) => x.type === 'inconnu')).toEqual([])
-    expect(c.filter((x) => x.type === 'famille').map((x) => [x.ouvrage, x.point])).toEqual([
+    // Chosen matches and samples left without a well stay listed, to come back to them.
+    expect(c.filter((x) => x.type === 'associe').map((x) => [x.echantillon, x.ouvrage, x.origine])).toEqual([['PZ9', 'PZ2', 'choisi']])
+    expect(c.filter((x) => x.type === 'sans-ouvrage').map((x) => x.echantillon)).toEqual(['Blanc'])
+    expect(c.filter((x) => x.type === 'famille').map((x) => [x.echantillon, x.ouvrage])).toEqual([
       ['AP20bis 980CW', 'AP20bis'],
       ['PZ1-air', 'PZ1'],
     ])
@@ -49,6 +52,14 @@ describe('contrôles au dépôt', () => {
     expect(controler(sansC, [], campagneDe(sansC)).map((x) => x.type)).toEqual(['unites'])
     const tous = [a, b, c, d]
     expect(controler(tous, [], campagneDe(tous)).map((x) => x.type)).toEqual(['doublon'])
+  })
+
+  test('une lettre après le nom de l’ouvrage (D, S…) : association à confirmer, sans l’interpréter', () => {
+    const jeux = [jeu({ ouvrages: ['PZ2D', 'PZ2'] })]
+    const c = controler(jeux, points, campagneDe(jeux))
+    expect(c.filter((x) => x.type === 'suffixe').map((x) => [x.echantillon, x.ouvrage, x.suffixe])).toEqual([['PZ2D', 'PZ2', 'D']])
+    const confirme = [jeu({ ouvrages: ['PZ2D'], associations: { PZ2D: 'PZ2' } })]
+    expect(controler(confirme, points, campagneDe(confirme)).map((x) => x.type)).toEqual(['associe'])
   })
 
   test('ouvrage d’un nom d’échantillon', () => {

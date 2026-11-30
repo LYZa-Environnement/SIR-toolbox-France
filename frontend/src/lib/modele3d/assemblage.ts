@@ -132,8 +132,23 @@ function harmoniser(parametres: Map<string, ParametreSol>, source: ParametreSol[
  * goes to borehole S3 between 0.5 and 1 m, onto the sample of the log at
  * the same depths when there is one.
  */
-function rattacherSols(forages: Map<string, Forage>, parametres: Map<string, ParametreSol>, sols: LectureSol[]): string[] {
+function rattacherSols(forages: Map<string, Forage>, parametres: Map<string, ParametreSol>, sols: LectureSol[], points: (PointRepere & { cle: string })[] = []): string[] {
   const nonRattaches: string[] = []
+  // A sample without depth in its name, but described in a log's Samples sheet under the same name.
+  const parId = new Map<string, { f: Forage; de: number; a: number }>()
+  for (const f of forages.values()) for (const e of f.echantillons) parId.set(cleOuvrage(e.id), { f, de: e.de, a: e.a })
+  // A well or borehole of the dossier's points with no log: its soil samples still find their place.
+  const pointParCle = new Map(points.map((p) => [p.cle, p]))
+  const forageDe = (nom: string): Forage | undefined => {
+    const cle = cleOuvrage(nom)
+    const f = forages.get(cle)
+    if (f) return f
+    const p = pointParCle.get(cle)
+    if (!p) return undefined
+    const nouveau: Forage = { nom: p.nom, cle, x: p.x93, y: p.y93, z: p.altitude ?? null, profondeur: 0, lithologie: [], equipement: [], pid: [], observations: [], niveauEau: null, echantillons: [], date: '' }
+    forages.set(cle, nouveau)
+    return nouveau
+  }
   for (const s of sols) {
     const params = s.lecture.parametres.CM
     const temp: ParametreSol[] = params.map((p) => {
@@ -142,8 +157,10 @@ function rattacherSols(forages: Map<string, Forage>, parametres: Map<string, Par
     })
     const convertir = harmoniser(parametres, temp)
     for (const pt of s.lecture.points) {
-      const prof = lireProfondeur(pt.nom)
-      const f = prof ? forages.get(cleOuvrage(prof.sondage)) : undefined
+      const lu = lireProfondeur(pt.nom)
+      const duLog = lu ? null : parId.get(cleOuvrage(pt.nom))
+      const prof = lu ? { haut: lu.haut, bas: lu.bas } : duLog ? { haut: duLog.de, bas: duLog.a } : null
+      const f = lu ? forageDe(lu.sondage) : duLog?.f
       if (!prof || !f) {
         nonRattaches.push(pt.nom)
         continue
@@ -154,7 +171,7 @@ function rattacherSols(forages: Map<string, Forage>, parametres: Map<string, Par
         const m = valeurs[p.cle]
         if (m && (m.valeur !== null || m.inferieur)) resultats[temp[i].cle] = { valeur: m.valeur, inferieur: m.inferieur, brut: m.brut }
       })
-      f.echantillons = fusionnerEchantillons(f.echantillons, [{ id: pt.nom, de: prof.haut, a: prof.bas, date: s.date, resultats: convertir(resultats) }])
+      f.echantillons = fusionnerEchantillons(f.echantillons, [{ id: duLog ? (f.echantillons.find((e) => cleOuvrage(e.id) === cleOuvrage(pt.nom))?.id ?? pt.nom) : pt.nom, de: prof.haut, a: prof.bas, date: s.date, resultats: convertir(resultats) }])
       if (prof.bas > f.profondeur) f.profondeur = prof.bas
     }
   }
@@ -183,6 +200,7 @@ export function assembler(sources: Source[], pointsDossier: PointRepere[] = []):
     forages,
     parametres,
     sources.flatMap((s) => s.sols),
+    pointsDossier.map((p) => ({ ...p, cle: cleOuvrage(p.nom) })),
   )
   if (nonRattaches.length)
     avertissements.push(

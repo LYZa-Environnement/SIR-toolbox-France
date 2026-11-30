@@ -12,7 +12,7 @@ import { cleCompose } from '../resultats/campagnes.ts'
 import type { ContexteMetaux, Repere } from '../resultats/guides.ts'
 import type { Mesure, Parametre } from '../resultats/parse.ts'
 import { cleOuvrage, ouvrageDeEchantillon } from './controles'
-import { pointDe, type PointRef } from './association'
+import { libelleProfondeur, pointDe, profondeurDe, type PointRef } from './association'
 import { libelleCampagne, SITE, type JeuDonnees } from './donnees'
 
 export interface LigneChronique {
@@ -30,6 +30,8 @@ export interface Colonne {
   id: string
   libelle: string
   date: string
+  /** Depth of the sample on the well or borehole (m), when its name gives it. */
+  profondeur?: { haut: number; bas: number }
 }
 
 export interface Tableau {
@@ -153,16 +155,24 @@ export async function chargerOuvrage(nom: string, jeux: JeuDonnees[], place: Map
         const date = (j.origineDate === 'saisie' && j.type !== 'historique' ? j.date : lot.date) || j.date
         const echantillons = lot.lecture.points.filter((p) => estDuPoint(j, p.nom))
         for (const p of echantillons) {
-          if (j.matrice === 'sol') ajouter(d.sols, { id: `${id}|${p.nom}`, libelle: `${p.nom} · ${libelle}`, date }, lot.lecture.parametres.CM, lot.lecture.valeurs.CM[p.nom], 'sol', guideDe)
-          else if (j.matrice === 'gaz' || j.matrice === 'air') ajouter(d.gaz, { id: `${id}|${p.nom}`, libelle, date }, lot.lecture.parametres.CM, lot.lecture.valeurs.CM[p.nom], 'air', guideDe)
-          else ajouter(d.eaux, { id, libelle, date }, lot.lecture.parametres.CM, lot.lecture.valeurs.CM[p.nom], 'eau', guideDe)
+          // Several samples of one well at several depths: one column each, labelled with its depth.
+          const prof = profondeurDe(p.nom, nom)
+          const aProf = prof ? { profondeur: { haut: prof.haut, bas: prof.bas } } : {}
+          const avecProf = (l: string) => (prof ? `${libelleProfondeur(prof)}${prof.reste ? ` · « ${prof.reste} »` : ''} · ${l}` : l)
+          if (j.matrice === 'sol') ajouter(d.sols, { id: `${id}|${p.nom}`, libelle: prof ? avecProf(libelle) : `${p.nom} · ${libelle}`, date, ...aProf }, lot.lecture.parametres.CM, lot.lecture.valeurs.CM[p.nom], 'sol', guideDe)
+          else if (j.matrice === 'gaz' || j.matrice === 'air') ajouter(d.gaz, { id: `${id}|${p.nom}`, libelle: avecProf(libelle), date, ...aProf }, lot.lecture.parametres.CM, lot.lecture.valeurs.CM[p.nom], 'air', guideDe)
+          else ajouter(d.eaux, { id: prof || echantillons.length > 1 ? `${id}|${p.nom}` : id, libelle: prof ? avecProf(libelle) : echantillons.length > 1 ? `${p.nom} · ${libelle}` : libelle, date, ...aProf }, lot.lecture.parametres.CM, lot.lecture.valeurs.CM[p.nom], 'eau', guideDe)
         }
       }
     } catch (e) {
       d.erreurs.push(`${j.fichier} : ${(e as Error).message}`)
     }
   }
-  for (const t of [d.eaux, d.sols, d.gaz]) t.colonnes.sort((a, b) => (a.date || a.id).localeCompare(b.date || b.id))
+  // By date, then from the top down; soils from the top down first (a profile), then by date.
+  const parDate = (a: Colonne, b: Colonne) => (a.date || a.id).localeCompare(b.date || b.id)
+  const parProf = (a: Colonne, b: Colonne) => (a.profondeur && b.profondeur ? a.profondeur.haut - b.profondeur.haut || a.profondeur.bas - b.profondeur.bas : Number(!a.profondeur) - Number(!b.profondeur))
+  d.sols.colonnes.sort((a, b) => parProf(a, b) || parDate(a, b))
+  for (const t of [d.eaux, d.gaz]) t.colonnes.sort((a, b) => parDate(a, b) || parProf(a, b))
   d.niveaux.sort((a, b) => a.date.localeCompare(b.date))
   return d
 }

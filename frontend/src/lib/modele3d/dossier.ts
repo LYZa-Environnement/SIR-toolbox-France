@@ -12,7 +12,7 @@ import { lireFichierDisque, listerFichiers, lireTexte } from '../dossier/acces.t
 import { campagneDe, libelleCampagne, SITE, type JeuDonnees } from '../dossier/donnees.ts'
 import { lireJeu, REPERTOIRE_DONNEES } from '../dossier/inventaire.ts'
 import { sourceDeFichier } from './fichiers.ts'
-import { pointDe, referentiel, type PointRef } from '../dossier/association.ts'
+import { nomAvecProfondeur, pointDe, profondeurDe, referentiel, type PointRef } from '../dossier/association.ts'
 import { extrairePoints } from '../dossier/points.ts'
 import { lireEnveloppe, nomFichierOutil } from '../dossier/format.ts'
 import type { Lecture } from '../resultats/parse.ts'
@@ -228,7 +228,34 @@ function placerSurLesPoints(s: Source, point: (nom: string) => string | null): S
     }
     return { ...g, points: pts }
   })
-  return { ...s, eaux, ...(gaz ? { gaz } : {}) }
+  // Soil samples under their well's name and depth ("MW1 0.5-1.0 m" → "MW1 (0,5-1)"): placed on the
+  // borehole at that depth; several depths of one borehole make several samples.
+  const sols = s.sols.map((l) => {
+    const noms = new Map<string, string>()
+    for (const p of l.lecture.points) {
+      const ouvrage = point(p.nom)
+      const prof = ouvrage ? profondeurDe(p.nom, ouvrage) : null
+      // What follows the depth ("D", "S"…) is not interpreted: the sample is placed at its depth on the well it was associated with.
+      if (ouvrage && prof) noms.set(p.nom, nomAvecProfondeur(ouvrage, prof))
+    }
+    return noms.size ? { ...l, lecture: renommerTout(l.lecture, noms) } : l
+  })
+  return { ...s, eaux, sols, ...(gaz ? { gaz } : {}) }
+}
+
+/** Every sample renamed as given (names stay unique: a name already taken keeps the sample's own). */
+function renommerTout(lecture: Lecture, noms: Map<string, string>): Lecture {
+  const pris = new Set<string>()
+  const nom = new Map<string, string>()
+  for (const p of lecture.points) {
+    const n = noms.get(p.nom)
+    const retenu = n && !pris.has(n) ? n : p.nom
+    pris.add(retenu)
+    nom.set(p.nom, retenu)
+  }
+  const valeurs = { CM: {}, CC: {} } as Lecture['valeurs']
+  for (const c of ['CM', 'CC'] as const) for (const [n, v] of Object.entries(lecture.valeurs[c] ?? {})) valeurs[c][nom.get(n) ?? n] = v
+  return { ...lecture, points: lecture.points.map((p) => ({ ...p, nom: nom.get(p.nom) ?? p.nom })), valeurs }
 }
 
 export interface LectureDossier {

@@ -46,7 +46,7 @@ async function points(fichier: File): Promise<Reconnu | null> {
   const avecXY = pts.filter((p) => p.x !== null).length
   return {
     ...vide('points'),
-    resume: `${pluriel(pts.length, 'point')}${avecXY < pts.length ? `, dont ${avecXY} avec coordonnées` : ''}`,
+    resume: `${pluriel(pts.length, 'ouvrage')} ou point${pts.length > 1 ? 's' : ''} de prélèvement${avecXY < pts.length ? `, dont ${avecXY} avec coordonnées` : ''}`,
     ouvrages: pts.map((p) => p.nom),
   }
 }
@@ -138,7 +138,7 @@ async function tableur(fichier: File): Promise<Reconnu> {
     // 4. A table of points (surveyor, GPS, Field Maps).
     const p = await points(fichier).catch(() => null)
     if (p) return p
-    return { ...vide('autre'), resume: 'Classeur non reconnu', aVerifier: [`Ni rapport de laboratoire, ni fiches, ni logs, ni points : ${e.message}`] }
+    return { ...vide('autre'), resume: 'Classeur non reconnu', aVerifier: [`Ni rapport de laboratoire, ni fiches, ni logs, ni coordonnées d'ouvrages : ${e.message}`] }
   }
 }
 
@@ -148,7 +148,7 @@ export async function reconnaitre(fichier: File): Promise<Reconnu> {
   if (GEO.includes(e) || e === 'zip') {
     const p = await points(fichier).catch(() => null)
     if (p) return p
-    return { ...vide('autre'), resume: 'Fichier géographique sans point lisible', aVerifier: ['Aucun point lu dans ce fichier.'] }
+    return { ...vide('autre'), resume: 'Fichier géographique sans ouvrage lisible', aVerifier: ['Aucun ouvrage ni point de prélèvement lu dans ce fichier.'] }
   }
   if (e === 'json') {
     const p = await points(fichier).catch(() => null)

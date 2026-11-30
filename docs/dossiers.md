@@ -68,9 +68,12 @@ L'accueil propose deux entrées :
   du sol) comparés aux valeurs guides, niveaux d'eau, fichiers où il
   apparaît. Les noms sont rapprochés (« Pz 01 » = « PZ1 »), un échantillon
   de sol « S3 (0-1 m) » rattaché au sondage S3.
-- **Échantillons et points** (`lib/dossier/association.ts`) : à l'import,
-  chaque échantillon du laboratoire est associé au point dont il contient le
-  nom, quelle que soit l'écriture (« PZ3-HE », « ERM_PZ03_260310 »,
+- **Vocabulaire** : un **échantillon** vient d'un résultat de laboratoire ;
+  un **ouvrage** ou **point de prélèvement** est une réalité physique du site
+  (piézomètre, sondage, piézair, vapor pin, point de prélèvement d'air…).
+- **Échantillons et ouvrages** (`lib/dossier/association.ts`) : à l'import,
+  chaque échantillon du laboratoire est associé à l'ouvrage ou au point de
+  prélèvement dont il contient le nom, quelle que soit l'écriture (« PZ3-HE », « ERM_PZ03_260310 »,
   « AP20bis 980CW » → AP20bis, « S3-0,5-1 » → S3, « PA2 CM » → PA2). Entre
   plusieurs points possibles, celui du type que la matrice demande : un
   piézomètre pour les eaux, un sondage pour les sols, un point de
@@ -80,8 +83,33 @@ L'accueil propose deux entrées :
   montre « échantillon → point » et permet de corriger ; le choix est gardé
   dans le fichier de données et repris par la fiche ouvrage, les livrables
   et le modèle 3D.
+- **Plusieurs échantillons d'un même ouvrage à plusieurs profondeurs** (les
+  MW1 à MW6 d'un piézomètre ou d'un sondage, par exemple) : la profondeur
+  est lue dans le nom de l'échantillon après celui de l'ouvrage — « MW1
+  (4-4,5) », « MW1 0.5-1.0 m », « MW1_2-2,5 », « MW3 3 m », « MW3-2,5 » ; une
+  date, un code du laboratoire ou un numéro d'ordre (« MW1-2 ») n'en est
+  pas une. Une lettre après le nom de l'ouvrage (« MW2D », « MW2-D », « MW2
+  0,5-1 D », « AP20 bis ») n'est jamais interprétée : elle peut désigner un
+  autre ouvrage (profond — deep —, superficiel — shallow —, un second
+  ouvrage…) ou un doublon. Si cet ouvrage (MW2D) est dans les points du
+  dossier, l'échantillon s'y rattache ; sinon il est associé à MW2 mais
+  « À confirmer » dans les contrôles (« Oui, MW2 », un autre ouvrage dans la
+  liste, ou « Un autre ouvrage (MW2D) ? » pour l'ajouter aux points). Chaque échantillon est rattaché à l'ouvrage à sa profondeur : la
+  fiche ouvrage montre le profil de haut en bas, la liste échantillon →
+  ouvrage et les contrôles affichent la profondeur, et le **modèle 3D** place
+  chaque échantillon sur le sondage ou le piézomètre à sa profondeur
+  (`placerSurLesPoints` de `lib/modele3d/dossier.ts`, `rattacherSols` de
+  `assemblage.ts`) — même sans log de forage, sur le point des points
+  d'investigation ; un échantillon sans profondeur dans son nom prend celle
+  de l'onglet Samples du log où il figure.
+- **Contrôles des données du dossier** (vue d'ensemble, et onglet Ouvrages
+  sous « Échantillons et ouvrages ») : toujours accessibles, en trois parties
+  dépliables — « À regarder », « Échantillons associés à un ouvrage » (chaque
+  association, automatique ou choisie, se change ou revient à
+  l'automatique ; l'ouvrage ouvre sa fiche) et « Échantillons laissés sans
+  ouvrage » (blancs, doublons, à rattacher plus tard).
 - **Contrôles au dépôt** (`lib/dossier/controles.ts`) : échantillon dont le
-  nom ne contient aucun point — avec le point le plus proche proposé
+  nom ne contient aucun ouvrage — avec le point le plus proche proposé
   (« Associer à PZ1 » en un clic, « Associer les inconnus à leur
   suggestion », ou une liste des points du bon type d'abord, ou « Aucun
   point » pour un blanc) —, échantillon associé à un point d'un autre type

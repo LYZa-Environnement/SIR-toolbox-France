@@ -29,8 +29,8 @@ export const LIBELLES_FAMILLE: Record<string, string> = {
   'sous-dalle': 'vapor pin',
   air: "point de prélèvement d'air",
   traitement: 'ouvrage de traitement',
-  'eau-surface': "point d'eau de surface",
-  autre: 'point',
+  'eau-surface': "point de prélèvement d'eau de surface",
+  autre: 'ouvrage',
 }
 
 /** Kinds of points a sample of each matrix is taken from, most likely first. */
@@ -75,8 +75,14 @@ export function referentiel(points: PointRef[], jeux: JeuDonnees[]): PointRef[] 
 export interface Association {
   point: string
   famille: string
-  /** False when the point is not of a kind the matrix calls for, or when two points fit as well. */
+  /** False when the point is not of a kind the matrix calls for, when two points fit as well, or with a suffix. */
   sur: boolean
+  /**
+   * A letter after the well's name ("MW2D", "MW2-D", "MW2 0,5-1 D", "AP20 bis"):
+   * it may name another well (D for deep, S for shallow, B for a second
+   * one…) or a duplicate — never guessed, to be confirmed.
+   */
+  suffixe?: string
 }
 
 const tokens = (nom: string) =>
@@ -123,7 +129,23 @@ export function associer(echantillon: string, matrice: Matrice | null, ref: Poin
   const liste = [...trouves.values()].sort((a, b) => rang(a) - rang(b) || cleOuvrage(b.nom).length - cleOuvrage(a.nom).length)
   const [meilleur, second] = liste
   const ex = !!second && rang(second) === rang(meilleur) && cleOuvrage(second.nom).length === cleOuvrage(meilleur.nom).length
-  return { point: meilleur.nom, famille: meilleur.famille, sur: rang(meilleur) < attendues.length && !ex }
+  const suffixe = suffixeApres(echantillon, meilleur.nom)
+  return { point: meilleur.nom, famille: meilleur.famille, sur: rang(meilleur) < attendues.length && !ex && !suffixe, ...(suffixe ? { suffixe } : {}) }
+}
+
+/** Letters that may name another well, or a duplicate, after the well's name: one letter, "bis", "ter". */
+const SUFFIXE = /^(?:[A-Z]|BIS|TER)$/
+
+/** The suffix after the well's name in a sample's name ("MW2D" → "D", "MW2 0,5-1 m D" → "D"), if any. */
+export function suffixeApres(echantillon: string, ouvrage: string): string | undefined {
+  const sans = echantillon.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase()
+  const m = motifOuvrage(ouvrage).exec(sans)
+  if (!m) return undefined
+  // Depths (and their unit) are not suffixes: "0,5-1 M".
+  const reste = sans.slice(m.index + m[0].length).replace(/\d+(?:[.,]\d+)?\s*M\b/g, ' ')
+  const glue = /^([A-Z]+)(?![A-Z0-9])/.exec(reste)
+  if (glue && SUFFIXE.test(glue[1])) return glue[1]
+  return reste.split(/[^A-Z0-9]+/).find((t) => SUFFIXE.test(t))
 }
 
 /** The point of a dataset's sample: the user's choice, else the match ('' chosen: no point). */
@@ -135,3 +157,74 @@ export function pointDe(j: Pick<JeuDonnees, 'associations' | 'matrice'>, echanti
 
 /** Datasets whose samples are named after points (not a treatment plant's outlets). */
 export const aDesEchantillons = (j: JeuDonnees) => (j.type === 'labo' || j.type === 'fiches' || j.type === 'historique') && j.matrice !== 'rejet'
+
+// ---- Depth of a sample on its well or borehole --------------------------------------------------
+
+/** Sampled interval below ground, in metres (haut = bas for a single depth). */
+export interface ProfondeurEchantillon {
+  haut: number
+  bas: number
+  /** What is left of the name once the well and the depth are taken out ("D" for a duplicate). */
+  reste: string
+}
+
+const SEP = String.raw`[\s_.\-/]*`
+const N = String.raw`(\d{1,2}(?:[.,]\d{1,2})?)`
+/** "0,5-1", "0.5 - 1.0 m", "4 à 4,5", "2/3m", "1_1.5", "(4-4,5)": two depths, nothing glued to them. */
+const INTERVALLE = new RegExp(String.raw`(?<![A-Za-z0-9.,])\(?\s*${N}\s*m?\s*(?:-|–|—|/|_|à|a|to)\s*${N}(?![\d.,]*[/.]\d)(?:\s*m)?(?![A-Za-z0-9])\s*\)?`, 'i')
+/** "3 m", "2,5m", "(3)", "1.5": one depth — a bare whole number ("MW1-2", a second sample) is not one. */
+const PONCTUELLE = [
+  new RegExp(String.raw`(?<![A-Za-z0-9.,])${N}\s*m(?![A-Za-z])`, 'i'),
+  new RegExp(String.raw`\(\s*${N}\s*m?\s*\)`, 'i'),
+  new RegExp(String.raw`(?<![A-Za-z0-9.,])(\d{1,2}[.,]\d{1,2})(?![A-Za-z0-9.,/])`, 'i'),
+]
+const nombre = (s: string) => Number(s.replace(',', '.'))
+
+/** The well's name as written in a sample name: any case, separators, leading zeros ("Mw-01" for MW1). */
+function motifOuvrage(ouvrage: string): RegExp {
+  const morceaux = ouvrage
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '')
+    .match(/[A-Z]+|\d+/g) ?? []
+  const motif = morceaux.map((m) => (/^\d+$/.test(m) ? `0*${String(Number(m))}` : m.split('').join(SEP))).join(SEP)
+  return new RegExp(`${motif}(?![0-9])`, 'i')
+}
+
+/**
+ * The depth of a sample taken on a well or a borehole, read in the sample's
+ * name after the well's name: "MW1 (4-4,5)", "MW1 0.5-1.0 m", "MW1_2-2,5",
+ * "MW3 3 m". Dates ("10/03/2026"), lab codes ("980CW") and replicate numbers
+ * ("MW1-2") are not taken for depths.
+ */
+export function profondeurDe(echantillon: string, ouvrage: string): ProfondeurEchantillon | null {
+  const sans = echantillon.normalize('NFD').replace(/[̀-ͯ]/g, '')
+  const m = motifOuvrage(ouvrage).exec(sans)
+  const reste = m ? sans.slice(m.index + m[0].length) : sans
+  const i = INTERVALLE.exec(reste)
+  if (i) {
+    const haut = nombre(i[1])
+    const bas = nombre(i[2])
+    if (bas >= haut && bas < 100) return { haut, bas, reste: nettoyer(reste.replace(i[0], ' ')) }
+  }
+  for (const re of PONCTUELLE) {
+    const p = re.exec(reste)
+    if (p) {
+      const z = nombre(p[1])
+      if (z < 100) return { haut: z, bas: z, reste: nettoyer(reste.replace(p[0], ' ')) }
+    }
+  }
+  return null
+}
+
+const nettoyer = (s: string) => s.replace(/[\s_.\-/()[\]]+/g, ' ').trim()
+
+const fr = (x: number) => String(x).replace('.', ',')
+
+/** "0,5 – 1 m", "3 m". */
+export const libelleProfondeur = (p: Pick<ProfondeurEchantillon, 'haut' | 'bas'>) => (p.haut === p.bas ? `${fr(p.haut)} m` : `${fr(p.haut)} – ${fr(p.bas)} m`)
+
+/** The sample under its well's name and depth, as the logs and the 3D model read them: "MW1 (0,5-1)". */
+export const nomAvecProfondeur = (ouvrage: string, p: Pick<ProfondeurEchantillon, 'haut' | 'bas'>) =>
+  p.haut === p.bas ? `${ouvrage} (${fr(p.haut)})` : `${ouvrage} (${fr(p.haut)}-${fr(p.bas)})`
