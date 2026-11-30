@@ -28,6 +28,7 @@ import { centreBatiment, centrePoints, positionHydraulique, schemaConceptuel, sc
 import type { Systeme } from '../lib/modele3d/coordonnees'
 import { couleurChamp, couleurValeur, etendue, type Echelle } from '../lib/modele3d/couleurs'
 import { lireSourcesDossier } from '../lib/modele3d/dossier'
+import { ouvragesConnus, placerParNom, placerSurLesPoints } from '../lib/modele3d/placement'
 import { sourceDeFichier } from '../lib/modele3d/fichiers'
 import type { Proposition } from '../lib/modele3d/delimitation'
 import { aquifereDe, HYDRO_DEFAUT, hypothesesDe, masqueAquifere, RAPPORT_ANISOTROPIE, type ReglagesHydro } from '../lib/modele3d/hydrogeologie'
@@ -356,7 +357,14 @@ export default function Modele3D() {
     () => [...sourcesDossier.filter((s) => !exclues.includes(s.id)), ...(sourceExemple ? [sourceExemple] : []), ...fichiers],
     [sourcesDossier, exclues, sourceExemple, fichiers],
   )
-  const donnees = useMemo(() => (sources.length ? assembler(sources, pointsDossier) : null), [sources, pointsDossier])
+  // Samples of the files dropped here and of the former tools' files put on their wells by name, as
+  // the dossier's data already are (with the user's corrections): no sample drawn as a well of its own.
+  const placees = useMemo(() => {
+    const ref = ouvragesConnus(sources, pointsDossier)
+    const placer = placerParNom(ref)
+    return sources.map((s) => (s.id.startsWith('dossier:jeu:') || s.origine === 'exemple' ? s : placerSurLesPoints(s, placer)))
+  }, [sources, pointsDossier])
+  const donnees = useMemo(() => (placees.length ? assembler(placees, pointsDossier) : null), [placees, pointsDossier])
   // The parcels of the dossier's site (Lambert 93); else those of a source (the example's).
   const parcellesSite = useMemo(
     () => (siteDossier?.emprise ? ringsOfGeometry(siteDossier.emprise).map((a) => a.map(([lon, lat]) => toLambert93(lat, lon) as [number, number])) : undefined),
