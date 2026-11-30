@@ -121,10 +121,10 @@ export default function LigneJeu({ jeu, campagnes, campagneCalculee }: { jeu: Je
               type="button"
               className="dos-lien dos-lien--danger"
               onClick={() => {
-                if (window.confirm(`Retirer « ${jeu.fichier} » des données du dossier ? Le fichier reste dans sources/.`)) retirerJeu(jeu).catch((e) => setErreur((e as Error).message))
+                retirerJeu(jeu).catch((e) => setErreur((e as Error).message))
               }}
             >
-              Retirer du dossier
+              Mettre à la corbeille
             </button>
           </div>
         </div>

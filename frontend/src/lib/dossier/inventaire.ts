@@ -18,6 +18,8 @@ import type { JeuDonnees } from './donnees'
 import { abonner as abonnerSession, copierSource, dossierOuvert, dossierReel, enregistrerSurDepot, signature, type DossierOuvert } from './session'
 
 export const REPERTOIRE_DONNEES = 'donnees'
+export const REPERTOIRE_CORBEILLE = 'corbeille'
+export const REPERTOIRE_JOURNAL = 'journal'
 const OUTIL_JEU = 'jeu'
 const VERSION_JEU = 1
 
@@ -27,10 +29,26 @@ export interface FichierExport {
   taille: number
 }
 
+/** A dataset set aside: it can be put back. */
+export interface JeuRetire extends JeuDonnees {
+  retire: Trace
+}
+
+export type QuoiEvenement = 'depot' | 'modification' | 'retrait' | 'restauration' | 'export'
+
+/** One line of the dossier's journal: who did what, when. */
+export interface Evenement {
+  quoi: QuoiEvenement
+  fichier: string
+  detail: string
+  le: string
+  par: string
+}
+
 export type EtatInventaire =
   | { etat: 'aucun' }
   | { etat: 'chargement' }
-  | { etat: 'pret'; jeux: JeuDonnees[]; exports: FichierExport[]; erreurs: string[] }
+  | { etat: 'pret'; jeux: JeuDonnees[]; exports: FichierExport[]; corbeille: JeuRetire[]; journal: Evenement[]; erreurs: string[] }
 
 let etat: EtatInventaire = { etat: 'aucun' }
 let dossierId: string | null = null
@@ -73,13 +91,53 @@ export function lireJeu(texte: string, nom: string): JeuDonnees {
     resume: d.resume ?? '',
     ouvrages: d.ouvrages ?? [],
     familles: d.familles ?? [],
+    unites: d.unites ?? [],
     aVerifier: d.aVerifier ?? [],
     ajoute: d.ajoute ?? vide,
     modifie: d.modifie ?? vide,
   }
 }
 
-async function lireTout(rep: Repertoire): Promise<{ jeux: JeuDonnees[]; exports: FichierExport[]; erreurs: string[] }> {
+/** Journal: one small file per event (never two writers on one file), the latest first. */
+async function lireJournal(rep: Repertoire): Promise<Evenement[]> {
+  const fichiers = (await listerFichiers(rep, REPERTOIRE_JOURNAL)).filter((f) => f.nom.endsWith('.json')).sort((a, b) => b.nom.localeCompare(a.nom)).slice(0, 300)
+  const evenements: Evenement[] = []
+  for (const f of fichiers) {
+    try {
+      const lu = await lireTexte(rep, `${REPERTOIRE_JOURNAL}/${f.nom}`)
+      if (lu) evenements.push(JSON.parse(lu.texte) as Evenement)
+    } catch {
+      /* an unreadable line is skipped */
+    }
+  }
+  return evenements.sort((a, b) => b.le.localeCompare(a.le))
+}
+
+async function lireCorbeille(rep: Repertoire): Promise<JeuRetire[]> {
+  const liste: JeuRetire[] = []
+  for (const f of await listerFichiers(rep, REPERTOIRE_CORBEILLE)) {
+    if (!f.nom.endsWith('.json')) continue
+    try {
+      const lu = await lireTexte(rep, `${REPERTOIRE_CORBEILLE}/${f.nom}`)
+      if (!lu) continue
+      const j = lireJeu(lu.texte, f.nom) as JeuRetire
+      const brut = lireEnveloppe(lu.texte, OUTIL_JEU, f.nom).donnees as { retire?: Trace }
+      liste.push({ ...j, retire: brut.retire ?? j.modifie })
+    } catch {
+      /* skipped */
+    }
+  }
+  return liste.sort((a, b) => b.retire.le.localeCompare(a.retire.le))
+}
+
+/** Writes one event of the journal. */
+export async function noter(rep: Repertoire, e: Omit<Evenement, 'le' | 'par'>): Promise<void> {
+  const t = trace()
+  const nom = `${t.le.replace(/[-:.TZ]/g, '')}-${Math.random().toString(36).slice(2, 8)}.json`
+  await ecrire(rep, `${REPERTOIRE_JOURNAL}/${nom}`, JSON.stringify({ ...e, ...t }))
+}
+
+async function lireTout(rep: Repertoire): Promise<{ jeux: JeuDonnees[]; exports: FichierExport[]; corbeille: JeuRetire[]; journal: Evenement[]; erreurs: string[] }> {
   const jeux: JeuDonnees[] = []
   const erreurs: string[] = []
   for (const f of await listerFichiers(rep, REPERTOIRE_DONNEES)) {
@@ -92,7 +150,7 @@ async function lireTout(rep: Repertoire): Promise<{ jeux: JeuDonnees[]; exports:
     }
   }
   const exports = (await listerFichiers(rep, REPERTOIRE_EXPORTS)).sort((a, b) => b.date - a.date)
-  return { jeux, exports, erreurs }
+  return { jeux, exports, corbeille: await lireCorbeille(rep), journal: await lireJournal(rep), erreurs }
 }
 
 /** Reads donnees/ and exports/ again (on opening, when coming back to the tab, after a change). */
@@ -111,11 +169,11 @@ export function rafraichirInventaire(): Promise<void> {
   return lireTout(d.repertoire)
     .then((r) => {
       if (dossierReel()?.fiche.id !== id) return
-      const avant = etat.etat === 'pret' ? encoder([etat.jeux, etat.exports]) : null
-      if (avant !== encoder([r.jeux, r.exports]) || etat.etat !== 'pret') poser({ etat: 'pret', ...r })
+      const avant = etat.etat === 'pret' ? encoder([etat.jeux, etat.exports, etat.corbeille, etat.journal]) : null
+      if (avant !== encoder([r.jeux, r.exports, r.corbeille, r.journal]) || etat.etat !== 'pret') poser({ etat: 'pret', ...r })
     })
     .catch((e) => {
-      if (dossierReel()?.fiche.id === id) poser({ etat: 'pret', jeux: [], exports: [], erreurs: [`Lecture des données du dossier impossible : ${(e as Error).message}`] })
+      if (dossierReel()?.fiche.id === id) poser({ etat: 'pret', jeux: [], exports: [], corbeille: [], journal: [], erreurs: [`Lecture des données du dossier impossible : ${(e as Error).message}`] })
     })
 }
 
@@ -141,15 +199,46 @@ export async function modifierJeu(id: string, modif: Partial<JeuDonnees>): Promi
   const j = { ...base, ...modif, id, modifie: trace() }
   await ecrireJeu(d, j)
   majLocale([j])
+  const detail = Object.keys(modif)
+    .map((k) => ({ type: 'type', matrice: 'matrice', date: 'date', campagne: 'campagne', regime: 'régime', aVerifier: 'vérifié' })[k as 'type'] ?? null)
+    .filter(Boolean)
+    .join(', ')
+  if (detail) await noter(d.repertoire, { quoi: 'modification', fichier: j.fichier, detail }).catch(() => undefined)
 }
 
 /** Removes a dataset; its file stays in sources/ unless asked. */
-export async function retirerJeu(j: JeuDonnees, avecSource = false): Promise<void> {
+/** Sets a dataset aside, in corbeille/: it leaves the analyses and can be put back. */
+export async function retirerJeu(j: JeuDonnees): Promise<void> {
   const d = dossierReel()
   if (!d) return
+  const retire: JeuRetire = { ...j, retire: trace() }
+  await ecrire(d.repertoire, `${REPERTOIRE_CORBEILLE}/${j.id}.json`, encoderJeu(retire))
   await supprimer(d.repertoire, cheminJeu(j.id))
-  if (avecSource && j.source) await supprimer(d.repertoire, j.source)
-  if (etat.etat === 'pret') poser({ ...etat, jeux: etat.jeux.filter((x) => x.id !== j.id) })
+  if (etat.etat === 'pret') poser({ ...etat, jeux: etat.jeux.filter((x) => x.id !== j.id), corbeille: [retire, ...etat.corbeille] })
+  await noter(d.repertoire, { quoi: 'retrait', fichier: j.fichier, detail: 'mis à la corbeille' }).catch(() => undefined)
+  void rafraichirInventaire()
+}
+
+/** Puts a dataset back from the corbeille. */
+export async function restaurerJeu(j: JeuRetire): Promise<void> {
+  const d = dossierReel()
+  if (!d) return
+  const { retire: _retire, ...jeu } = j
+  void _retire
+  const remis: JeuDonnees = { ...jeu, modifie: trace() }
+  await ecrireJeu(d, remis)
+  await supprimer(d.repertoire, `${REPERTOIRE_CORBEILLE}/${j.id}.json`)
+  if (etat.etat === 'pret') poser({ ...etat, jeux: [...etat.jeux, remis], corbeille: etat.corbeille.filter((x) => x.id !== j.id) })
+  await noter(d.repertoire, { quoi: 'restauration', fichier: j.fichier, detail: 'remis dans le dossier' }).catch(() => undefined)
+  void rafraichirInventaire()
+}
+
+/** Removes a dataset for good (its file stays in sources/). */
+export async function supprimerDefinitivement(j: JeuRetire): Promise<void> {
+  const d = dossierReel()
+  if (!d) return
+  await supprimer(d.repertoire, `${REPERTOIRE_CORBEILLE}/${j.id}.json`)
+  if (etat.etat === 'pret') poser({ ...etat, corbeille: etat.corbeille.filter((x) => x.id !== j.id) })
 }
 
 /** The dropped file of a dataset, read back from sources/. */
@@ -197,6 +286,7 @@ export function ajouterAuDossier(fichiers: { fichier: File; source?: string }[],
           resume: 'Fichier non lu',
           ouvrages: [],
           familles: [],
+          unites: [],
           aVerifier: [`Lecture impossible : ${(e as Error).message}`],
           campagne: null,
           regime: null,
@@ -208,6 +298,7 @@ export function ajouterAuDossier(fichiers: { fichier: File; source?: string }[],
           { ...deja, ...reconnu, campagne: deja.campagne ?? reconnu.campagne, regime: deja.regime ?? reconnu.regime, taille: fichier.size, modifie: t }
         : { id: nouvelIdentifiant(), fichier: fichier.name, source, taille: fichier.size, ...reconnu, ajoute: t, modifie: t }
       await ecrireJeu(d, j)
+      await noter(d.repertoire, { quoi: 'depot', fichier: j.fichier, detail: deja ? 'déposé à nouveau, relu' : `${j.resume || j.type}` }).catch(() => undefined)
       ajoutes.push(j)
       surProgres?.(++fait)
     }

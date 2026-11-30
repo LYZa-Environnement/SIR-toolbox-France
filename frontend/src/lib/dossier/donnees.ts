@@ -94,6 +94,8 @@ export interface JeuDonnees {
   ouvrages: string[]
   /** Families of compounds analysed (COHV, BTEX, PFAS…). */
   familles: string[]
+  /** Units of a lab report's results, to notice a change from one campaign to the next. */
+  unites: string[]
   /** What the reading noticed and the user should check; emptied once checked. */
   aVerifier: string[]
   ajoute: Trace

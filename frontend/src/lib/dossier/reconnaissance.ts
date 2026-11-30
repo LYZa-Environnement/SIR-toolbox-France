@@ -12,7 +12,7 @@ import { estNomChromato, famillesDe, matriceDuRapport, TYPES_SITE, SITE, type Je
 
 export type Reconnu = Pick<
   JeuDonnees,
-  'type' | 'matrice' | 'date' | 'dateFin' | 'origineDate' | 'resume' | 'ouvrages' | 'familles' | 'aVerifier' | 'campagne' | 'regime'
+  'type' | 'matrice' | 'date' | 'dateFin' | 'origineDate' | 'resume' | 'ouvrages' | 'familles' | 'unites' | 'aVerifier' | 'campagne' | 'regime'
 >
 
 const pluriel = (n: number, mot: string) => `${n} ${mot}${n > 1 ? 's' : ''}`
@@ -29,7 +29,7 @@ const minMax = (dates: string[]) => {
 }
 
 function vide(type: TypeJeu, matrice: Matrice | null = null): Reconnu {
-  return { type, matrice, date: '', dateFin: '', origineDate: '', resume: '', ouvrages: [], familles: [], aVerifier: [], campagne: null, regime: null }
+  return { type, matrice, date: '', dateFin: '', origineDate: '', resume: '', ouvrages: [], familles: [], unites: [], aVerifier: [], campagne: null, regime: null }
 }
 
 async function dateDuNom(nom: string): Promise<{ date: string; origineDate: OrigineDate }> {
@@ -129,6 +129,7 @@ async function tableur(fichier: File): Promise<Reconnu> {
       resume: `${matrice === 'rejet' ? `Rejet ${/m\s*[3³]/i.test(lecture.unites.join(' ')) ? 'air' : 'eau'} · ` : ''}${pluriel(noms.length, 'échantillon')} · ${pluriel(lecture.parametres.CM.length, 'paramètre')}`,
       ouvrages: noms,
       familles: famillesDe(lecture.parametres.CM),
+      unites: lecture.unites,
       aVerifier,
     }
   } catch (e) {

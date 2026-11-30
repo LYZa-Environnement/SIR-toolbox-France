@@ -410,5 +410,9 @@ export function suivreDepots() {
 export async function copierExport(contenu: Blob, nomFichier: string): Promise<void> {
   const d = dossierOuvert()
   if (!d) return
-  await ecrire(d.repertoire, `${REPERTOIRE_EXPORTS}/${nomFichier.replace(/[\\/:*?"<>|]/g, '-')}`, contenu)
+  const nom = nomFichier.replace(/[\\/:*?"<>|]/g, '-')
+  await ecrire(d.repertoire, `${REPERTOIRE_EXPORTS}/${nom}`, contenu)
+  // The journal: who made which export (inventaire.ts reads journal/).
+  const le = new Date().toISOString()
+  await ecrire(d.repertoire, `journal/${le.replace(/[-:.TZ]/g, '')}-${Math.random().toString(36).slice(2, 8)}.json`, JSON.stringify({ quoi: 'export', fichier: nom, detail: 'exporté', le, par: signature() })).catch(() => undefined)
 }

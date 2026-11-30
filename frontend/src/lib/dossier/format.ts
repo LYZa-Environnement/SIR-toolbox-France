@@ -30,6 +30,33 @@ export interface Trace {
   par: string
 }
 
+/** Settings chosen once for the dossier, taken up by every output. */
+export interface ReglagesDossier {
+  /** Soils: metals compared with the background inside or outside the site. */
+  metaux?: 'sur site' | 'hors site'
+  /** Air: reference level of the comparison values. */
+  repere?: 'r1' | 'r2' | 'r3'
+  /** Words before the matrix in the tables' titles ("Tableau 3 -"). */
+  prefixeTitre?: string
+  /** Line under the tables' titles (site, client). */
+  sousTitre?: string
+  /** Upgradient well(s), for the upgradient / downgradient comparisons. */
+  amont?: string[]
+  /** Outputs made before, to make them again with the new data. */
+  recettes?: Recette[]
+}
+
+/** An output and the data it was made from, kept to make it again. */
+export interface Recette {
+  sortie: string
+  /** null: every campaign — a new campaign is taken in. */
+  campagnes: string[] | null
+  matrices: string[]
+  site: boolean
+  le: string
+  par: string
+}
+
 /** dossier.json: what the dossier is about, shared by every tool. */
 export interface FicheDossier {
   application: typeof APPLICATION
@@ -45,6 +72,7 @@ export interface FicheDossier {
   modifie: Trace
   /** Tools used in the dossier and their last change. */
   outils: Record<string, Trace>
+  reglages?: ReglagesDossier
 }
 
 /** A tool's file: its state, wrapped with what is needed to share it. */
@@ -195,6 +223,7 @@ export function lireFiche(texte: string, nomRepertoire = ''): FicheDossier {
     cree: estTrace(brut.cree) ? brut.cree : inconnue,
     modifie: estTrace(brut.modifie) ? brut.modifie : inconnue,
     outils,
+    ...(estObjet(brut.reglages) ? { reglages: brut.reglages as ReglagesDossier } : {}),
   }
 }
 
