@@ -6,7 +6,7 @@ const trace = { le: '', par: '' }
 let n = 0
 function jeu(p: Partial<JeuDonnees>): JeuDonnees {
   n++
-  return { id: `j${n}`, fichier: `f${n}.xlsx`, source: `sources/f${n}.xlsx`, taille: 1, type: 'labo', matrice: 'eau', date: '', dateFin: '', origineDate: '', campagne: null, regime: null, resume: '', ouvrages: [], familles: [], aVerifier: [], ajoute: trace, modifie: trace, ...p }
+  return { id: `j${n}`, fichier: `f${n}.xlsx`, source: `sources/f${n}.xlsx`, taille: 1, type: 'labo', matrice: 'eau', date: '', dateFin: '', origineDate: '', campagne: null, regime: null, resume: '', ouvrages: [], familles: [], unites: [], aVerifier: [], ajoute: trace, modifie: trace, ...p }
 }
 
 describe('sorties du dossier', () => {

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { ouvrirMenuDossier } from '../components/dossier/bandeau'
 import '../components/dossier/dossier.css'
+import { creerDemonstration, demonstrationDisponible } from '../lib/dossier/demonstration'
 import { ranger } from '../lib/dossier/donnees'
 import { ilYa, quand } from '../lib/dossier/format'
 import { listerRecents, ouvrirRecent, passerEnVolee, quitterVolee, type Recent } from '../lib/dossier/session'
@@ -48,7 +49,7 @@ const CATEGORIES: Categorie[] = [
         description:
           'Explorez sur une carte les ouvrages, captages, sites et sols pollués, zones naturelles et photographies aériennes historiques.',
         points: ['BRGM, BNPE, AtlaSanté', 'Remonter le temps (IGN)'],
-        page: 'donnees-environnementales.html',
+        route: '/donnees-environnementales',
       },
       {
         titre: 'Réseaux et concessionnaires',
@@ -64,7 +65,7 @@ const CATEGORIES: Categorie[] = [
         description:
           "Dessinez un maillage d'investigation sur parcelles : grille orientée, zones multiples, types de points, saisie de terrain et restitution.",
         points: ['Fond cadastral et photo aérienne', 'Export des points'],
-        page: 'creation-maillage.html',
+        route: '/creation-maillage',
       },
     ],
   },
@@ -88,7 +89,7 @@ const CATEGORIES: Categorie[] = [
         description:
           "Générez les logs de sondages et de piézomètres au format ERM depuis le classeur de saisie : lithologie, équipement, PID, niveau d'eau, échantillons et résultats d'analyses.",
         points: ['Un log par page, valeurs guides ERM', 'Contrôles de cohérence, impression PDF et SVG'],
-        page: 'logs-forage.html',
+        route: '/logs-forage',
       },
     ],
   },
@@ -215,6 +216,39 @@ function DossierOuvert() {
   )
 }
 
+/** One click to a fictitious dossier, kept in the browser: to discover the tool or to train. */
+function Demonstration() {
+  const navigate = useNavigate()
+  const [etat, setEtat] = useState<string | null>(null)
+  const [erreur, setErreur] = useState<string | null>(null)
+  if (!demonstrationDisponible()) return null
+  async function ouvrir() {
+    setErreur(null)
+    try {
+      await creerDemonstration(setEtat)
+      navigate('/dossier')
+    } catch (e) {
+      setErreur(`Démonstration impossible : ${(e as Error).message}`)
+      setEtat(null)
+    }
+  }
+  return (
+    <div className="dos-bloc dos-bloc--gris" style={{ marginBottom: '1.25rem' }}>
+      <span className="dos-bloc__titre">Découvrir avec un dossier de démonstration</span>
+      <span className="dos-note">
+        Un site fictif : logs, sols, six campagnes d’eaux souterraines, gaz du sol, points. Gardé dans le navigateur (rien sur le disque, rien de partagé) ;
+        le rouvrir le remet à neuf.
+      </span>
+      <div className="accueil-actions" style={{ margin: '0.5rem 0 0' }}>
+        <button type="button" className="btn btn--petit btn--ghost" disabled={!!etat} onClick={() => void ouvrir()}>
+          {etat ?? 'Ouvrir la démonstration'}
+        </button>
+      </div>
+      {erreur && <p className="alerte">{erreur}</p>}
+    </div>
+  )
+}
+
 export default function Accueil() {
   const etat = useDossierReel()
   const navigate = useNavigate()
@@ -283,6 +317,7 @@ export default function Accueil() {
                   </button>
                 </div>
                 {erreur && <p className="alerte">{erreur}</p>}
+                <Demonstration />
                 {autres.length > 0 && (
                   <>
                     <h3 className="accueil-sous-titre">Dossiers récents sur ce poste</h3>

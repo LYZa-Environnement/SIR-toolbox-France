@@ -108,6 +108,11 @@ const fichiersVolee: File[] = []
 export const lireFichiersVolee = (): File[] => [...fichiersVolee]
 
 function retenirVolee(fichiers: File[]) {
+  const relais = relaisApplication()
+  if (relais) {
+    relais.volee(fichiers)
+    return
+  }
   for (const f of fichiers) if (!fichiersVolee.some((x) => x.name === f.name && x.size === f.size && x.lastModified === f.lastModified)) fichiersVolee.push(f)
   poser({ ...etat })
 }
@@ -359,13 +364,45 @@ export function enregistrerSurDepot(f: SurDepot) {
   surDepot = f
 }
 
+/**
+ * A standalone page shown inside the application (a frame of the same
+ * site): its dropped files are recorded by the application around it, and
+ * files used on the fly are kept there for "Ajouter au dossier".
+ */
+interface Relais {
+  surDepot(fichiers: { fichier: File; source: string }[]): void
+  volee(fichiers: File[]): void
+}
+
+declare global {
+  interface Window {
+    __sirRelais?: Relais
+  }
+}
+
+function relaisApplication(): Relais | null {
+  try {
+    return typeof window !== 'undefined' && window.top && window.top !== window ? (window.top.__sirRelais ?? null) : null
+  } catch {
+    return null
+  }
+}
+
+if (typeof window !== 'undefined' && window.top === window)
+  window.__sirRelais = {
+    surDepot: (f) => surDepot?.(f),
+    volee: (f) => retenirVolee(f),
+  }
+
 export async function copierSources(fichiers: File[]): Promise<void> {
   const copies: { fichier: File; source: string }[] = []
   for (const f of fichiers) {
     const source = await copierSource(f).catch(() => null)
     if (source) copies.push({ fichier: f, source })
   }
-  if (copies.length) surDepot?.(copies)
+  if (!copies.length) return
+  if (surDepot) surDepot(copies)
+  else relaisApplication()?.surDepot(copies)
 }
 
 /** Drops inside these elements are handled by the page itself (the dossier's own drop zone). */
@@ -410,5 +447,9 @@ export function suivreDepots() {
 export async function copierExport(contenu: Blob, nomFichier: string): Promise<void> {
   const d = dossierOuvert()
   if (!d) return
-  await ecrire(d.repertoire, `${REPERTOIRE_EXPORTS}/${nomFichier.replace(/[\\/:*?"<>|]/g, '-')}`, contenu)
+  const nom = nomFichier.replace(/[\\/:*?"<>|]/g, '-')
+  await ecrire(d.repertoire, `${REPERTOIRE_EXPORTS}/${nom}`, contenu)
+  // The journal: who made which export (inventaire.ts reads journal/).
+  const le = new Date().toISOString()
+  await ecrire(d.repertoire, `journal/${le.replace(/[-:.TZ]/g, '')}-${Math.random().toString(36).slice(2, 8)}.json`, JSON.stringify({ quoi: 'export', fichier: nom, detail: 'exporté', le, par: signature() })).catch(() => undefined)
 }

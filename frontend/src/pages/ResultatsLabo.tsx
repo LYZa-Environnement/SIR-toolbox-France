@@ -29,6 +29,8 @@ import { ConditionsNappe, type EtatNappe } from '../components/nappe/ConditionsN
 import { useSynchroDossier } from '../lib/dossier/useSynchroDossier'
 import { useTransmission } from '../lib/dossier/useSynchroDossier'
 import type { OptionsResultats } from '../lib/dossier/sorties'
+import { cleOuvrage as cleOuvrageDossier, ouvrageDeEchantillon } from '../lib/dossier/controles'
+import { dossierOuvert } from '../lib/dossier/session'
 import type { Transmission } from '../lib/dossier/transmission'
 import type { Rapport as RapportNappe } from '../lib/nappe/export'
 import { ficheDe, libelleDates, retenir, type FicheGaz, type SourceDebit, type SourceDuree } from '../lib/resultats/fichesGaz'
@@ -831,6 +833,11 @@ export default function ResultatsLabo() {
   // first, then the main campaign, the earlier ones and the sampling sheets.
   const [transmis, setTransmis] = useState<Transmission<OptionsResultats> | null>(null)
   useTransmission<OptionsResultats>('resultats-labo', (t) => {
+    // The dossier's settings (Réglages): reference values and subtitle.
+    const r = dossierOuvert()?.fiche.reglages
+    if (r?.metaux) setMetaux(r.metaux)
+    if (r?.repere) setRepere(r.repere)
+    if (r?.sousTitre) setSousTitre(r.sousTitre)
     if (t.options.milieu) setMilieu(t.options.milieu)
     choisirMatrice(t.options.matrice)
     setTransmis(t)
@@ -844,6 +851,11 @@ export default function ResultatsLabo() {
     void (async () => {
       setAutres([])
       await charger(fichiersDe(o.principale.indices))
+      const amont = dossierOuvert()?.fiche.reglages?.amont
+      if (amont?.length) {
+        const cles = new Set(amont.map(cleOuvrageDossier))
+        setPositions((p) => Object.fromEntries(Object.entries(p).map(([nom, pos]) => [nom, cles.has(cleOuvrageDossier(ouvrageDeEchantillon(nom))) ? 'amont' : pos])))
+      }
       setInfoPrincipale({ date: o.principale.date, regime: o.principale.regime })
       for (const a of o.autres) await ajouterCampagne(fichiersDe(a.indices), null)
       if (o.autres.length) setAutres((liste) => liste.map((c, k) => ({ ...c, date: c.date || o.autres[k]?.date || '', regime: c.regime ?? o.autres[k]?.regime ?? null })))

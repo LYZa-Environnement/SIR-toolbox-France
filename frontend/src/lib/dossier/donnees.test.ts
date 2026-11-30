@@ -20,6 +20,7 @@ function jeu(p: Partial<JeuDonnees>): JeuDonnees {
     resume: '',
     ouvrages: [],
     familles: [],
+    unites: [],
     aVerifier: [],
     ajoute: trace,
     modifie: trace,

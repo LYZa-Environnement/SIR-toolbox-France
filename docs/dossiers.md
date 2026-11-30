@@ -59,6 +59,54 @@ L'accueil propose deux entrées :
   campagne ; les fichiers des anciens outils ne sont plus lus que pour ce
   que les données du dossier ne contiennent pas.
 
+## Ouvrages, contrôles, réglages, journal
+
+- **Ouvrages** (onglet du dossier, `components/dossier/FicheOuvrage.tsx`,
+  `lib/dossier/ouvrage.ts`) : un clic sur un ouvrage — depuis la liste, une
+  campagne ou un contrôle — ouvre sa fiche : coordonnées et cotes (points
+  d'investigation), log, résultats de toutes les campagnes (eaux, sols, gaz
+  du sol) comparés aux valeurs guides, niveaux d'eau, fichiers où il
+  apparaît. Les noms sont rapprochés (« Pz 01 » = « PZ1 »), un échantillon
+  de sol « S3 (0-1 m) » rattaché au sondage S3.
+- **Contrôles au dépôt** (`lib/dossier/controles.ts`) : ouvrage absent des
+  points d'investigation, noms rapprochés d'un point, unités d'une matrice
+  sans rien de commun d'une campagne à l'autre (autre laboratoire ?), même
+  fichier déposé deux fois sous deux noms. Affichés avec chaque dépôt et
+  dans la vue d'ensemble. Les changements de limite de quantification ne
+  sont pas contrôlés.
+- **Réglages** (`reglages` de `dossier.json`) : métaux des sols sur / hors
+  site, valeurs repères de l'air, début du titre et sous-titre des tableaux,
+  ouvrages de référence amont. Repris par les livrables, la fiche ouvrage et
+  Résultats labo ouvert depuis le dossier.
+- **Préparer les livrables** (détail d'une campagne, `lib/dossier/livrables.ts`) :
+  le tableau de résultats de chaque matrice (eaux, sols, gaz du sol en
+  µg/m³), mis en forme et comparé aux valeurs guides comme dans Résultats
+  labo, rangé dans `exports/`. Les gaz du sol en masse par support restent à
+  convertir dans Résultats labo.
+- **Refaire** : chaque sortie ouverte depuis « Analyser et exporter » est
+  retenue avec sa sélection (« toutes les campagnes » prend les nouvelles) ;
+  un clic la refait avec les données du jour.
+- **Journal et corbeille** : dépôts, modifications, exports et retraits
+  (`journal/`, un petit fichier par événement) ; un fichier retiré va dans
+  `corbeille/` et se remet d'un clic (le fichier lui-même reste dans
+  `sources/`).
+- **Nouveau dossier** : il s'ouvre sur sa page, qui demande d'abord
+  l'adresse du site (les parcelles se choisissent ensuite dans l'Assistant
+  Site Setting).
+- **Déposer n'importe où** (`components/dossier/DepotGlobal.tsx`) : des
+  fichiers lâchés hors d'une zone de dépôt sont reconnus ; l'application
+  propose de les ranger dans le dossier ou de les ouvrir dans l'outil qui
+  les lit.
+- **Pages autonomes dans l'application** : Logs de forage, Création maillage
+  et Données environnementales s'ouvrent dans l'application (routes
+  `/logs-forage`, `/creation-maillage`, `/donnees-environnementales`, la page
+  HTML dans un cadre) ; leurs fichiers déposés sont rangés dans le dossier
+  comme les autres.
+- **Dossier de démonstration** (accueil, `lib/dossier/demonstration.ts`) :
+  un site fictif — logs, sols, six campagnes d'eaux, gaz du sol, points —
+  écrit en fichiers et déposé dans un dossier gardé dans le navigateur
+  (rien sur le disque). Le rouvrir le remet à neuf.
+
 ## Utilisation
 
 - Le bandeau **Dossier**, sous l'en-tête (en encart en bas à droite sur les
@@ -82,7 +130,9 @@ L'accueil propose deux entrées :
 
 ```
 0712345 Usine X — Lyon/
-  dossier.json            fiche : nom, n° d'affaire, site, création, dernière modification de chaque outil
+  dossier.json            fiche : nom, n° d'affaire, site, réglages, sorties à refaire, dernière modification de chaque outil
+  journal/                un petit fichier par dépôt, modification, export, retrait
+  corbeille/              fichiers retirés des données, à remettre
   donnees/                un petit fichier par fichier déposé : type, matrice, date, campagne, ce qu'il reste à vérifier
   reseaux.json            un fichier par outil utilisé
   maillage.json
@@ -180,9 +230,9 @@ modification (voir `creation-maillage.html` et `logs-forage.html`).
   moment verront des conflits, sans perte (le choix leur revient).
 - Chromatogrammes : l'image numérisée est conservée (PNG), mais pas le PDF
   d'origine ; pour changer de page, redéposer le PDF (il est dans `sources/`).
-- Les fichiers déposés dans les pages autonomes (Logs de forage, Création
-  maillage) sont copiés dans `sources/` mais pas reconnus comme données du
-  dossier : déposez-les dans le dossier pour qu'ils y soient rangés.
+- Une page autonome ouverte seule (son adresse `.html`, hors de
+  l'application) copie ses fichiers dans `sources/` sans les ranger :
+  passez par l'application.
 - Données environnementales publiques n'enregistre rien (exploration de
   données publiques) ; elle part du site du dossier.
 - Si la configuration du poste interdit l'écriture sur le disque aux sites

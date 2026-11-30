@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import AddressSearch from '../components/AddressSearch'
+import FicheOuvrage from '../components/dossier/FicheOuvrage'
 import JeuDonnees, { PastilleMatrice } from '../components/dossier/JeuDonnees'
+import Journal from '../components/dossier/Journal'
+import Reglages from '../components/dossier/Reglages'
 import { ouvrirMenuDossier } from '../components/dossier/bandeau'
 import '../components/dossier/dossier.css'
 import ZoneDepot from '../components/ZoneDepot'
@@ -17,14 +21,24 @@ import {
   type JeuDonnees as Jeu,
   type Matrice,
 } from '../lib/dossier/donnees'
-import { ilYa, quand } from '../lib/dossier/format'
-import { ajouterAuDossier, fichierDuJeu, fichierExport, modifierJeu, type FichierExport } from '../lib/dossier/inventaire'
-import { lireFichiersVolee, quitterVolee, signature } from '../lib/dossier/session'
+import { controler, type Controle } from '../lib/dossier/controles'
+import { ilYa, quand, type Recette, type ReglagesDossier } from '../lib/dossier/format'
+import { ouvragesDuDossier } from '../lib/dossier/ouvrage'
+import { ajouterAuDossier, fichierDuJeu, fichierExport, modifierJeu, rafraichirInventaire, type FichierExport } from '../lib/dossier/inventaire'
+import { enregistrerSite, lireFichiersVolee, modifierFiche, quitterVolee, signature } from '../lib/dossier/session'
 import { LIBELLES_GROUPE, preparer, SORTIES, type GroupeSortie, type IdSortie, type Sortie } from '../lib/dossier/sorties'
 import { recevoir, transmettre } from '../lib/dossier/transmission'
 import { useDossierReel, useInventaire, usePointsDossier, useVolee } from '../lib/dossier/useSynchroDossier'
 
-type Vue = 'ensemble' | 'analyser'
+type Vue = 'ensemble' | 'ouvrages' | 'analyser' | 'journal' | 'reglages'
+const VUES: { id: Vue; titre: string }[] = [
+  { id: 'ensemble', titre: "Vue d'ensemble" },
+  { id: 'ouvrages', titre: 'Ouvrages' },
+  { id: 'analyser', titre: 'Analyser et exporter' },
+  { id: 'journal', titre: 'Journal' },
+  { id: 'reglages', titre: 'Réglages' },
+]
+const AUCUN_REGLAGE: ReglagesDossier = {}
 
 const pluriel = (n: number, mot: string) => `${n} ${mot}${n > 1 ? 's' : ''}`
 const AUCUN_JEU: Jeu[] = []
@@ -58,8 +72,10 @@ export default function Dossier() {
   const points = usePointsDossier()
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
-  const vue: Vue = params.get('vue') === 'analyser' ? 'analyser' : 'ensemble'
+  const vue: Vue = VUES.find((v) => v.id === params.get('vue'))?.id ?? 'ensemble'
+  const ouvrage = params.get('ouvrage')
   const allerA = (v: Vue) => setParams(v === 'ensemble' ? {} : { vue: v })
+  const voirOuvrage = (nom: string | null) => setParams(nom ? { vue: 'ouvrages', ouvrage: nom } : { vue: 'ouvrages' })
 
   // Working in the dossier: tools are no longer on the fly.
   useEffect(() => {
@@ -131,6 +147,10 @@ export default function Dossier() {
   const { fiche } = etat.dossier
   const aVerifier = jeux.filter((j) => j.aVerifier.length).length
   const site = fiche.site
+  const reglages = fiche.reglages ?? AUCUN_REGLAGE
+  const pointsDossier = points.etat === 'pret' ? points.points : []
+  const controles = controler(jeux, pointsDossier, place)
+  const ouvrages = ouvragesDuDossier(jeux, pointsDossier)
 
   return (
     <>
@@ -160,12 +180,12 @@ export default function Dossier() {
             </div>
           </div>
           <nav className="dos-onglets" aria-label="Dossier">
-            <button type="button" className="dos-onglet" aria-current={vue === 'ensemble' ? 'page' : undefined} onClick={() => allerA('ensemble')}>
-              Vue d'ensemble
-            </button>
-            <button type="button" className="dos-onglet" aria-current={vue === 'analyser' ? 'page' : undefined} onClick={() => allerA('analyser')}>
-              Analyser et exporter
-            </button>
+            {VUES.map((v) => (
+              <button key={v.id} type="button" className="dos-onglet" aria-current={vue === v.id ? 'page' : undefined} onClick={() => allerA(v.id)}>
+                {v.titre}
+                {v.id === 'journal' && inventaire.etat === 'pret' && inventaire.corbeille.length ? ` (${inventaire.corbeille.length} à la corbeille)` : ''}
+              </button>
+            ))}
             <Link className="dos-onglet" to="/modele-3d">
               Modèle 3D
             </Link>
@@ -193,13 +213,35 @@ export default function Dossier() {
               exportsDossier={exportsDossier}
               nbPoints={points.etat === 'pret' ? points.points.length : null}
               siteDefini={!!site}
+              controles={controles}
+              reglages={reglages}
+              voirOuvrage={voirOuvrage}
               analyser={(campagne) => {
                 setSelection({ ...SELECTION_DEFAUT, campagnes: [campagne], site: true })
                 allerA('analyser')
               }}
             />
+          ) : vue === 'ouvrages' ? (
+            ouvrage ? (
+              <FicheOuvrage nom={ouvrage} jeux={jeux} place={place} points={pointsDossier} reglages={reglages} fermer={() => voirOuvrage(null)} />
+            ) : (
+              <ListeOuvrages ouvrages={ouvrages} jeux={jeux} points={pointsDossier} controles={controles} voir={voirOuvrage} />
+            )
+          ) : vue === 'journal' ? (
+            <Journal journal={inventaire.etat === 'pret' ? inventaire.journal : []} corbeille={inventaire.etat === 'pret' ? inventaire.corbeille : []} />
+          ) : vue === 'reglages' ? (
+            <Reglages reglages={reglages} ouvrages={ouvrages} />
           ) : (
-            <Analyser jeux={jeux} rangement={rangement} place={place} selection={selection} setSelection={setSelection} navigate={navigate} exportsDossier={exportsDossier} />
+            <Analyser
+              jeux={jeux}
+              rangement={rangement}
+              place={place}
+              selection={selection}
+              setSelection={setSelection}
+              navigate={navigate}
+              exportsDossier={exportsDossier}
+              recettes={reglages.recettes ?? []}
+            />
           )}
         </div>
       </section>
@@ -254,6 +296,9 @@ function VueEnsemble({
   exportsDossier,
   nbPoints,
   siteDefini,
+  controles,
+  reglages,
+  voirOuvrage,
   analyser,
 }: {
   jeux: Jeu[]
@@ -267,6 +312,9 @@ function VueEnsemble({
   exportsDossier: FichierExport[]
   nbPoints: number | null
   siteDefini: boolean
+  controles: Controle[]
+  reglages: ReglagesDossier
+  voirOuvrage: (nom: string) => void
   analyser: (campagne: string) => void
 }) {
   const [choisie, setChoisie] = useState<string | null>(null)
@@ -278,8 +326,10 @@ function VueEnsemble({
   const parType = (t: Jeu['type']) => rangement.site.filter((j) => j.type === t)
   const enCours = !!depot && depot.enCours < depot.total && !depot.ids.length
 
+  const controlesDepot = depot ? controles.filter((c) => c.jeux.some((id) => depot.ids.includes(id))) : []
   return (
     <div className="dos-ensemble">
+      {!siteDefini && <DefinirSite />}
       <div data-depot-dossier="">
         <ZoneDepot
           titre="Déposez tout ici"
@@ -305,6 +355,7 @@ function VueEnsemble({
           </div>
           <p className="dos-note">Vérifiez ceux marqués « À vérifier » ; tout reste modifiable plus tard.</p>
           <ul className="dos-jeux">{deposes.map(ligne)}</ul>
+          <ListeControles controles={controlesDepot} voirOuvrage={voirOuvrage} titre="Contrôles de ce dépôt" />
         </section>
       )}
 
@@ -319,6 +370,7 @@ function VueEnsemble({
         </div>
       )}
       {voirAVerifier && aVerifier > 0 && <ul className="dos-jeux">{jeux.filter((j) => j.aVerifier.length).map(ligne)}</ul>}
+      {!depot?.ids.length && <ListeControles controles={controles} voirOuvrage={voirOuvrage} titre="Contrôles des données du dossier" replie />}
 
       <div className="dos-colonnes">
         <section className="dos-principal" aria-labelledby="titre-campagnes">
@@ -372,7 +424,7 @@ function VueEnsemble({
                   </tbody>
                 </table>
               </div>
-              {campagne && <DetailCampagne campagne={campagne} ligne={ligne} analyser={() => analyser(campagne.id)} />}
+              {campagne && <DetailCampagne campagne={campagne} ligne={ligne} reglages={reglages} voirOuvrage={voirOuvrage} analyser={() => analyser(campagne.id)} />}
             </>
           )}
           {rangement.aDater.length > 0 && (
@@ -424,8 +476,38 @@ function VueEnsemble({
   )
 }
 
-function DetailCampagne({ campagne, ligne, analyser }: { campagne: Campagne; ligne: (j: Jeu) => ReactNode; analyser: () => void }) {
+function DetailCampagne({
+  campagne,
+  ligne,
+  reglages,
+  voirOuvrage,
+  analyser,
+}: {
+  campagne: Campagne
+  ligne: (j: Jeu) => ReactNode
+  reglages: ReglagesDossier
+  voirOuvrage: (nom: string) => void
+  analyser: () => void
+}) {
   const [erreur, setErreur] = useState<string | null>(null)
+  const [livrables, setLivrables] = useState<{ enCours: boolean; texte: string | null }>({ enCours: false, texte: null })
+  const ouvrages = ouvragesDuDossier(campagne.jeux, [])
+  async function preparer() {
+    setLivrables({ enCours: true, texte: null })
+    try {
+      const { preparerLivrables } = await import('../lib/dossier/livrables')
+      const r = await preparerLivrables(campagne, reglages, fichierDuJeu)
+      const texte = [
+        r.fichiers.length ? `Rangés dans exports/ : ${r.fichiers.join(', ')}.` : 'Aucun tableau produit : pas de rapport du laboratoire lisible dans cette campagne.',
+        ...r.ecartes,
+        ...r.erreurs,
+      ].join(' ')
+      setLivrables({ enCours: false, texte })
+      void rafraichirInventaire()
+    } catch (e) {
+      setLivrables({ enCours: false, texte: `Préparation impossible : ${(e as Error).message}` })
+    }
+  }
   async function regime(r: 'HE' | 'BE' | '') {
     setErreur(null)
     try {
@@ -457,11 +539,24 @@ function DetailCampagne({ campagne, ligne, analyser }: { campagne: Campagne; lig
           <button type="button" className="btn btn--petit" onClick={analyser}>
             Analyser cette campagne
           </button>
+          <button type="button" className="btn btn--petit btn--ghost" disabled={livrables.enCours} onClick={() => void preparer()} title="Tableaux de résultats de chaque matrice, avec les réglages du dossier, rangés dans exports/">
+            {livrables.enCours ? 'Préparation…' : `Préparer les livrables`}
+          </button>
           <Link className="btn btn--petit btn--ghost" to="/modele-3d">
             Voir en 3D
           </Link>
         </div>
       </div>
+      {livrables.texte && <p className="dos-note dos-note--encadre">{livrables.texte}</p>}
+      {ouvrages.length > 0 && (
+        <div className="dos-puces" aria-label="Ouvrages de la campagne">
+          {ouvrages.map((o) => (
+            <button key={o} type="button" className="dos-puce" onClick={() => voirOuvrage(o)}>
+              {o}
+            </button>
+          ))}
+        </div>
+      )}
       {erreur && <p className="alerte">{erreur}</p>}
       <ul className="dos-jeux">{campagne.jeux.map(ligne)}</ul>
     </section>
@@ -500,6 +595,111 @@ function BlocSite({
           {ouvert && <ul className="dos-jeux">{jeux.map(ligne)}</ul>}
         </>
       )}
+    </div>
+  )
+}
+
+/** The site of a new dossier, from its address: taken up by every tool. */
+function DefinirSite() {
+  const [erreur, setErreur] = useState<string | null>(null)
+  return (
+    <section className="dos-carte dos-carte--depot" aria-labelledby="titre-site-nouveau">
+      <h2 id="titre-site-nouveau" className="dos-h3">
+        Pour commencer : l'adresse du site
+      </h2>
+      <p className="dos-note">
+        Elle est reprise par tous les outils (réseaux, données publiques, maillage, modèle 3D). Les parcelles se choisissent ensuite dans l'
+        <Link to="/site-setting">Assistant Site Setting</Link>, qui lit aussi l'environnement du site.
+      </p>
+      <AddressSearch onSelect={(site) => void enregistrerSite(site).catch((e) => setErreur((e as Error).message))} />
+      {erreur && <p className="alerte">{erreur}</p>}
+    </section>
+  )
+}
+
+const LIBELLES_CONTROLE: Record<Controle['type'], string> = { inconnu: 'Ouvrage inconnu', rapproche: 'Nom rapproché', unites: 'Unités', doublon: 'Doublon' }
+
+function ListeControles({ controles, voirOuvrage, titre, replie = false }: { controles: Controle[]; voirOuvrage: (nom: string) => void; titre: string; replie?: boolean }) {
+  const [ouvert, setOuvert] = useState(!replie)
+  const alertes = controles.filter((c) => c.type !== 'rapproche')
+  const rapproches = controles.filter((c) => c.type === 'rapproche')
+  if (!controles.length) return null
+  return (
+    <section className="dos-controles" aria-label={titre}>
+      <div className="dos-titre-ligne">
+        <span>
+          <strong>{titre}</strong>
+          <span className="dos-note">
+            {' '}
+            · {alertes.length ? pluriel(alertes.length, 'point') + ' à regarder' : 'rien à signaler'}
+            {rapproches.length ? ` · ${pluriel(rapproches.length, 'nom')} rapproché${rapproches.length > 1 ? 's' : ''} des points` : ''}
+          </span>
+        </span>
+        <button type="button" className="dos-lien" aria-expanded={ouvert} onClick={() => setOuvert((o) => !o)}>
+          {ouvert ? 'Masquer' : 'Voir'}
+        </button>
+      </div>
+      {ouvert && (
+        <ul className="dos-liste-controles">
+          {alertes.map((c, i) => (
+            <li key={i} className={`dos-controle dos-controle--${c.type}`}>
+              <span className="dos-controle__type">{LIBELLES_CONTROLE[c.type]}</span>
+              <span>{c.message}</span>
+              {c.type === 'inconnu' && (
+                <span className="dos-actions">
+                  <button type="button" className="dos-lien" onClick={() => voirOuvrage(c.ouvrage!)}>
+                    Voir ses données
+                  </button>
+                  <Link to="/points">Ajouter ses coordonnées</Link>
+                </span>
+              )}
+            </li>
+          ))}
+          {rapproches.length > 0 && (
+            <li className="dos-controle">
+              <span className="dos-controle__type">Noms rapprochés</span>
+              <span className="dos-puces">
+                {rapproches.map((c, i) => (
+                  <span key={i} className="dos-puce dos-puce--fixe">
+                    {c.ouvrage} → <strong>{c.point}</strong>
+                  </span>
+                ))}
+              </span>
+            </li>
+          )}
+        </ul>
+      )}
+    </section>
+  )
+}
+
+function ListeOuvrages({ ouvrages, jeux, points, controles, voir }: { ouvrages: string[]; jeux: Jeu[]; points: { nom: string; famille: string }[]; controles: Controle[]; voir: (nom: string) => void }) {
+  const [filtre, setFiltre] = useState('')
+  const inconnus = new Set(controles.filter((c) => c.type === 'inconnu').map((c) => c.ouvrage))
+  const famille = (o: string) => points.find((p) => p.nom === o)?.famille ?? (inconnus.has(o) ? 'inconnu' : 'autre')
+  const nbFichiers = (o: string) => jeux.filter((j) => j.ouvrages.some((x) => x === o || x.startsWith(`${o} `) || x.startsWith(`${o}(`))).length
+  const liste = ouvrages.filter((o) => o.toLowerCase().includes(filtre.trim().toLowerCase()))
+  if (!ouvrages.length) return <p className="dos-vide">Aucun ouvrage pour l'instant : chargez les points d'investigation ou déposez des rapports du laboratoire.</p>
+  return (
+    <div className="dos-ouvrages">
+      <div className="dos-titre-ligne">
+        <h2 className="dos-h2">Ouvrages</h2>
+        <label className="champ dos-champ-court">
+          Chercher
+          <input type="search" value={filtre} placeholder="PZ3, S12…" onChange={(e) => setFiltre(e.target.value)} />
+        </label>
+      </div>
+      <p className="dos-note">Cliquez un ouvrage : coordonnées, log, résultats de toutes les campagnes, niveaux d'eau et fichiers où il apparaît.</p>
+      <div className="dos-grille-ouvrages">
+        {liste.map((o) => (
+          <button key={o} type="button" className="dos-ouvrage" onClick={() => voir(o)}>
+            <span className="dos-ouvrage__nom">{o}</span>
+            <span className="dos-note">
+              {famille(o) === 'inconnu' ? 'absent des points' : famille(o) === 'autre' ? '' : famille(o).replace('-', ' ')} {nbFichiers(o) ? `· ${pluriel(nbFichiers(o), 'fichier')}` : ''}
+            </span>
+          </button>
+        ))}
+      </div>
     </div>
   )
 }
@@ -555,6 +755,7 @@ function Analyser({
   setSelection,
   navigate,
   exportsDossier,
+  recettes,
 }: {
   jeux: Jeu[]
   rangement: ReturnType<typeof ranger>
@@ -563,6 +764,7 @@ function Analyser({
   setSelection: (s: Selection) => void
   navigate: ReturnType<typeof useNavigate>
   exportsDossier: FichierExport[]
+  recettes: Recette[]
 }) {
   const [sortie, setSortie] = useState<IdSortie>('resultats-labo')
   const [ouverture, setOuverture] = useState<{ enCours: boolean; erreur: string | null }>({ enCours: false, erreur: null })
@@ -580,6 +782,16 @@ function Analyser({
     const p = preparations.get(s.id)!
     if (!p.possible) return
     setOuverture({ enCours: true, erreur: null })
+    // Kept to make it again with the next campaign.
+    const recette: Recette = {
+      sortie: s.id,
+      campagnes: selection.campagnes === null || toutes.every((c) => campagnes.includes(c)) ? null : selection.campagnes,
+      matrices: selection.matrices,
+      site: selection.site,
+      le: new Date().toISOString(),
+      par: signature(),
+    }
+    void modifierFiche((f) => ({ ...f, reglages: { ...f.reglages, recettes: [recette, ...(f.reglages?.recettes ?? []).filter((r) => r.sortie !== s.id)].slice(0, 12) } })).catch(() => undefined)
     try {
       if (s.id !== 'modele-3d') {
         const fichiers: File[] = []
@@ -602,8 +814,34 @@ function Analyser({
   if (!jeux.length)
     return <p className="dos-vide">Aucune donnée dans le dossier pour l'instant : déposez vos fichiers dans la vue d'ensemble.</p>
 
+  const refaire = (r: Recette) => {
+    setSelection({ campagnes: r.campagnes, matrices: r.matrices as Matrice[], site: r.site, exclus: [] })
+    setSortie(r.sortie as IdSortie)
+  }
   return (
     <div className="dos-analyse">
+      {recettes.length > 0 && (
+        <section className="dos-controles" aria-label="Refaire une sortie">
+          <strong>Refaire avec les données d'aujourd'hui</strong>
+          <div className="dos-puces">
+            {recettes.map((r) => {
+              const sortieR = SORTIES.find((x) => x.id === r.sortie)
+              if (!sortieR) return null
+              return (
+                <button
+                  key={r.sortie}
+                  type="button"
+                  className="dos-puce"
+                  title={`Fait ${quand(r.le)} par ${r.par} — ${r.campagnes ? r.campagnes.map((c) => c).join(', ') : 'toutes les campagnes, nouvelles comprises'}`}
+                  onClick={() => refaire(r)}
+                >
+                  {sortieR.titre} · {r.campagnes ? pluriel(r.campagnes.length, 'campagne') : 'toutes les campagnes'}
+                </button>
+              )
+            })}
+          </div>
+        </section>
+      )}
       <div className="dos-colonnes">
         <section className="dos-selection" aria-labelledby="titre-donnees">
           <p className="dos-etape">Étape 1</p>
