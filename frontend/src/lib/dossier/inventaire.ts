@@ -266,7 +266,9 @@ export function ajouterAuDossier(fichiers: { fichier: File; source?: string }[],
   const suite = fileAjouts.then(async () => {
     const d = dossierReel()
     if (!d) return []
-    const { reconnaitre } = await import('./reconnaissance')
+    // Read in the worker: a large workbook never freezes the page.
+    const { lire } = await import('../lecture/lire')
+    const reconnaitre = (f: File) => lire('reconnaitre', f)
     // Datasets on disk, to recognise a file dropped again.
     const existants = (await lireTout(d.repertoire).catch(() => null))?.jeux ?? (etat.etat === 'pret' ? etat.jeux : [])
     const ajoutes: JeuDonnees[] = []

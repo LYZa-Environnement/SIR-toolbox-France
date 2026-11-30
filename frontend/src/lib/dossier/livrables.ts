@@ -27,10 +27,9 @@ const nomPropre = (t: string) => t.replace(/[\\/:*?"<>|]/g, '-')
 
 export async function preparerLivrables(campagne: Campagne, reglages: ReglagesDossier, lire: (j: JeuDonnees) => Promise<File | null>, ref: PointRef[] = []): Promise<ResultatLivrables> {
   const r: ResultatLivrables = { fichiers: [], erreurs: [], ecartes: [] }
-  const [{ lireFeuilles }, { lireClasseur }, { fusionnerLectures }, { ordonnerCOHV }, { ajouterSommesCalculees }, { ordonnerParProfondeur }, guides, { qualifierAuto }, { positionsAuto }, { construireClasseur }, { copierExport }] =
+  const [{ lire: lireAuLoin }, { fusionnerLectures }, { ordonnerCOHV }, { ajouterSommesCalculees }, { ordonnerParProfondeur }, guides, { qualifierAuto }, { positionsAuto }, { construireClasseur }, { copierExport }] =
     await Promise.all([
-      import('../fichiers.ts'),
-      import('../resultats/parse.ts'),
+      import('../lecture/lire.ts'),
       import('../resultats/fusion.ts'),
       import('../resultats/cohv.ts'),
       import('../resultats/sommes.ts'),
@@ -53,16 +52,15 @@ export async function preparerLivrables(campagne: Campagne, reglages: ReglagesDo
           r.erreurs.push(`${j.fichier} : introuvable dans ${j.source}.`)
           continue
         }
-        const feuilles = await lireFeuilles(f)
         let lecture
         if (m === 'gaz' || m === 'air') {
           try {
-            lecture = lireClasseur(feuilles, 'concentration')
+            lecture = await lireAuLoin('lireLabo', f, 'concentration')
           } catch {
             r.ecartes.push(`${j.fichier} : résultats en masse par support, à convertir en µg/m³ dans Résultats labo (durée et débit des prélèvements).`)
             continue
           }
-        } else lecture = lireClasseur(feuilles, 'tout')
+        } else lecture = await lireAuLoin('lireLabo', f, 'tout')
         lus.push({ nom: f.name, lecture, jeu: j })
       }
       if (!lus.length) continue

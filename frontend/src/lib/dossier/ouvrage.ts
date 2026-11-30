@@ -130,7 +130,8 @@ export async function chargerOuvrage(nom: string, jeux: JeuDonnees[], place: Map
   const d: DonneesOuvrage = { nom, fichiers, log: null, eaux: { colonnes: [], lignes: [] }, sols: { colonnes: [], lignes: [] }, gaz: { colonnes: [], lignes: [] }, niveaux: [], erreurs: [] }
   const { valeurGuideEn } = await import('../resultats/guides.ts')
   const guideDe = (m: 'eau' | 'sol' | 'air', p: Parametre) => valeurGuideEn(m, p, ctx, p.unite)
-  const { lireFichier } = await import('../suivi/import.ts')
+  // Read in the worker: the card never freezes the page.
+  const { lire: lireAuLoin } = await import('../lecture/lire.ts')
   for (const j of fichiers) {
     try {
       const f = await lire(j)
@@ -139,14 +140,12 @@ export async function chargerOuvrage(nom: string, jeux: JeuDonnees[], place: Map
         continue
       }
       if (j.type === 'logs') {
-        const { lireFeuilles } = await import('../fichiers.ts')
-        const { lireClasseurLogs } = await import('../modele3d/logs.ts')
-        const s = lireClasseurLogs(await lireFeuilles(f, { cellDates: true }), f.name)
+        const s = await lireAuLoin('lireLogs', f)
         d.log = s?.forages.find((x) => x.cle === cle || cleOuvrage(x.nom) === cle) ?? d.log
         continue
       }
       if (j.type !== 'labo' && j.type !== 'fiches' && j.type !== 'historique') continue
-      const lu = await lireFichier(f)
+      const lu = await lireAuLoin('lireFichierSuivi', f)
       for (const r of lu.releves) if (estDuPoint(j, r.ouvrage)) d.niveaux.push({ date: r.date, profondeur: r.profondeur, charge: r.charge, source: j.fichier })
       const c = place.get(j.id)
       for (const lot of lu.lots) {

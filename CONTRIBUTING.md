@@ -33,6 +33,12 @@ Utilitaires communs, à réutiliser plutôt qu'à réécrire :
 - `lib/dossier/useSynchroDossier.ts` : enregistrer le travail d'un outil
   dans le dossier d'étude ouvert (voir [docs/dossiers.md](docs/dossiers.md#ajouter-un-outil)) ;
 - `lib/resultats/parse.ts` : lecture de tout fichier de laboratoire.
+- `lib/lecture/lire.ts` : `lire('reconnaitre', fichier)`… — toute lecture de
+  classeur qui peut être longue passe par ce travailleur (Web Worker) : un
+  classeur de quelques Mo bloquerait sinon la page plusieurs secondes, et
+  Chrome tue un onglet resté bloqué (« RESULT_CODE_HUNG »). De même, les
+  calculs du modèle 3D passent par `lib/modele3d/executeur.ts` (les grosses
+  données n'y sont envoyées qu'une fois).
 
 ## Conventions
 

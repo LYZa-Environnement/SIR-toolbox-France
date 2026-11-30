@@ -27,7 +27,7 @@
 
 import type { Base } from '../suivi/modele.ts'
 import type { ProfondeurEau } from './assemblage.ts'
-import { ajusterVariogramme, krigeurAvec, type Variogramme } from './krigeage.ts'
+import { ajusterVariogramme, gamma, inverser, type Variogramme } from './krigeage.ts'
 import { espacementMedian, valeurEn, type Grille } from './interpolation.ts'
 import { indexBloc, predicatEmprise, type Modele } from './modele.ts'
 
@@ -172,9 +172,9 @@ export function panache3d(m: Modele, pts: PointEau3D[], seuil: number | null, na
   }
   if (donnees.length >= 3) {
     variogramme = ajusterVariogramme(donnees, distance)
-    const k = krigeurAvec(donnees, variogramme, distance)
-    if (k) {
-      estimer = (x, y, z) => k({ x, y, z, v: 0 }).v
+    const duale = krigeageDual(donnees, variogramme, distance)
+    if (duale) {
+      estimer = duale
       methode = 'krigeage'
     } else estimer = idw3
   } else estimer = idw3
@@ -211,6 +211,30 @@ export function panache3d(m: Modele, pts: PointEau3D[], seuil: number | null, na
     }
   }
   return { valeurs, blocs: n, volume: n * g.dx * g.dy * g.dz, seuil: s, points: pts, ignores, methode, variogramme, anisotropie }
+}
+
+/**
+ * Ordinary kriging in its dual form: the weights of the data solved once,
+ * then each estimate a single sum over the data — the plume's thousands of
+ * blocks would otherwise each cost a matrix product (the estimate is the
+ * same: Σ λi vi = kᵀ K⁻¹ [v; 0], K symmetric).
+ */
+function krigeageDual(donnees: { x: number; y: number; z: number; v: number }[], v: Variogramme, distance: (a: { x: number; y: number; z: number }, b: { x: number; y: number; z: number }) => number): ((x: number, y: number, z: number) => number) | null {
+  const n = donnees.length
+  const K = Array.from({ length: n + 1 }, (_, i) => Array.from({ length: n + 1 }, (_, j) => (i === n || j === n ? (i === n && j === n ? 0 : 1) : gamma(v, distance(donnees[i], donnees[j])))))
+  const Ki = inverser(K)
+  if (!Ki) return null
+  const b = [...donnees.map((d) => d.v), 0]
+  const w = Ki.map((ligne) => ligne.reduce((a, x, j) => a + x * b[j], 0))
+  return (x, y, z) => {
+    let est = w[n]
+    for (let i = 0; i < n; i++) {
+      const h = distance(donnees[i], { x, y, z })
+      if (h < 1e-6) return donnees[i].v
+      est += w[i] * gamma(v, h)
+    }
+    return est
+  }
 }
 
 /** Both steps, for the worker: the points of a compound at a campaign, then their plume. */

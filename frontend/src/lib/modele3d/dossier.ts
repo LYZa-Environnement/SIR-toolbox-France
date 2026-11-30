@@ -11,7 +11,7 @@ import type { Repertoire } from '../dossier/acces.ts'
 import { lireFichierDisque, listerFichiers, lireTexte } from '../dossier/acces.ts'
 import { campagneDe, libelleCampagne, SITE, type JeuDonnees } from '../dossier/donnees.ts'
 import { lireJeu, REPERTOIRE_DONNEES } from '../dossier/inventaire.ts'
-import { sourceDeFichier } from './fichiers.ts'
+import { lire } from '../lecture/lire.ts'
 import { pointDe, referentiel, type PointRef } from '../dossier/association.ts'
 import { placerSurLesPoints } from './placement.ts'
 import { extrairePoints } from '../dossier/points.ts'
@@ -254,7 +254,7 @@ export async function lireSourcesDossier(repertoire: Repertoire): Promise<Lectur
           continue
         }
         const c = place.get(j.id)
-        s = await sourceDeFichier(f, `dossier:jeu:${j.id}`, {
+        s = await lire('sourceDeFichier', f, `dossier:jeu:${j.id}`, {
           origine: 'dossier',
           matrice: j.matrice,
           date: j.origineDate === 'saisie' ? j.date : undefined,

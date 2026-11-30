@@ -55,7 +55,19 @@ const SYNONYMES: [RegExp, string][] = [
   [/^(hap )?somme (de |des )?(4|6) hap( \d)?( calculee)?$/, 'somme $3 hap'],
 ]
 
+/** Names already normalised: the same names come back for every sample and campaign. */
+const normalises = new Map<string, string>()
+
 export function normaliser(nom: string): string {
+  const deja = normalises.get(nom)
+  if (deja !== undefined) return deja
+  const n = normaliserSansCache(nom)
+  if (normalises.size > 50_000) normalises.clear()
+  normalises.set(nom, n)
+  return n
+}
+
+function normaliserSansCache(nom: string): string {
   let n = nom
     .normalize('NFD')
     .replace(/[̀-ͯ]/g, '')
