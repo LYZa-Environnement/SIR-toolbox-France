@@ -18,7 +18,9 @@
  */
 
 import { associer, nomAvecProfondeur, profondeurDe, type PointRef } from '../dossier/association.ts'
+import { cleCompose } from '../resultats/campagnes.ts'
 import type { Lecture } from '../resultats/parse.ts'
+import type { NiveauPrelevement } from '../suivi/modele.ts'
 import type { Source } from './types.ts'
 
 export type MatriceModele = 'eau' | 'sol' | 'gaz'
@@ -30,6 +32,8 @@ export type Placer = (echantillon: string, matrice: MatriceModele) => Place
 
 interface Bilan {
   ecartes: string[]
+  /** Samples of another depth of a well, kept for the plume in depth only. */
+  niveaux: string[]
 }
 
 function sansEchantillons(lecture: Lecture, retires: Set<string>): Lecture {
@@ -47,8 +51,15 @@ function renommer(lecture: Lecture, noms: Map<string, string>): Lecture {
   return { ...lecture, points: lecture.points.map((p) => ({ ...p, nom: nom(p.nom) })), valeurs }
 }
 
+interface Profondeurs {
+  /** Depth of the kept sample of each well, by well name. */
+  parOuvrage: Record<string, { haut: number; bas: number }>
+  /** Other depths of a well, set aside from the monitoring but kept for the plume in depth. */
+  niveaux: NiveauPrelevement[]
+}
+
 /** One sample per well in a report: the one named as the well first, then the lab's order. */
-function surLesOuvrages(lecture: Lecture, placer: Placer, matrice: MatriceModele, bilan: Bilan): Lecture {
+function surLesOuvrages(lecture: Lecture, placer: Placer, matrice: MatriceModele, bilan: Bilan, profondeurs?: Profondeurs): Lecture {
   const noms = new Map<string, string>()
   const retires = new Set<string>()
   const pris = new Map<string, string>()
@@ -64,12 +75,24 @@ function surLesOuvrages(lecture: Lecture, placer: Placer, matrice: MatriceModele
       bilan.ecartes.push(`${nom} (${place.ecarte})`)
       continue
     }
+    const prof = profondeurs ? profondeurDe(nom, place.ouvrage) : null
     const deja = pris.get(place.ouvrage)
     if (deja !== undefined) {
       retires.add(nom)
-      bilan.ecartes.push(`${nom} (même ouvrage que ${deja} dans ce rapport : ${place.ouvrage})`)
+      // Another depth of a well sampled at several levels: kept for the plume in depth.
+      const autre = profondeurs?.parOuvrage[place.ouvrage]
+      if (profondeurs && prof && (!autre || autre.haut !== prof.haut || autre.bas !== prof.bas)) {
+        const valeurs: NiveauPrelevement['valeurs'] = {}
+        for (const p of lecture.parametres.CM) {
+          const m = lecture.valeurs.CM[nom]?.[p.cle]
+          if (m && m.valeur !== null) valeurs[cleCompose(p)] = { valeur: m.valeur, inferieur: m.inferieur }
+        }
+        profondeurs.niveaux.push({ ouvrage: place.ouvrage, nom, haut: prof.haut, bas: prof.bas, valeurs })
+        bilan.niveaux.push(`${nom} (${place.ouvrage}, autre profondeur)`)
+      } else bilan.ecartes.push(`${nom} (même ouvrage que ${deja} dans ce rapport : ${place.ouvrage})`)
       continue
     }
+    if (profondeurs && prof) profondeurs.parOuvrage[place.ouvrage] = { haut: prof.haut, bas: prof.bas }
     pris.set(place.ouvrage, nom)
     if (place.ouvrage !== nom) noms.set(nom, place.ouvrage)
   }
@@ -104,11 +127,20 @@ function solsSurLesOuvrages(lecture: Lecture, placer: Placer, bilan: Bilan): Lec
 
 /** A source with its samples on their wells; what was set aside is told in its warnings. */
 export function placerSurLesPoints(s: Source, placer: Placer): Source {
-  const bilan: Bilan = { ecartes: [] }
+  const bilan: Bilan = { ecartes: [], niveaux: [] }
   const eaux = s.eaux
     ? {
         ...s.eaux,
-        lots: s.eaux.lots.map((l) => ({ ...l, lecture: surLesOuvrages(l.lecture, placer, 'eau', bilan) })),
+        lots: s.eaux.lots.map((l) => {
+          const profondeurs: Profondeurs = { parOuvrage: {}, niveaux: [] }
+          const lecture = surLesOuvrages(l.lecture, placer, 'eau', bilan, profondeurs)
+          return {
+            ...l,
+            lecture,
+            ...(Object.keys(profondeurs.parOuvrage).length ? { profondeurs: profondeurs.parOuvrage } : {}),
+            ...(profondeurs.niveaux.length ? { niveaux: profondeurs.niveaux } : {}),
+          }
+        }),
         releves: s.eaux.releves.flatMap((r) => {
           const place = placer(r.ouvrage, 'eau')
           if (place && 'ecarte' in place) return []
@@ -142,9 +174,13 @@ export function placerSurLesPoints(s: Source, placer: Placer): Source {
     eaux,
     sols,
     ...(gaz ? { gaz } : {}),
-    avertissements: ecartes.length
-      ? [...s.avertissements, `${ecartes.length} échantillon${ecartes.length > 1 ? 's' : ''} non placé${ecartes.length > 1 ? 's' : ''} sur un ouvrage : ${ecartes.slice(0, 8).join(', ')}${ecartes.length > 8 ? '…' : ''}.`]
-      : s.avertissements,
+    avertissements: [
+      ...s.avertissements,
+      ...(ecartes.length ? [`${ecartes.length} échantillon${ecartes.length > 1 ? 's' : ''} non placé${ecartes.length > 1 ? 's' : ''} sur un ouvrage : ${ecartes.slice(0, 8).join(', ')}${ecartes.length > 8 ? '…' : ''}.`] : []),
+      ...(bilan.niveaux.length
+        ? [`${bilan.niveaux.length} échantillon${bilan.niveaux.length > 1 ? 's' : ''} d'un ouvrage prélevé à plusieurs profondeurs, utilisé${bilan.niveaux.length > 1 ? 's' : ''} pour le panache en volume (le suivi garde un échantillon par ouvrage) : ${bilan.niveaux.slice(0, 6).join(', ')}${bilan.niveaux.length > 6 ? '…' : ''}.`]
+        : []),
+    ],
   }
 }
 

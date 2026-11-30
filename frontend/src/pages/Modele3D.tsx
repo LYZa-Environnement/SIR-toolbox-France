@@ -28,6 +28,7 @@ import { centreBatiment, centrePoints, positionHydraulique, schemaConceptuel, sc
 import type { Systeme } from '../lib/modele3d/coordonnees'
 import { couleurChamp, couleurValeur, etendue, type Echelle } from '../lib/modele3d/couleurs'
 import { lireSourcesDossier } from '../lib/modele3d/dossier'
+import { LIBELLES_ORIGINE_PROFONDEUR } from '../lib/modele3d/panache3d'
 import { ouvragesConnus, placerParNom, placerSurLesPoints } from '../lib/modele3d/placement'
 import { sourceDeFichier } from '../lib/modele3d/fichiers'
 import type { Proposition } from '../lib/modele3d/delimitation'
@@ -96,6 +97,10 @@ interface Reglages {
   incertitude: boolean
   /** Water table coloured by the probability of exceeding the comparison value. */
   probabilite: boolean
+  /** Groundwater plume in depth: each result at its sampling depth, kriged in three dimensions. */
+  panache3d: boolean
+  /** A vertical metre weighs this many horizontal ones in the plume in depth. */
+  anisotropieVerticale: number
   /** Number of wells proposed to delineate the plume. */
   propositions: number
   /** Hydrogeology and behaviour of the compound for the plume and its delineation. */
@@ -124,6 +129,7 @@ const COUCHES_DEFAUT: Couches = {
   eaux: true,
   echantillons: true,
   enveloppe: true,
+  panache3d: true,
   filieres: false,
   gaz: true,
   delimitation: true,
@@ -159,6 +165,8 @@ const REGLAGES_DEFAUT: Reglages = {
   parametreGaz: null,
   incertitude: false,
   probabilite: false,
+  panache3d: true,
+  anisotropieVerticale: 10,
   propositions: 3,
   hydro: HYDRO_DEFAUT,
   limitesCoursEau: false,
@@ -559,6 +567,17 @@ export default function Modele3D() {
     [modele, base, compose, campagne, refEaux, avalDelimitation, ecoulement, nappe, chargesDate, reglages.propositions, hydro],
   )
   const delimitation = useCalcul('delimiterPanache', argsDelimitation).resultat
+
+  // ---- Plume in depth -----------------------------------------------------------------------
+  const argsPanache3d = useMemo(
+    () =>
+      modele && base && donnees && compose && !compose.terrain && campagne && reglages.panache3d
+        ? ([modele, base, donnees.profondeursEaux, compose.cle, campagne, refEaux?.valeur ?? null, nappe?.grille ?? null, reglages.anisotropieVerticale] as const)
+        : null,
+    [modele, base, donnees, compose, campagne, reglages.panache3d, refEaux, nappe, reglages.anisotropieVerticale],
+  )
+  const calculPanache3d = useCalcul('calculerPanache3D', argsPanache3d)
+  const panache3d = argsPanache3d ? (calculPanache3d.resultat ?? null) : null
   // The verdict at every campaign, each with its own flow: when the plume opened or closed.
   const argsVerdicts = useMemo(
     () =>
@@ -893,13 +912,15 @@ export default function Modele3D() {
         return b ? [USAGES[b.categorie].libelle, b.secondaire ? `et ${USAGES[b.secondaire].libelle.toLowerCase()}` : '', b.logements ? `${b.logements} logement${b.logements > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ') : 'Bâtiment'
       }
       if (s.type === 'enveloppe') return parametreSol && seuil ? `${parametreSol.nom} ≥ ${fr(seuil)} ${parametreSol.unite} (interpolé)` : ''
+      if (s.type === 'panache3d')
+        return compose && panache3d?.seuil ? `${compose.nom} ≥ ${fr(s.niveau === 2 ? panache3d.seuil * 10 : panache3d.seuil)} ${compose.unite} à ${fr(s.z)} m${modele?.relatif ? '' : ' NGF'} (panache en volume)` : ''
       if (s.type === 'proposition') {
         const x = delimitation?.propositions.find((p) => p.rang === s.rang)
         return x ? `N${x.rang} · emplacement proposé${x.probabilite !== null ? ` · dépassement probable à ${Math.round(x.probabilite * 100)} %` : ''}` : ''
       }
       return ''
     },
-    [modele, pan, nappe, compose, sols, parametreSol, seuil, donnees, parametreGaz, ciblesCourantes, delimitation],
+    [modele, pan, nappe, compose, sols, parametreSol, seuil, donnees, parametreGaz, ciblesCourantes, delimitation, panache3d],
   )
 
   // ---- Files -------------------------------------------------------------------------------
@@ -1197,6 +1218,7 @@ export default function Modele3D() {
                       isolignes={lignesIso}
                       echantillons={marqueursSol}
                       enveloppe={reglages.enveloppe ? (enveloppe ?? null) : null}
+                      panache3d={reglages.panache3d && reglages.couches.panache3d ? panache3d : null}
                       filieres={reglages.couches.filieres ? (filieres ?? null) : null}
                       pid={pid}
                       observations={observations}
@@ -1230,6 +1252,7 @@ export default function Modele3D() {
                         echelleSol={echelleSol}
                         gaz={reglages.couches.gaz ? parametreGaz : null}
                         echelleGaz={echelleGaz}
+                        panache3d={reglages.panache3d && reglages.couches.panache3d && panache3d && compose ? { seuil: panache3d.seuil, volume: panache3d.volume, unite: compose.unite } : null}
                         filieres={reglages.couches.filieres && !!filieres}
                         pid={reglages.couches.pid && pid.length > 0}
                         enveloppe={reglages.enveloppe ? (enveloppe ?? null) : null}
@@ -1455,6 +1478,74 @@ export default function Modele3D() {
                                       : 'Pas de valeur de comparaison : échelle des concentrations mesurées (logarithmique).'}
                                   {pan?.validation && !compose.terrain ? ` Validation croisée du panache : facteur ×/÷ ${fr(10 ** pan.validation.rmse, 2)} en moyenne.` : ''}
                                 </p>
+                                {!compose.terrain && (
+                                  <div className="m3d-panache3d">
+                                    <label className="st-coche">
+                                      <input type="checkbox" checked={reglages.panache3d} onChange={(e) => regler('panache3d', e.target.checked)} /> Panache en volume, à la profondeur des prélèvements
+                                    </label>
+                                    {reglages.panache3d && (
+                                      <>
+                                        <label className="champ">
+                                          <span>Anisotropie verticale (un mètre vertical compte pour…)</span>
+                                          <select value={reglages.anisotropieVerticale} onChange={(e) => regler('anisotropieVerticale', Number(e.target.value))}>
+                                            {[1, 5, 10, 20, 50].map((a) => (
+                                              <option key={a} value={a}>
+                                                {a} m horizonta{a > 1 ? 'ux' : 'l'}
+                                                {a === 10 ? ' (nappe stratifiée, par défaut)' : a === 1 ? ' (isotrope)' : ''}
+                                              </option>
+                                            ))}
+                                          </select>
+                                        </label>
+                                        {calculPanache3d.enCours && !panache3d ? (
+                                          <p className="st-note">Calcul du panache en volume…</p>
+                                        ) : panache3d ? (
+                                          <>
+                                            <p className="st-note">
+                                              {panache3d.blocs
+                                                ? <>Volume d’aquifère au-dessus de {fr(panache3d.seuil)} {compose.unite} : <strong>{fr(panache3d.volume)} m³</strong> (en clair ; au-dessus de dix fois, en foncé). </>
+                                                : `Aucun bloc au-dessus de ${panache3d.seuil ? `${fr(panache3d.seuil)} ${compose.unite}` : 'la valeur de comparaison'} à cette date. `}
+                                              {panache3d.methode === 'krigeage' ? 'Krigeage ordinaire en 3D' : 'Inverse distance en 3D'} du logarithme des concentrations, dans la zone saturée, à quelques mètres au plus des
+                                              profondeurs prélevées : un ordre de grandeur pour orienter les investigations, pas une cubature.
+                                            </p>
+                                            <details className="sous-volet">
+                                              <summary>Profondeur de prélèvement retenue pour chaque échantillon ({panache3d.points.length})</summary>
+                                              <table className="tableau">
+                                                <thead>
+                                                  <tr>
+                                                    <th>Ouvrage / échantillon</th>
+                                                    <th>Profondeur (m)</th>
+                                                    <th>D’après</th>
+                                                    <th>Résultat</th>
+                                                  </tr>
+                                                </thead>
+                                                <tbody>
+                                                  {panache3d.points.map((p, i) => (
+                                                    <tr key={i}>
+                                                      <td>{p.nom}</td>
+                                                      <td>
+                                                        {fr(p.profHaut)} – {fr(p.profBas)}
+                                                      </td>
+                                                      <td>{LIBELLES_ORIGINE_PROFONDEUR[p.origine]}</td>
+                                                      <td>
+                                                        {p.inferieur ? '<' : ''}
+                                                        {fr(p.valeur)} {compose.unite}
+                                                      </td>
+                                                    </tr>
+                                                  ))}
+                                                </tbody>
+                                              </table>
+                                              {panache3d.ignores.length > 0 && <p className="st-note">Sans profondeur connue (ni nom, ni fiche, ni crépine, ni niveau d’eau), non placés : {panache3d.ignores.join(', ')}.</p>}
+                                              <p className="st-note">
+                                                Profondeur lue dans le nom de l’échantillon (« MW1 (5-9 m) »), sinon la profondeur de pompage de la fiche de prélèvement, sinon la crépine de l’ouvrage sous la
+                                                nappe.
+                                              </p>
+                                            </details>
+                                          </>
+                                        ) : null}
+                                      </>
+                                    )}
+                                  </div>
+                                )}
                               </>
                             )}
                           </>

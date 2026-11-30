@@ -46,7 +46,31 @@ export interface Donnees {
   pointsDossier: (PointRepere & { cle: string })[]
   base: Base | null
   corrections: Corrections
+  /** Groundwater samples' depths, for the plume in depth (panache3d.ts). */
+  profondeursEaux: ProfondeurEau[]
   avertissements: string[]
+}
+
+/**
+ * Where a groundwater sample was taken: the depth read in its name (below
+ * ground), or the pump's depth of the sampling sheet (below the measuring
+ * point); another depth of a well sampled at several levels carries its
+ * results.
+ */
+export interface ProfondeurEau {
+  /** Well key (cleOuvrage). */
+  ouvrage: string
+  /** Lab file (the campaign's files list it), or the sheet's. */
+  fichier: string
+  date: string
+  origine: 'nom' | 'pompe'
+  /** Below ground (nom) or below the measuring point (pompe), m. */
+  haut: number
+  bas: number
+  repere?: number | null
+  /** Another level of the well: its results by compound key, and its sample name. */
+  valeurs?: Record<string, { valeur: number; inferieur: boolean }>
+  nom?: string
 }
 
 const normUnite = (u: string) => u.toLowerCase().replace(/\s+/g, '').replace('μ', 'µ').replace(/^ug/, 'µg')
@@ -258,6 +282,17 @@ export function assembler(sources: Source[], pointsDossier: PointRepere[] = []):
     pointsDossier: pointsDossier.map((p) => ({ cle: cleOuvrage(p.nom), nom: p.nom, x93: p.x93, y93: p.y93, altitude: p.altitude, repere: p.repere })),
     base,
     corrections,
+    profondeursEaux: [
+      ...lots.flatMap((l) => [
+        ...Object.entries(l.profondeurs ?? {}).map(([nom, p]): ProfondeurEau => ({ ouvrage: cleOuvrage(nom), fichier: l.fichier, date: l.date, origine: 'nom', haut: p.haut, bas: p.bas })),
+        ...(l.niveaux ?? []).map((n): ProfondeurEau => ({ ouvrage: cleOuvrage(n.ouvrage), fichier: l.fichier, date: l.date, origine: 'nom', haut: n.haut, bas: n.bas, valeurs: n.valeurs, nom: n.nom })),
+      ]),
+      ...releves.flatMap((r): ProfondeurEau[] =>
+        typeof r.profondeurPompage === 'number' && r.profondeurPompage > 0
+          ? [{ ouvrage: cleOuvrage(r.ouvrage), fichier: r.source, date: r.date, origine: 'pompe', haut: r.profondeurPompage, bas: r.profondeurPompage, repere: r.repere ?? null }]
+          : [],
+      ),
+    ],
     avertissements: [...avertissements, ...sources.flatMap((s) => s.avertissements.map((a) => `${s.nom} : ${a}`))],
   }
 }

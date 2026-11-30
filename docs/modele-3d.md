@@ -115,6 +115,51 @@ quadratique moyen). Inverse distance en option. Références : Matheron
   baisse) ou rapport des concentrations (÷ 10 vert à × 10 rouge), sur la
   surface et les étiquettes.
 
+## Échantillons placés sur leurs ouvrages
+
+Avant le modèle, chaque échantillon du laboratoire est placé sur son ouvrage
+(`lib/modele3d/placement.ts`) : jamais dessiné comme un point à part, sans
+coordonnées, dans « Points, coordonnées et cotes ».
+
+- Données du dossier : l'association échantillon → ouvrage du dossier, avec
+  les corrections faites dans ses contrôles. Fichiers déposés dans le modèle
+  et anciens fichiers des outils : association par le nom, avec les points
+  du dossier et les forages des logs (`lib/dossier/association.ts`).
+- Deux échantillons d'un même ouvrage dans un rapport : celui qui porte le
+  nom de l'ouvrage, sinon le premier, est gardé pour le suivi ; un autre
+  prélevé à une autre profondeur sert au panache en volume ; un doublon est
+  écarté et signalé.
+- Échantillons laissés sans ouvrage (blancs) ou sans ouvrage connu : écartés
+  et signalés dans les avertissements de la source.
+
+## Panache en volume
+
+`lib/modele3d/panache3d.ts`. Chaque résultat d'eau souterraine est placé à sa
+profondeur de prélèvement, dans cet ordre :
+
+1. la profondeur écrite dans le nom de l'échantillon (« MW1 (5-9 m) »),
+   sous le terrain — et les autres niveaux d'un ouvrage prélevé à plusieurs
+   profondeurs ;
+2. la profondeur de pompage de la fiche de prélèvement de la campagne
+   (à 20 jours près), sous le repère ;
+3. la crépine de l'ouvrage, sous la nappe de la campagne ;
+4. à défaut, le haut de la zone saturée (2 m sous le niveau d'eau).
+
+Puis krigeage ordinaire en trois dimensions du logarithme des concentrations
+(la moitié de la LQ pour un non quantifié), avec une distance anisotrope : un
+mètre vertical compte pour 10 mètres horizontaux par défaut (réglable : 1, 5,
+10, 20, 50), une nappe variant bien plus vers le bas que de côté (Goovaerts
+1997, § 2.5 ; Chilès et Delfiner 2012, § 2.5.2) ; variogramme ajusté sur ces
+distances ; inverse distance dans la même métrique si le système ne se
+résout pas. Un bloc n'est estimé que dans le site, à portée horizontale d'un
+ouvrage prélevé, dans la zone saturée (sous la nappe de la campagne,
+au-dessus de la base du modèle) et à 3 m au plus des profondeurs prélevées.
+Deux teintes : au-dessus de la valeur de comparaison, au-dessus de dix fois
+(sans valeur de comparaison : le plus faible résultat quantifié). Le volume
+d'aquifère concerné est donné, et le tableau des profondeurs retenues dit
+d'où vient chacune. Un ordre de grandeur pour orienter les investigations,
+pas une cubature.
+
 ## Délimitation du panache
 
 `delimitation.ts` : le panache est-il délimité par les ouvrages ? Pour le
