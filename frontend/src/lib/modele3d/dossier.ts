@@ -235,7 +235,8 @@ function placerSurLesPoints(s: Source, point: (nom: string) => string | null): S
     for (const p of l.lecture.points) {
       const ouvrage = point(p.nom)
       const prof = ouvrage ? profondeurDe(p.nom, ouvrage) : null
-      if (ouvrage && prof) noms.set(p.nom, nomAvecProfondeur(ouvrage, prof) + (prof.reste ? ` ${prof.reste}` : ''))
+      // What follows the depth ("D", "S"…) is not interpreted: the sample is placed at its depth on the well it was associated with.
+      if (ouvrage && prof) noms.set(p.nom, nomAvecProfondeur(ouvrage, prof))
     }
     return noms.size ? { ...l, lecture: renommerTout(l.lecture, noms) } : l
   })

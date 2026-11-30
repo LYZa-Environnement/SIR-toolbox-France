@@ -55,6 +55,22 @@ describe('association des échantillons aux points', () => {
   })
 })
 
+describe('lettre après le nom de l’ouvrage : un autre ouvrage (deep, shallow…) ou un doublon, à confirmer', () => {
+  const refMW: PointRef[] = [{ nom: 'MW2', famille: 'piezometre' }]
+  test('association gardée, mais pas sûre, et la lettre relevée sans l’interpréter', () => {
+    expect(associer('MW2D', 'eau', refMW)).toMatchObject({ point: 'MW2', sur: false, suffixe: 'D' })
+    expect(associer('MW2-D', 'eau', refMW)).toMatchObject({ point: 'MW2', sur: false, suffixe: 'D' })
+    expect(associer('ERM-MW2-0,5-1-D', 'sol', [{ nom: 'MW2', famille: 'sondage' }])).toMatchObject({ point: 'MW2', sur: false, suffixe: 'D' })
+    expect(associer('MW2 0,5-1 m', 'sol', [{ nom: 'MW2', famille: 'sondage' }])).toMatchObject({ point: 'MW2', sur: true })
+    expect(associer('MW2', 'eau', refMW)?.suffixe).toBeUndefined()
+    expect(associer('PZ3HE', 'eau', ref)?.suffixe).toBeUndefined()
+  })
+  test('un ouvrage MW2D connu du dossier est pris tel quel', () => {
+    expect(associer('MW2D', 'eau', [...refMW, { nom: 'MW2D', famille: 'piezometre' }])).toMatchObject({ point: 'MW2D', sur: true })
+    expect(associer('MW2 D', 'eau', [...refMW, { nom: 'MW2D', famille: 'piezometre' }])).toMatchObject({ point: 'MW2D' })
+  })
+})
+
 describe('profondeur des échantillons sur leur ouvrage', () => {
   const p = (e: string, o: string) => {
     const r = profondeurDe(e, o)
@@ -70,7 +86,7 @@ describe('profondeur des échantillons sur leur ouvrage', () => {
     expect(p('MW3-2,5', 'MW3')).toEqual([2.5, 2.5, ''])
     expect(p('ERM-MW2-0,5-1-D', 'MW2')).toEqual([0.5, 1, 'D'])
   })
-  test('ni date, ni code du laboratoire, ni numéro de doublon', () => {
+  test('ni date, ni code du laboratoire, ni numéro d’ordre', () => {
     expect(p('MW1 10/03/2026', 'MW1')).toBeNull()
     expect(p('MW1 01/03/2026', 'MW1')).toBeNull()
     expect(p('AP20bis 980CW', 'AP20bis')).toBeNull()

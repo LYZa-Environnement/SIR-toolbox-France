@@ -54,6 +54,14 @@ describe('contrôles au dépôt', () => {
     expect(controler(tous, [], campagneDe(tous)).map((x) => x.type)).toEqual(['doublon'])
   })
 
+  test('une lettre après le nom de l’ouvrage (D, S…) : association à confirmer, sans l’interpréter', () => {
+    const jeux = [jeu({ ouvrages: ['PZ2D', 'PZ2'] })]
+    const c = controler(jeux, points, campagneDe(jeux))
+    expect(c.filter((x) => x.type === 'suffixe').map((x) => [x.echantillon, x.ouvrage, x.suffixe])).toEqual([['PZ2D', 'PZ2', 'D']])
+    const confirme = [jeu({ ouvrages: ['PZ2D'], associations: { PZ2D: 'PZ2' } })]
+    expect(controler(confirme, points, campagneDe(confirme)).map((x) => x.type)).toEqual(['associe'])
+  })
+
   test('ouvrage d’un nom d’échantillon', () => {
     expect(ouvrageDeEchantillon('S3 (0,5-1 m)')).toBe('S3')
     expect(ouvrageDeEchantillon('PZ1')).toBe('PZ1')

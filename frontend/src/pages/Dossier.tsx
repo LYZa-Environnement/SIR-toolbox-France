@@ -629,6 +629,7 @@ function DefinirSite() {
 
 const LIBELLES_CONTROLE: Record<Controle['type'], string> = {
   inconnu: 'Échantillon sans ouvrage',
+  suffixe: 'À confirmer',
   associe: 'Associé',
   'sans-ouvrage': 'Sans ouvrage',
   famille: "Type d'ouvrage",
@@ -660,7 +661,7 @@ function Partie({ titre, nombre, ouvert, basculer, children }: { titre: string; 
  */
 function ListeControles({ controles, voirOuvrage, titre, replie = false }: { controles: Controle[]; voirOuvrage: (nom: string) => void; titre: string; replie?: boolean }) {
   const { ref, jeux } = useContexteDossier()
-  const alertes = controles.filter((c) => c.type === 'inconnu' || c.type === 'famille' || c.type === 'unites' || c.type === 'doublon')
+  const alertes = controles.filter((c) => c.type === 'inconnu' || c.type === 'suffixe' || c.type === 'famille' || c.type === 'unites' || c.type === 'doublon')
   const associes = controles.filter((c) => c.type === 'associe')
   const sans = controles.filter((c) => c.type === 'sans-ouvrage')
   const [ouvert, setOuvert] = useState(!replie || alertes.length > 0)
@@ -729,15 +730,15 @@ function ListeControles({ controles, voirOuvrage, titre, replie = false }: { con
                   <li key={i} className={`dos-controle dos-controle--${c.type}`}>
                     <span className="dos-controle__type">{LIBELLES_CONTROLE[c.type]}</span>
                     <span>{c.message}</span>
-                    {(c.type === 'inconnu' || c.type === 'famille') && (
+                    {(c.type === 'inconnu' || c.type === 'famille' || c.type === 'suffixe') && (
                       <span className="dos-actions dos-attribution">
-                        {c.suggestions?.[0] && (
+                        {c.suggestions?.[0] && c.type !== 'suffixe' && (
                           <button type="button" className="btn btn--petit" onClick={() => void attribuer(c, c.suggestions![0])}>
                             Associer à {c.suggestions[0]}
                           </button>
                         )}
-                        {c.type === 'famille' && (
-                          <button type="button" className="btn btn--petit btn--ghost" onClick={() => void attribuer(c, c.ouvrage!)}>
+                        {(c.type === 'famille' || c.type === 'suffixe') && (
+                          <button type="button" className={`btn btn--petit${c.type === 'suffixe' ? '' : ' btn--ghost'}`} onClick={() => void attribuer(c, c.ouvrage!)}>
                             Oui, {c.ouvrage}
                           </button>
                         )}
@@ -745,6 +746,12 @@ function ListeControles({ controles, voirOuvrage, titre, replie = false }: { con
                         {c.type === 'inconnu' && (
                           <Link to="/points" title="Un nouvel ouvrage : ajoutez-le aux points d'investigation">
                             Nouvel ouvrage ?
+                          </Link>
+                        )}
+                        {c.type === 'suffixe' && (
+                          <Link to="/points" title={`Si ${c.ouvrage}${c.suffixe} est un ouvrage à part : ajoutez-le aux points d'investigation, l'échantillon s'y rattachera`}>
+                            Un autre ouvrage ({c.ouvrage}
+                            {c.suffixe}) ?
                           </Link>
                         )}
                       </span>

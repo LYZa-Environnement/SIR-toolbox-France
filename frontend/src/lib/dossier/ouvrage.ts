@@ -158,7 +158,7 @@ export async function chargerOuvrage(nom: string, jeux: JeuDonnees[], place: Map
           // Several samples of one well at several depths: one column each, labelled with its depth.
           const prof = profondeurDe(p.nom, nom)
           const aProf = prof ? { profondeur: { haut: prof.haut, bas: prof.bas } } : {}
-          const avecProf = (l: string) => (prof ? `${libelleProfondeur(prof)}${prof.reste ? ` (${prof.reste})` : ''} · ${l}` : l)
+          const avecProf = (l: string) => (prof ? `${libelleProfondeur(prof)}${prof.reste ? ` · « ${prof.reste} »` : ''} · ${l}` : l)
           if (j.matrice === 'sol') ajouter(d.sols, { id: `${id}|${p.nom}`, libelle: prof ? avecProf(libelle) : `${p.nom} · ${libelle}`, date, ...aProf }, lot.lecture.parametres.CM, lot.lecture.valeurs.CM[p.nom], 'sol', guideDe)
           else if (j.matrice === 'gaz' || j.matrice === 'air') ajouter(d.gaz, { id: `${id}|${p.nom}`, libelle: avecProf(libelle), date, ...aProf }, lot.lecture.parametres.CM, lot.lecture.valeurs.CM[p.nom], 'air', guideDe)
           else ajouter(d.eaux, { id: prof || echantillons.length > 1 ? `${id}|${p.nom}` : id, libelle: prof ? avecProf(libelle) : echantillons.length > 1 ? `${p.nom} · ${libelle}` : libelle, date, ...aProf }, lot.lecture.parametres.CM, lot.lecture.valeurs.CM[p.nom], 'eau', guideDe)

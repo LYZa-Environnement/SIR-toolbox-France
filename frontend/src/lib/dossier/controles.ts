@@ -8,7 +8,7 @@
  * Pure: takes the datasets and the dossier's points.
  */
 
-import { aDesEchantillons, FAMILLES_ATTENDUES, LIBELLES_FAMILLE, pointDe, profondeurDe, type PointRef } from './association'
+import { aDesEchantillons, FAMILLES_ATTENDUES, LIBELLES_FAMILLE, pointDe, profondeurDe, suffixeApres, type PointRef } from './association'
 import { LIBELLES_MATRICE, libelleCampagne, type JeuDonnees, type Matrice } from './donnees'
 
 /** Well name as written across files: "PZ 01", "pz-1" and "Pz1" are one (as in points.ts). */
@@ -24,7 +24,7 @@ export function cleOuvrage(nom: string): string {
 /** The well a sample belongs to: "S3 (0,5-1 m)" → "S3", "PZ1-B" stays "PZ1-B". */
 export const ouvrageDeEchantillon = (nom: string) => nom.replace(/\s*[([].*$/, '').trim()
 
-export type TypeControle = 'inconnu' | 'associe' | 'sans-ouvrage' | 'famille' | 'unites' | 'doublon'
+export type TypeControle = 'inconnu' | 'suffixe' | 'associe' | 'sans-ouvrage' | 'famille' | 'unites' | 'doublon'
 
 /**
  * One finding on the dossier's data. Words: a **sample** (échantillon) comes
@@ -41,6 +41,8 @@ export interface Controle {
   echantillon?: string
   /** The well or sampling point the sample is matched to. */
   ouvrage?: string
+  /** suffixe: the letter after the well's name ("D" of "MW2D"). */
+  suffixe?: string
   /** associe: matched by the tool, or chosen by the user. */
   origine?: 'auto' | 'choisi'
   /** Wells or sampling points the sample most likely belongs to, best first. */
@@ -85,8 +87,8 @@ export function controler(jeux: JeuDonnees[], ref: PointRef[], place: Map<string
   // 1. Lab samples: matched to a well or sampling point, of the expected kind, or not.
   if (ref.length) {
     const familles = new Map(ref.map((p) => [p.nom, p.famille]))
-    type Groupe = { jeux: Set<string>; matrice: Matrice | null; ouvrage?: string; origine?: 'auto' | 'choisi' }
-    const groupes = { inconnu: new Map<string, Groupe>(), associe: new Map<string, Groupe>(), sans: new Map<string, Groupe>(), famille: new Map<string, Groupe>() }
+    type Groupe = { jeux: Set<string>; matrice: Matrice | null; ouvrage?: string; origine?: 'auto' | 'choisi'; suffixe?: string }
+    const groupes = { inconnu: new Map<string, Groupe>(), suffixe: new Map<string, Groupe>(), associe: new Map<string, Groupe>(), sans: new Map<string, Groupe>(), famille: new Map<string, Groupe>() }
     const noter = (m: Map<string, Groupe>, cle: string, j: JeuDonnees, g: Omit<Groupe, 'jeux'>) => {
       if (!m.has(cle)) m.set(cle, { jeux: new Set(), ...g })
       m.get(cle)!.jeux.add(j.id)
@@ -106,7 +108,9 @@ export function controler(jeux: JeuDonnees[], ref: PointRef[], place: Map<string
         }
         const famille = familles.get(ouvrage) ?? 'autre'
         const k = `${echantillon}→${ouvrage}`
-        if (choisi === undefined && j.matrice && famille !== 'autre' && !FAMILLES_ATTENDUES[j.matrice].includes(famille)) noter(groupes.famille, k, j, { matrice: j.matrice, ouvrage })
+        const suffixe = choisi === undefined ? suffixeApres(echantillon, ouvrage) : undefined
+        if (suffixe) noter(groupes.suffixe, k, j, { matrice: j.matrice, ouvrage, suffixe })
+        else if (choisi === undefined && j.matrice && famille !== 'autre' && !FAMILLES_ATTENDUES[j.matrice].includes(famille)) noter(groupes.famille, k, j, { matrice: j.matrice, ouvrage })
         // Every match is listed (to come back to it), but a sample named exactly as its well needs no word.
         // A name that is the well's and a depth ("MW1 (0,5-1)", "MW1 0.5-1.0 m") needs no word either.
         else if (choisi !== undefined || (ouvrageDeEchantillon(echantillon) !== ouvrage && profondeurDe(echantillon, ouvrage)?.reste !== '')) noter(groupes.associe, k, j, { matrice: j.matrice, ouvrage, origine: choisi !== undefined ? 'choisi' : 'auto' })
@@ -122,6 +126,19 @@ export function controler(jeux: JeuDonnees[], ref: PointRef[], place: Map<string
         suggestions: suggerer(echantillon, g.matrice, ref),
         message: `L'échantillon « ${echantillon} » ne contient le nom d'aucun ouvrage ni point de prélèvement du dossier : à associer à un ouvrage existant, ou à laisser sans ouvrage (blanc, doublon) ?`,
       })
+    for (const [k, g] of groupes.suffixe) {
+      const echantillon = nomDe(k)
+      controles.push({
+        type: 'suffixe',
+        echantillon,
+        ouvrage: g.ouvrage,
+        suffixe: g.suffixe,
+        jeux: [...g.jeux],
+        matrice: g.matrice,
+        suggestions: suggerer(echantillon, g.matrice, ref).filter((x) => x !== g.ouvrage),
+        message: `L'échantillon « ${echantillon} » est associé à ${g.ouvrage}, mais « ${g.suffixe} » après le nom peut désigner un autre ouvrage (${g.ouvrage}${g.suffixe}, profond ou superficiel par exemple) ou un doublon : à confirmer.`,
+      })
+    }
     for (const [k, g] of groupes.famille) {
       const echantillon = nomDe(k)
       controles.push({

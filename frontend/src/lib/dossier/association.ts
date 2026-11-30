@@ -75,8 +75,14 @@ export function referentiel(points: PointRef[], jeux: JeuDonnees[]): PointRef[] 
 export interface Association {
   point: string
   famille: string
-  /** False when the point is not of a kind the matrix calls for, or when two points fit as well. */
+  /** False when the point is not of a kind the matrix calls for, when two points fit as well, or with a suffix. */
   sur: boolean
+  /**
+   * A letter after the well's name ("MW2D", "MW2-D", "MW2 0,5-1 D", "AP20 bis"):
+   * it may name another well (D for deep, S for shallow, B for a second
+   * one…) or a duplicate — never guessed, to be confirmed.
+   */
+  suffixe?: string
 }
 
 const tokens = (nom: string) =>
@@ -123,7 +129,23 @@ export function associer(echantillon: string, matrice: Matrice | null, ref: Poin
   const liste = [...trouves.values()].sort((a, b) => rang(a) - rang(b) || cleOuvrage(b.nom).length - cleOuvrage(a.nom).length)
   const [meilleur, second] = liste
   const ex = !!second && rang(second) === rang(meilleur) && cleOuvrage(second.nom).length === cleOuvrage(meilleur.nom).length
-  return { point: meilleur.nom, famille: meilleur.famille, sur: rang(meilleur) < attendues.length && !ex }
+  const suffixe = suffixeApres(echantillon, meilleur.nom)
+  return { point: meilleur.nom, famille: meilleur.famille, sur: rang(meilleur) < attendues.length && !ex && !suffixe, ...(suffixe ? { suffixe } : {}) }
+}
+
+/** Letters that may name another well, or a duplicate, after the well's name: one letter, "bis", "ter". */
+const SUFFIXE = /^(?:[A-Z]|BIS|TER)$/
+
+/** The suffix after the well's name in a sample's name ("MW2D" → "D", "MW2 0,5-1 m D" → "D"), if any. */
+export function suffixeApres(echantillon: string, ouvrage: string): string | undefined {
+  const sans = echantillon.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase()
+  const m = motifOuvrage(ouvrage).exec(sans)
+  if (!m) return undefined
+  // Depths (and their unit) are not suffixes: "0,5-1 M".
+  const reste = sans.slice(m.index + m[0].length).replace(/\d+(?:[.,]\d+)?\s*M\b/g, ' ')
+  const glue = /^([A-Z]+)(?![A-Z0-9])/.exec(reste)
+  if (glue && SUFFIXE.test(glue[1])) return glue[1]
+  return reste.split(/[^A-Z0-9]+/).find((t) => SUFFIXE.test(t))
 }
 
 /** The point of a dataset's sample: the user's choice, else the match ('' chosen: no point). */
