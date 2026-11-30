@@ -104,7 +104,7 @@ export const SORTIES: Sortie[] = [
     description: 'Logs au format ERM : lithologie, équipement, PID, échantillons et résultats.',
     groupe: 'synthese',
     outil: 'logs-forage',
-    page: 'logs-forage.html',
+    route: '/logs-forage',
     produit: 'PDF, SVG',
   },
   {

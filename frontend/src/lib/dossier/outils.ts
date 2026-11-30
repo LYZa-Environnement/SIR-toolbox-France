@@ -12,11 +12,11 @@ export interface OutilDossier {
 
 export const OUTILS_DOSSIER: Record<string, OutilDossier> = {
   'site-setting': { titre: 'Assistant Site Setting', route: '/site-setting' },
-  'donnees-environnementales': { titre: 'Données environnementales publiques', page: 'donnees-environnementales.html' },
+  'donnees-environnementales': { titre: 'Données environnementales publiques', route: '/donnees-environnementales' },
   reseaux: { titre: 'Réseaux et concessionnaires', route: '/reseaux' },
-  maillage: { titre: 'Création maillage', page: 'creation-maillage.html' },
+  maillage: { titre: 'Création maillage', route: '/creation-maillage' },
   points: { titre: "Points d'investigation", route: '/points' },
-  'logs-forage': { titre: 'Logs de forage', page: 'logs-forage.html' },
+  'logs-forage': { titre: 'Logs de forage', route: '/logs-forage' },
   'resultats-labo': { titre: 'Résultats labo', route: '/resultats-labo' },
   'suivi-temporel': { titre: 'Suivi temporel', route: '/suivi-temporel' },
   'interpretation-pfas': { titre: 'Interprétation PFAS', route: '/interpretation-pfas' },

@@ -17,7 +17,7 @@
 
 import { monterBandeau } from './components/dossier/bandeau'
 import { indexer, lireEtatPoints, rafraichirPoints, type PointDossier } from './lib/dossier/points'
-import { abonner, demarrer, dossierOuvert, siteDuDossier } from './lib/dossier/session'
+import { abonner, demarrer, dossierOuvert, siteDuDossier, suivreDepots } from './lib/dossier/session'
 import { recevoir } from './lib/dossier/transmission'
 import { SynchroOutil, type OptionsSynchro } from './lib/dossier/synchro'
 import type { Site } from './types/site'
@@ -59,6 +59,15 @@ window.SirDossier = {
   bandeau() {
     if (bandeauMonte) return
     bandeauMonte = true
+    // Inside the application (a frame): its header and banner are already there.
+    if (window.top !== window) {
+      const style = document.createElement('style')
+      style.textContent = '.retour-accueil{display:none!important}.toolbar{padding-right:0!important}'
+      document.head.append(style)
+      suivreDepots()
+      void demarrer()
+      return
+    }
     const conteneur = document.createElement('div')
     document.body.append(conteneur)
     monterBandeau(conteneur, { flottant: true })

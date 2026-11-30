@@ -15,6 +15,7 @@ const Reseaux = lazy(() => import('./pages/Reseaux'))
 const Modele3D = lazy(() => import('./pages/Modele3D'))
 const Localisations = lazy(() => import('./pages/Localisations'))
 const Dossier = lazy(() => import('./pages/Dossier'))
+const PageIntegree = lazy(() => import('./pages/PageIntegree'))
 
 export default function App() {
   return (
@@ -32,6 +33,9 @@ export default function App() {
         <Route path="/modele-3d" element={<Modele3D />} />
         <Route path="/points" element={<Localisations />} />
         <Route path="/dossier" element={<Dossier />} />
+        <Route path="/logs-forage" element={<PageIntegree page="logs-forage.html" titre="Logs de forage" />} />
+        <Route path="/creation-maillage" element={<PageIntegree page="creation-maillage.html" titre="Création maillage" />} />
+        <Route path="/donnees-environnementales" element={<PageIntegree page="donnees-environnementales.html" titre="Données environnementales publiques" />} />
         {/* Conditions de la nappe now lives in Résultats labo (groundwater). */}
         <Route path="/conditions-nappe" element={<Navigate to="/resultats-labo" replace />} />
         <Route path="/declaration-iota" element={<Navigate to="/verification-livrables" replace />} />

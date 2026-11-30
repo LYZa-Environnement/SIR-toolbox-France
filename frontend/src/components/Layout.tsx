@@ -3,6 +3,8 @@ import { Outlet } from 'react-router-dom'
 import BandeauDossier from './dossier/BandeauDossier'
 import Footer from './Footer'
 import Nav from './Nav'
+import DepotGlobal from './dossier/DepotGlobal'
+import './dossier/dossier.css'
 import { activerInventaire } from '../lib/dossier/inventaire'
 import { demarrer } from '../lib/dossier/session'
 
@@ -34,6 +36,7 @@ export default function Layout() {
         </Suspense>
       </main>
       <Footer />
+      <DepotGlobal />
     </div>
   )
 }

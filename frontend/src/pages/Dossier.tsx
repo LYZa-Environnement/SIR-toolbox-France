@@ -24,7 +24,7 @@ import {
 import { controler, type Controle } from '../lib/dossier/controles'
 import { ilYa, quand, type Recette, type ReglagesDossier } from '../lib/dossier/format'
 import { ouvragesDuDossier } from '../lib/dossier/ouvrage'
-import { ajouterAuDossier, fichierDuJeu, fichierExport, modifierJeu, type FichierExport } from '../lib/dossier/inventaire'
+import { ajouterAuDossier, fichierDuJeu, fichierExport, modifierJeu, rafraichirInventaire, type FichierExport } from '../lib/dossier/inventaire'
 import { enregistrerSite, lireFichiersVolee, modifierFiche, quitterVolee, signature } from '../lib/dossier/session'
 import { LIBELLES_GROUPE, preparer, SORTIES, type GroupeSortie, type IdSortie, type Sortie } from '../lib/dossier/sorties'
 import { recevoir, transmettre } from '../lib/dossier/transmission'
@@ -503,6 +503,7 @@ function DetailCampagne({
         ...r.erreurs,
       ].join(' ')
       setLivrables({ enCours: false, texte })
+      void rafraichirInventaire()
     } catch (e) {
       setLivrables({ enCours: false, texte: `Préparation impossible : ${(e as Error).message}` })
     }

@@ -53,6 +53,11 @@ function h(tag: string, attrs: Record<string, unknown> = {}, ...enfants: Enfant[
 
 const qui = (t: Trace) => (t.par && t.par !== signature() ? t.par : 'vous')
 
+/** The page of the open dossier (from a standalone page too). */
+function versPageDossier() {
+  window.location.href = `${import.meta.env.BASE_URL}#/dossier`
+}
+
 function injecterStyle() {
   if (document.getElementById('sird-style')) return
   document.head.append(h('style', { id: 'sird-style' }, STYLE_BANDEAU))
@@ -283,6 +288,8 @@ export function monterBandeau(conteneur: HTMLElement, options: { flottant?: bool
                 }
                 menu.nom = ''
                 menu.affaire = ''
+                // A new dossier: its page asks for the site's address, then the files.
+                versPageDossier()
                 return null
               }),
           },
@@ -335,6 +342,7 @@ export function monterBandeau(conteneur: HTMLElement, options: { flottant?: bool
                       const rep = menu.aInitialiser!
                       menu.aInitialiser = null
                       await initialiser(rep, menu.nom.trim() || rep.name, menu.affaire.trim())
+                      versPageDossier()
                       return `« ${rep.name} » est maintenant un dossier.`
                     }),
                 },
