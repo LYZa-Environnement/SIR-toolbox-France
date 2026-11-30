@@ -10,6 +10,7 @@ import type { Base, Corrections } from '../suivi/modele.ts'
 import { delimitationsParCampagne, delimiterPanache } from './delimitation.ts'
 import { volumesFilieres } from './filieres.ts'
 import { construireModele, enveloppeSols, evolutionPanache } from './modele.ts'
+import { calculerPanache3D } from './panache3d.ts'
 
 export interface Tendance {
   ouvrage: string
@@ -31,6 +32,6 @@ export function tendances(base: Base, corrections: Corrections): Tendance[] {
   return a.series.map((s) => ({ ouvrage: s.ouvrage.cle, compose: s.compose.cle, classe: s.classe, pente: s.sen?.pente ?? null, n: s.n }))
 }
 
-export const CALCULS = { construireModele, enveloppeSols, evolutionPanache, delimiterPanache, delimitationsParCampagne, volumesFilieres, tendances }
+export const CALCULS = { construireModele, enveloppeSols, evolutionPanache, delimiterPanache, delimitationsParCampagne, volumesFilieres, tendances, calculerPanache3D }
 
 export type NomCalcul = keyof typeof CALCULS

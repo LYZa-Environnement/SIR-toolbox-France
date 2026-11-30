@@ -51,6 +51,19 @@ export interface Lot {
   /** Label of the campaign in a history table. */
   libelle: string
   regime: Regime
+  /** Depth of the sample of a well below ground (m), read in its name ("MW1 (5-9 m)"): by well name. */
+  profondeurs?: Record<string, { haut: number; bas: number }>
+  /** Other depths of a well sampled at several levels: kept for the plume in depth, not for the monitoring. */
+  niveaux?: NiveauPrelevement[]
+}
+
+/** A sample of a well at one more depth, its results by compound key (cleCompose). */
+export interface NiveauPrelevement {
+  ouvrage: string
+  nom: string
+  haut: number
+  bas: number
+  valeurs: Record<string, { valeur: number; inferieur: boolean }>
 }
 
 export interface CampagneSaisie {
@@ -74,6 +87,8 @@ export interface Releve {
   terrain: Partial<Record<ParamTerrain, number>>
   /** Elevation of the measuring point (m NGF), when the sheet gives it. */
   repere?: number | null
+  /** Depth of the pump (sampling depth) below the measuring point (m), when the sheet gives it. */
+  profondeurPompage?: number | null
   source: string
 }
 
