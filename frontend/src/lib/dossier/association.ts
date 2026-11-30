@@ -29,8 +29,8 @@ export const LIBELLES_FAMILLE: Record<string, string> = {
   'sous-dalle': 'vapor pin',
   air: "point de prélèvement d'air",
   traitement: 'ouvrage de traitement',
-  'eau-surface': "point d'eau de surface",
-  autre: 'point',
+  'eau-surface': "point de prélèvement d'eau de surface",
+  autre: 'ouvrage',
 }
 
 /** Kinds of points a sample of each matrix is taken from, most likely first. */

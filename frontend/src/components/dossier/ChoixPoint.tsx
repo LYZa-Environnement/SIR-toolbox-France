@@ -6,9 +6,9 @@ import { modifierJeu } from '../../lib/dossier/inventaire'
 const AUTO = '\u0000auto'
 
 /**
- * Which point a lab sample belongs to, chosen in a list: the suggestions
- * first, then the points of the kind the matrix calls for, then the others;
- * or "no point" (blank, duplicate). Saved on every dataset holding the sample.
+ * Which well or sampling point a lab sample belongs to, chosen in a list:
+ * the suggestions first, then those of the kind the matrix calls for, then
+ * the others; or "no well" (blank, duplicate). Saved on every dataset holding the sample.
  */
 export default function ChoixPoint({
   echantillon,
@@ -18,6 +18,7 @@ export default function ChoixPoint({
   suggestions = [],
   valeur,
   compact = false,
+  invite = 'Associer à…',
 }: {
   echantillon: string
   jeux: JeuDonnees[]
@@ -27,6 +28,8 @@ export default function ChoixPoint({
   /** Current choice: a point, '' for none, undefined when automatic. */
   valeur?: string
   compact?: boolean
+  /** First line of the list while the match is automatic. */
+  invite?: string
 }) {
   const [erreur, setErreur] = useState<string | null>(null)
   const attendues = matrice ? FAMILLES_ATTENDUES[matrice] : []
@@ -49,8 +52,8 @@ export default function ChoixPoint({
   const libelle = (p: PointRef) => `${p.nom} — ${LIBELLES_FAMILLE[p.famille] ?? 'point'}`
   return (
     <span className={`dos-choix-point${compact ? ' dos-choix-point--compact' : ''}`}>
-      <select aria-label={`Point de l'échantillon ${echantillon}`} value={valeur === undefined ? AUTO : valeur} onChange={(e) => void choisir(e.target.value)}>
-        <option value={AUTO}>{valeur === undefined ? 'Associer à…' : 'Association automatique'}</option>
+      <select aria-label={`Ouvrage de l'échantillon ${echantillon}`} value={valeur === undefined ? AUTO : valeur} onChange={(e) => void choisir(e.target.value)}>
+        <option value={AUTO}>{valeur === undefined ? invite : 'Revenir à l’association automatique'}</option>
         {suggestions.length > 0 && (
           <optgroup label="Suggestions">
             {suggestions.map((n) => {
@@ -64,7 +67,7 @@ export default function ChoixPoint({
           </optgroup>
         )}
         {bons.length > 0 && (
-          <optgroup label={matrice ? 'Points de ce type' : 'Points'}>
+          <optgroup label={matrice ? "Ouvrages du type attendu" : 'Ouvrages et points de prélèvement'}>
             {bons.map((p) => (
               <option key={p.nom} value={p.nom}>
                 {libelle(p)}
@@ -73,7 +76,7 @@ export default function ChoixPoint({
           </optgroup>
         )}
         {autres.length > 0 && (
-          <optgroup label="Autres points">
+          <optgroup label="Autres ouvrages">
             {autres.map((p) => (
               <option key={p.nom} value={p.nom}>
                 {libelle(p)}
@@ -81,7 +84,7 @@ export default function ChoixPoint({
             ))}
           </optgroup>
         )}
-        <option value="">Aucun point (blanc, doublon, contrôle)</option>
+        <option value="">Aucun ouvrage (blanc, doublon, contrôle)</option>
       </select>
       {erreur && <span className="dos-erreur"> {erreur}</span>}
     </span>

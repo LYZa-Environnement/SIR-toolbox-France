@@ -46,7 +46,7 @@ export default function LigneJeu({ jeu, campagnes, campagneCalculee }: { jeu: Je
   const associations = aDesEchantillons(jeu) && ref.length ? jeu.ouvrages.map((e) => ({ echantillon: e, auto: associer(e, jeu.matrice, ref), choisi: jeu.associations?.[e] })) : []
   const sansPoint = associations.filter((a) => (a.choisi === undefined ? !a.auto : false)).length
   const resumeAssociations = associations.length
-    ? `${associations.length - sansPoint} échantillon${associations.length - sansPoint > 1 ? 's' : ''} associé${associations.length - sansPoint > 1 ? 's' : ''} à un point${sansPoint ? `, ${sansPoint} sans point` : ''}`
+    ? `${associations.length - sansPoint} échantillon${associations.length - sansPoint > 1 ? 's' : ''} associé${associations.length - sansPoint > 1 ? 's' : ''} à un ouvrage${sansPoint ? `, ${sansPoint} sans ouvrage` : ''}`
     : ''
   return (
     <li className={`dos-jeu${aVerifier ? ' dos-jeu--averifier' : ''}`}>
@@ -124,7 +124,7 @@ export default function LigneJeu({ jeu, campagnes, campagneCalculee }: { jeu: Je
           </label>
           {associations.length > 0 && (
             <div className="dos-associations">
-              <span className="dos-associations__titre">Échantillons et points</span>
+              <span className="dos-associations__titre">Échantillons du laboratoire et ouvrages</span>
               <ul>
                 {associations.map((a) => {
                   const point = a.choisi !== undefined ? a.choisi || null : (a.auto?.point ?? null)
@@ -132,9 +132,9 @@ export default function LigneJeu({ jeu, campagnes, campagneCalculee }: { jeu: Je
                     <li key={a.echantillon}>
                       <span className="dos-associations__ech">{a.echantillon}</span>
                       <span aria-hidden="true">→</span>
-                      <strong className={point ? undefined : 'dos-erreur'}>{point ?? 'aucun point'}</strong>
+                      <strong className={point ? undefined : 'dos-erreur'}>{point ?? 'aucun ouvrage'}</strong>
                       <span className="dos-note">{a.choisi !== undefined ? 'choisi' : a.auto ? (a.auto.sur ? 'automatique' : 'automatique, à vérifier') : ''}</span>
-                      <ChoixPoint echantillon={a.echantillon} jeux={[jeu]} points={ref} matrice={jeu.matrice} valeur={a.choisi} compact />
+                      <ChoixPoint echantillon={a.echantillon} jeux={[jeu]} points={ref} matrice={jeu.matrice} valeur={a.choisi} invite={(a.auto ? 'Changer d’ouvrage…' : 'Associer à…')} compact />
                     </li>
                   )
                 })}
