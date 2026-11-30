@@ -94,8 +94,8 @@ interface Reglages {
   incertitude: boolean
   /** Water table coloured by the probability of exceeding the comparison value. */
   probabilite: boolean
-  /** Groundwater plume in depth: each result at its sampling depth, kriged in three dimensions. */
-  panache3d: boolean
+  /** Groundwater plume in depth (each result at its sampling depth, kriged in three dimensions): off until asked for. */
+  panacheVolume: boolean
   /** A vertical metre weighs this many horizontal ones in the plume in depth. */
   anisotropieVerticale: number
   /** Number of wells proposed to delineate the plume. */
@@ -162,7 +162,7 @@ const REGLAGES_DEFAUT: Reglages = {
   parametreGaz: null,
   incertitude: false,
   probabilite: false,
-  panache3d: true,
+  panacheVolume: false,
   anisotropieVerticale: 10,
   propositions: 3,
   hydro: HYDRO_DEFAUT,
@@ -581,10 +581,10 @@ export default function Modele3D() {
   // ---- Plume in depth -----------------------------------------------------------------------
   const argsPanache3d = useMemo(
     () =>
-      modele && base && donnees && compose && !compose.terrain && campagne && reglages.panache3d
+      modele && base && donnees && compose && !compose.terrain && campagne && reglages.panacheVolume
         ? ([modele, base, donnees.profondeursEaux, compose.cle, campagne, refEaux?.valeur ?? null, nappe?.grille ?? null, reglages.anisotropieVerticale] as const)
         : null,
-    [modele, base, donnees, compose, campagne, reglages.panache3d, refEaux, nappe, reglages.anisotropieVerticale],
+    [modele, base, donnees, compose, campagne, reglages.panacheVolume, refEaux, nappe, reglages.anisotropieVerticale],
   )
   const calculPanache3d = useCalcul('calculerPanache3D', argsPanache3d)
   const panache3d = argsPanache3d ? (calculPanache3d.resultat ?? null) : null
@@ -1228,7 +1228,7 @@ export default function Modele3D() {
                       isolignes={lignesIso}
                       echantillons={marqueursSol}
                       enveloppe={reglages.enveloppe ? (enveloppe ?? null) : null}
-                      panache3d={reglages.panache3d && reglages.couches.panache3d ? panache3d : null}
+                      panache3d={reglages.panacheVolume && reglages.couches.panache3d ? panache3d : null}
                       filieres={reglages.couches.filieres ? (filieres ?? null) : null}
                       pid={pid}
                       observations={observations}
@@ -1262,7 +1262,7 @@ export default function Modele3D() {
                         echelleSol={echelleSol}
                         gaz={reglages.couches.gaz ? parametreGaz : null}
                         echelleGaz={echelleGaz}
-                        panache3d={reglages.panache3d && reglages.couches.panache3d && panache3d && compose ? { seuil: panache3d.seuil, volume: panache3d.volume, unite: compose.unite } : null}
+                        panache3d={reglages.panacheVolume && reglages.couches.panache3d && panache3d && compose ? { seuil: panache3d.seuil, volume: panache3d.volume, unite: compose.unite } : null}
                         filieres={reglages.couches.filieres && !!filieres}
                         pid={reglages.couches.pid && pid.length > 0}
                         enveloppe={reglages.enveloppe ? (enveloppe ?? null) : null}
@@ -1491,9 +1491,9 @@ export default function Modele3D() {
                                 {!compose.terrain && (
                                   <div className="m3d-panache3d">
                                     <label className="st-coche">
-                                      <input type="checkbox" checked={reglages.panache3d} onChange={(e) => regler('panache3d', e.target.checked)} /> Panache en volume, à la profondeur des prélèvements
+                                      <input type="checkbox" checked={reglages.panacheVolume} onChange={(e) => regler('panacheVolume', e.target.checked)} /> Panache en volume, à la profondeur des prélèvements
                                     </label>
-                                    {reglages.panache3d && (
+                                    {reglages.panacheVolume && (
                                       <>
                                         <label className="champ">
                                           <span>Anisotropie verticale (un mètre vertical compte pour…)</span>

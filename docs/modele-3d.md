@@ -134,8 +134,10 @@ coordonnées, dans « Points, coordonnées et cotes ».
 
 ## Panache en volume
 
-`lib/modele3d/panache3d.ts`. Chaque résultat d'eau souterraine est placé à sa
-profondeur de prélèvement, dans cet ordre :
+`lib/modele3d/panache3d.ts`. Désactivé par défaut : à cocher dans l'onglet
+Eaux (« Panache en volume, à la profondeur des prélèvements »). Chaque
+résultat d'eau souterraine est alors placé à sa profondeur de prélèvement,
+dans cet ordre :
 
 1. la profondeur écrite dans le nom de l'échantillon (« MW1 (5-9 m) »),
    sous le terrain — et les autres niveaux d'un ouvrage prélevé à plusieurs
