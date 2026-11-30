@@ -92,6 +92,8 @@ export function lireJeu(texte: string, nom: string): JeuDonnees {
     ouvrages: d.ouvrages ?? [],
     familles: d.familles ?? [],
     unites: d.unites ?? [],
+    ...(d.associations ? { associations: d.associations } : {}),
+    ...(d.typesOuvrages ? { typesOuvrages: d.typesOuvrages } : {}),
     aVerifier: d.aVerifier ?? [],
     ajoute: d.ajoute ?? vide,
     modifie: d.modifie ?? vide,

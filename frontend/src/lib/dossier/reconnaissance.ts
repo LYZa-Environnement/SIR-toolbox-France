@@ -10,7 +10,7 @@
 
 import { estNomChromato, famillesDe, matriceDuRapport, TYPES_SITE, SITE, type JeuDonnees, type Matrice, type OrigineDate, type TypeJeu } from './donnees'
 
-export type Reconnu = Pick<
+export type Reconnu = Partial<Pick<JeuDonnees, 'typesOuvrages'>> & Pick<
   JeuDonnees,
   'type' | 'matrice' | 'date' | 'dateFin' | 'origineDate' | 'resume' | 'ouvrages' | 'familles' | 'unites' | 'aVerifier' | 'campagne' | 'regime'
 >
@@ -66,6 +66,7 @@ async function tableur(fichier: File): Promise<Reconnu> {
       origineDate: date ? 'logs' : '',
       resume: resumeForages(logs.forages),
       ouvrages: logs.forages.map((f) => f.nom),
+      typesOuvrages: Object.fromEntries(logs.forages.map((f) => [f.nom, f.equipement.some((e) => e.element === 'CREPINE') ? 'piezometre' : 'sondage'])),
       aVerifier: logs.avertissements,
     }
   }

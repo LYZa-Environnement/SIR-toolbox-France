@@ -31,6 +31,8 @@ import { useTransmission } from '../lib/dossier/useSynchroDossier'
 import type { OptionsResultats } from '../lib/dossier/sorties'
 import { cleOuvrage as cleOuvrageDossier, ouvrageDeEchantillon } from '../lib/dossier/controles'
 import { dossierOuvert } from '../lib/dossier/session'
+import { associer as associerAuPoint } from '../lib/dossier/association'
+import { lireEtatPoints } from '../lib/dossier/points'
 import type { Transmission } from '../lib/dossier/transmission'
 import type { Rapport as RapportNappe } from '../lib/nappe/export'
 import { ficheDe, libelleDates, retenir, type FicheGaz, type SourceDebit, type SourceDuree } from '../lib/resultats/fichesGaz'
@@ -854,7 +856,10 @@ export default function ResultatsLabo() {
       const amont = dossierOuvert()?.fiche.reglages?.amont
       if (amont?.length) {
         const cles = new Set(amont.map(cleOuvrageDossier))
-        setPositions((p) => Object.fromEntries(Object.entries(p).map(([nom, pos]) => [nom, cles.has(cleOuvrageDossier(ouvrageDeEchantillon(nom))) ? 'amont' : pos])))
+        const pts = lireEtatPoints()
+        const ref = pts.etat === 'pret' ? pts.points : []
+        const pointDu = (nom: string) => associerAuPoint(nom, 'eau', ref)?.point ?? ouvrageDeEchantillon(nom)
+        setPositions((p) => Object.fromEntries(Object.entries(p).map(([nom, pos]) => [nom, cles.has(cleOuvrageDossier(pointDu(nom))) ? 'amont' : pos])))
       }
       setInfoPrincipale({ date: o.principale.date, regime: o.principale.regime })
       for (const a of o.autres) await ajouterCampagne(fichiersDe(a.indices), null)

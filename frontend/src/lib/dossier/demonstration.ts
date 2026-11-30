@@ -108,7 +108,7 @@ export async function creerDemonstration(surProgres?: (texte: string) => void): 
       ]),
     )
   }
-  const lignes = ['Nom;Type;X;Y;Altitude', ...ex.forages.map((f) => `${f.nom};${/^PZA/i.test(f.nom) ? 'Piézair' : f.equipement.some((e) => e.element === 'CREPINE') ? 'Piézomètre' : 'Sondage'};${f.x};${f.y};${f.z ?? ''}`)]
+  const lignes = ['Nom;Type;X;Y;Altitude', ...ex.forages.map((f) => `${f.nom};${/^(PZA|PA)\d/i.test(f.nom) ? 'Piézair' : f.equipement.some((e) => e.element === 'CREPINE') ? 'Piézomètre' : 'Sondage'};${f.x};${f.y};${f.z ?? ''}`)]
   fichiers.push(new File([lignes.join('\n')], 'Points levé géomètre.csv', { type: 'text/csv' }))
   // The points of the dossier (points.json), as Points d'investigation makes them from that file.
   const csv = fichiers[fichiers.length - 1]

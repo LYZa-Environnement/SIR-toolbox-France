@@ -12,6 +12,8 @@ import { lireFichierDisque, listerFichiers, lireTexte } from '../dossier/acces.t
 import { campagneDe, libelleCampagne, SITE, type JeuDonnees } from '../dossier/donnees.ts'
 import { lireJeu, REPERTOIRE_DONNEES } from '../dossier/inventaire.ts'
 import { sourceDeFichier } from './fichiers.ts'
+import { pointDe, referentiel, type PointRef } from '../dossier/association.ts'
+import { extrairePoints } from '../dossier/points.ts'
 import { lireEnveloppe, nomFichierOutil } from '../dossier/format.ts'
 import type { Lecture } from '../resultats/parse.ts'
 import type { Regime } from '../resultats/campagnes.ts'
@@ -193,6 +195,42 @@ const LECTEURS: { outil: 'logs-forage' | 'suivi-temporel' | 'resultats-labo'; li
   { outil: 'resultats-labo', lire: depuisResultatsLabo },
 ]
 
+/** A sample's results under its point's name; two samples of one point (a duplicate) keep their own names. */
+function renommer(lecture: Lecture, point: (nom: string) => string | null): Lecture {
+  const cibles = new Map<string, string>()
+  const prises = new Set(lecture.points.map((p) => p.nom))
+  for (const p of lecture.points) {
+    const c = point(p.nom)
+    if (!c || c === p.nom) continue
+    if (prises.has(c) || [...cibles.values()].includes(c)) continue
+    cibles.set(p.nom, c)
+  }
+  if (!cibles.size) return lecture
+  const nom = (n: string) => cibles.get(n) ?? n
+  const valeurs = { CM: {}, CC: {} } as Lecture['valeurs']
+  for (const c of ['CM', 'CC'] as const) for (const [n, v] of Object.entries(lecture.valeurs[c] ?? {})) valeurs[c][nom(n)] = v
+  return { ...lecture, points: lecture.points.map((p) => ({ ...p, nom: nom(p.nom) })), valeurs }
+}
+
+function placerSurLesPoints(s: Source, point: (nom: string) => string | null): Source {
+  const eaux = s.eaux
+    ? {
+        ...s.eaux,
+        lots: s.eaux.lots.map((l) => ({ ...l, lecture: renommer(l.lecture, point) })),
+        releves: s.eaux.releves.map((r) => ({ ...r, ouvrage: point(r.ouvrage) ?? r.ouvrage })),
+      }
+    : s.eaux
+  const gaz = s.gaz?.map((g) => {
+    const pts: typeof g.points = {}
+    for (const [n, v] of Object.entries(g.points)) {
+      const c = point(n)
+      pts[c && !(c in g.points) && !(c in pts) ? c : n] = v
+    }
+    return { ...g, points: pts }
+  })
+  return { ...s, eaux, ...(gaz ? { gaz } : {}) }
+}
+
 export interface LectureDossier {
   sources: Source[]
   erreurs: string[]
@@ -229,8 +267,18 @@ export async function lireSourcesDossier(repertoire: Repertoire): Promise<Lectur
   }
   const utiles = jeux.filter((j) => TYPES_MODELE.has(j.type) && j.matrice !== 'rejet' && j.matrice !== 'air')
   const place = campagneDe(jeux)
+  // Samples named after the points ("PZ3-HE") placed on them, as matched in the dossier.
+  let points: PointRef[] = []
+  try {
+    const lu = await lireTexte(repertoire, 'points.json')
+    if (lu) points = extrairePoints(lireEnveloppe(lu.texte, 'points', 'points.json').donnees)
+  } catch {
+    /* without points, the logs' boreholes */
+  }
+  const ref = referentiel(points, jeux)
+  const refCle = ref.map((p) => p.nom).join(',')
   for (const j of utiles) {
-    const cle = `${j.id}:${j.modifie.le}:${j.taille}:${j.date}:${j.regime}:${place.get(j.id)}`
+    const cle = `${j.id}:${j.modifie.le}:${j.taille}:${j.date}:${j.regime}:${place.get(j.id)}:${refCle}`
     signature.push(cle)
     try {
       let s = cache.get(cle)
@@ -249,6 +297,7 @@ export async function lireSourcesDossier(repertoire: Repertoire): Promise<Lectur
           prefixe: c && c !== SITE ? libelleCampagne(c) : undefined,
         })
         if (s && j.matrice === 'gaz' && !s.gaz?.length) s = null
+        if (s) s = placerSurLesPoints(s, (nom) => pointDe(j, nom, ref))
         cache.set(cle, s)
       }
       if (s) sources.push(s)

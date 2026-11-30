@@ -21,9 +21,12 @@ import {
   type JeuDonnees as Jeu,
   type Matrice,
 } from '../lib/dossier/donnees'
-import { controler, type Controle } from '../lib/dossier/controles'
+import ChoixPoint from '../components/dossier/ChoixPoint'
+import { Contexte, useContexteDossier } from '../components/dossier/contexte'
+import { referentiel } from '../lib/dossier/association'
+import { cleOuvrage, controler, type Controle } from '../lib/dossier/controles'
 import { ilYa, quand, type Recette, type ReglagesDossier } from '../lib/dossier/format'
-import { ouvragesDuDossier } from '../lib/dossier/ouvrage'
+import { appartient, ouvragesDuDossier, pointsDesJeux } from '../lib/dossier/ouvrage'
 import { ajouterAuDossier, fichierDuJeu, fichierExport, modifierJeu, rafraichirInventaire, type FichierExport } from '../lib/dossier/inventaire'
 import { enregistrerSite, lireFichiersVolee, modifierFiche, quitterVolee, signature } from '../lib/dossier/session'
 import { LIBELLES_GROUPE, preparer, SORTIES, type GroupeSortie, type IdSortie, type Sortie } from '../lib/dossier/sorties'
@@ -149,8 +152,9 @@ export default function Dossier() {
   const site = fiche.site
   const reglages = fiche.reglages ?? AUCUN_REGLAGE
   const pointsDossier = points.etat === 'pret' ? points.points : []
-  const controles = controler(jeux, pointsDossier, place)
-  const ouvrages = ouvragesDuDossier(jeux, pointsDossier)
+  const ref = referentiel(pointsDossier, jeux)
+  const controles = controler(jeux, ref, place)
+  const ouvrages = ouvragesDuDossier(jeux, ref)
 
   return (
     <>
@@ -193,6 +197,7 @@ export default function Dossier() {
         </div>
       </div>
 
+      <Contexte.Provider value={{ ref, jeux }}>
       <section className="section dos-page">
         <div className="container">
           {inventaire.etat === 'pret' && inventaire.erreurs.length > 0 && (
@@ -223,7 +228,7 @@ export default function Dossier() {
             />
           ) : vue === 'ouvrages' ? (
             ouvrage ? (
-              <FicheOuvrage nom={ouvrage} jeux={jeux} place={place} points={pointsDossier} reglages={reglages} fermer={() => voirOuvrage(null)} />
+              <FicheOuvrage nom={ouvrage} jeux={jeux} place={place} points={pointsDossier} reglages={reglages} refPoints={ref} fermer={() => voirOuvrage(null)} />
             ) : (
               <ListeOuvrages ouvrages={ouvrages} jeux={jeux} points={pointsDossier} controles={controles} voir={voirOuvrage} />
             )
@@ -245,6 +250,7 @@ export default function Dossier() {
           )}
         </div>
       </section>
+      </Contexte.Provider>
     </>
   )
 }
@@ -491,12 +497,13 @@ function DetailCampagne({
 }) {
   const [erreur, setErreur] = useState<string | null>(null)
   const [livrables, setLivrables] = useState<{ enCours: boolean; texte: string | null }>({ enCours: false, texte: null })
-  const ouvrages = ouvragesDuDossier(campagne.jeux, [])
+  const { ref } = useContexteDossier()
+  const ouvrages = pointsDesJeux(campagne.jeux, ref)
   async function preparer() {
     setLivrables({ enCours: true, texte: null })
     try {
       const { preparerLivrables } = await import('../lib/dossier/livrables')
-      const r = await preparerLivrables(campagne, reglages, fichierDuJeu)
+      const r = await preparerLivrables(campagne, reglages, fichierDuJeu, ref)
       const texte = [
         r.fichiers.length ? `Rangés dans exports/ : ${r.fichiers.join(', ')}.` : 'Aucun tableau produit : pas de rapport du laboratoire lisible dans cette campagne.',
         ...r.ecartes,
@@ -617,10 +624,25 @@ function DefinirSite() {
   )
 }
 
-const LIBELLES_CONTROLE: Record<Controle['type'], string> = { inconnu: 'Ouvrage inconnu', rapproche: 'Nom rapproché', unites: 'Unités', doublon: 'Doublon' }
+const LIBELLES_CONTROLE: Record<Controle['type'], string> = { inconnu: 'Échantillon sans point', rapproche: 'Associé', famille: 'Type de point', unites: 'Unités', doublon: 'Doublon' }
 
-function ListeControles({ controles, voirOuvrage, titre, replie = false }: { controles: Controle[]; voirOuvrage: (nom: string) => void; titre: string; replie?: boolean }) {
+function ListeControles({ controles, titre, replie = false }: { controles: Controle[]; voirOuvrage: (nom: string) => void; titre: string; replie?: boolean }) {
   const [ouvert, setOuvert] = useState(!replie)
+  const { ref, jeux } = useContexteDossier()
+  const [erreur, setErreur] = useState<string | null>(null)
+  /** The sample goes to the point in every dataset where it was met. */
+  async function attribuer(c: Controle, point: string) {
+    setErreur(null)
+    try {
+      for (const j of jeux.filter((x) => c.jeux.includes(x.id))) await modifierJeu(j.id, { associations: { ...j.associations, [c.ouvrage!]: point } })
+    } catch (e) {
+      setErreur((e as Error).message)
+    }
+  }
+  const inconnus = controles.filter((c) => c.type === 'inconnu' && c.suggestions?.length)
+  async function toutAttribuer() {
+    for (const c of inconnus) await attribuer(c, c.suggestions![0])
+  }
   const alertes = controles.filter((c) => c.type !== 'rapproche')
   const rapproches = controles.filter((c) => c.type === 'rapproche')
   if (!controles.length) return null
@@ -639,18 +661,39 @@ function ListeControles({ controles, voirOuvrage, titre, replie = false }: { con
           {ouvert ? 'Masquer' : 'Voir'}
         </button>
       </div>
+      {erreur && <p className="alerte">{erreur}</p>}
+      {ouvert && inconnus.length > 1 && (
+        <div className="dos-actions">
+          <button type="button" className="btn btn--petit btn--ghost" onClick={() => void toutAttribuer()}>
+            Associer les {inconnus.length} inconnus à leur suggestion
+          </button>
+          <span className="dos-note">({inconnus.map((c) => `${c.ouvrage} → ${c.suggestions![0]}`).join(', ')})</span>
+        </div>
+      )}
       {ouvert && (
         <ul className="dos-liste-controles">
           {alertes.map((c, i) => (
             <li key={i} className={`dos-controle dos-controle--${c.type}`}>
               <span className="dos-controle__type">{LIBELLES_CONTROLE[c.type]}</span>
               <span>{c.message}</span>
-              {c.type === 'inconnu' && (
-                <span className="dos-actions">
-                  <button type="button" className="dos-lien" onClick={() => voirOuvrage(c.ouvrage!)}>
-                    Voir ses données
-                  </button>
-                  <Link to="/points">Ajouter ses coordonnées</Link>
+              {(c.type === 'inconnu' || c.type === 'famille') && (
+                <span className="dos-actions dos-attribution">
+                  {c.suggestions?.[0] && (
+                    <button type="button" className="btn btn--petit" onClick={() => void attribuer(c, c.suggestions![0])}>
+                      Associer à {c.suggestions[0]}
+                    </button>
+                  )}
+                  {c.type === 'famille' && (
+                    <button type="button" className="btn btn--petit btn--ghost" onClick={() => void attribuer(c, c.point!)}>
+                      Oui, {c.point}
+                    </button>
+                  )}
+                  <ChoixPoint echantillon={c.ouvrage!} jeux={jeux.filter((j) => c.jeux.includes(j.id))} points={ref} matrice={c.matrice ?? null} suggestions={c.suggestions} compact />
+                  {c.type === 'inconnu' && (
+                    <Link to="/points" title="Si c'est un nouvel ouvrage : ajoutez-le aux points d'investigation">
+                      Nouvel ouvrage ?
+                    </Link>
+                  )}
                 </span>
               )}
             </li>
@@ -677,7 +720,8 @@ function ListeOuvrages({ ouvrages, jeux, points, controles, voir }: { ouvrages: 
   const [filtre, setFiltre] = useState('')
   const inconnus = new Set(controles.filter((c) => c.type === 'inconnu').map((c) => c.ouvrage))
   const famille = (o: string) => points.find((p) => p.nom === o)?.famille ?? (inconnus.has(o) ? 'inconnu' : 'autre')
-  const nbFichiers = (o: string) => jeux.filter((j) => j.ouvrages.some((x) => x === o || x.startsWith(`${o} `) || x.startsWith(`${o}(`))).length
+  const { ref } = useContexteDossier()
+  const nbFichiers = (o: string) => jeux.filter((j) => j.type !== 'points' && appartient(j, cleOuvrage(o), ref)).length
   const liste = ouvrages.filter((o) => o.toLowerCase().includes(filtre.trim().toLowerCase()))
   if (!ouvrages.length) return <p className="dos-vide">Aucun ouvrage pour l'instant : chargez les points d'investigation ou déposez des rapports du laboratoire.</p>
   return (

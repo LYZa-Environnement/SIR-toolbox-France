@@ -13,6 +13,9 @@ import {
 } from '../../lib/dossier/donnees'
 import { quand } from '../../lib/dossier/format'
 import { modifierJeu, retirerJeu } from '../../lib/dossier/inventaire'
+import { aDesEchantillons, associer } from '../../lib/dossier/association'
+import ChoixPoint from './ChoixPoint'
+import { useContexteDossier } from './contexte'
 
 const formatDate = (iso: string) => (iso ? new Date(`${iso}T12:00:00Z`).toLocaleDateString('fr-FR', { timeZone: 'UTC' }) : '')
 
@@ -39,6 +42,12 @@ export default function LigneJeu({ jeu, campagnes, campagneCalculee }: { jeu: Je
   const valeurCampagne = jeu.campagne ?? ''
   const options = [...new Set([...campagnes, ...(jeu.campagne && jeu.campagne !== SITE ? [jeu.campagne] : [])])].sort((a, b) => b.localeCompare(a))
   const aVerifier = jeu.aVerifier.length > 0
+  const { ref } = useContexteDossier()
+  const associations = aDesEchantillons(jeu) && ref.length ? jeu.ouvrages.map((e) => ({ echantillon: e, auto: associer(e, jeu.matrice, ref), choisi: jeu.associations?.[e] })) : []
+  const sansPoint = associations.filter((a) => (a.choisi === undefined ? !a.auto : false)).length
+  const resumeAssociations = associations.length
+    ? `${associations.length - sansPoint} échantillon${associations.length - sansPoint > 1 ? 's' : ''} associé${associations.length - sansPoint > 1 ? 's' : ''} à un point${sansPoint ? `, ${sansPoint} sans point` : ''}`
+    : ''
   return (
     <li className={`dos-jeu${aVerifier ? ' dos-jeu--averifier' : ''}`}>
       <div className="dos-jeu__ligne">
@@ -50,6 +59,7 @@ export default function LigneJeu({ jeu, campagnes, campagneCalculee }: { jeu: Je
             {jeu.resume ? ` · ${jeu.resume}` : ''}
             {jeu.date ? ` · ${formatDate(jeu.date)}${jeu.dateFin && jeu.dateFin !== jeu.date ? ` → ${formatDate(jeu.dateFin)}` : ''} (${LIBELLES_ORIGINE_DATE[jeu.origineDate]})` : ''}
           </span>
+          {resumeAssociations && <span className={`dos-jeu__detail${sansPoint ? ' dos-jeu__detail--alerte' : ''}`}>{resumeAssociations}</span>}
         </div>
         <button type="button" className="dos-lien" aria-expanded={ouvert} onClick={() => setOuvert((o) => !o)}>
           {ouvert ? 'Fermer' : 'Modifier'}
@@ -112,6 +122,25 @@ export default function LigneJeu({ jeu, campagnes, campagneCalculee }: { jeu: Je
             Autre mois
             <input type="month" value={jeu.campagne && jeu.campagne !== SITE ? jeu.campagne : jeu.date ? moisDe(jeu.date) : ''} onChange={(e) => e.target.value && changer({ campagne: e.target.value })} />
           </label>
+          {associations.length > 0 && (
+            <div className="dos-associations">
+              <span className="dos-associations__titre">Échantillons et points</span>
+              <ul>
+                {associations.map((a) => {
+                  const point = a.choisi !== undefined ? a.choisi || null : (a.auto?.point ?? null)
+                  return (
+                    <li key={a.echantillon}>
+                      <span className="dos-associations__ech">{a.echantillon}</span>
+                      <span aria-hidden="true">→</span>
+                      <strong className={point ? undefined : 'dos-erreur'}>{point ?? 'aucun point'}</strong>
+                      <span className="dos-note">{a.choisi !== undefined ? 'choisi' : a.auto ? (a.auto.sur ? 'automatique' : 'automatique, à vérifier') : ''}</span>
+                      <ChoixPoint echantillon={a.echantillon} jeux={[jeu]} points={ref} matrice={jeu.matrice} valeur={a.choisi} compact />
+                    </li>
+                  )
+                })}
+              </ul>
+            </div>
+          )}
           <div className="dos-jeu__pied">
             <span>
               Ajouté {quand(jeu.ajoute.le)} par {jeu.ajoute.par || '?'}

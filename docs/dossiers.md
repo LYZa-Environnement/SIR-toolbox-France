@@ -68,8 +68,24 @@ L'accueil propose deux entrées :
   du sol) comparés aux valeurs guides, niveaux d'eau, fichiers où il
   apparaît. Les noms sont rapprochés (« Pz 01 » = « PZ1 »), un échantillon
   de sol « S3 (0-1 m) » rattaché au sondage S3.
-- **Contrôles au dépôt** (`lib/dossier/controles.ts`) : ouvrage absent des
-  points d'investigation, noms rapprochés d'un point, unités d'une matrice
+- **Échantillons et points** (`lib/dossier/association.ts`) : à l'import,
+  chaque échantillon du laboratoire est associé au point dont il contient le
+  nom, quelle que soit l'écriture (« PZ3-HE », « ERM_PZ03_260310 »,
+  « AP20bis 980CW » → AP20bis, « S3-0,5-1 » → S3, « PA2 CM » → PA2). Entre
+  plusieurs points possibles, celui du type que la matrice demande : un
+  piézomètre pour les eaux, un sondage pour les sols, un point de
+  prélèvement d'air pour l'air, un piézair pour les gaz du sol. Les points
+  sont ceux des points d'investigation, complétés par les forages des logs
+  (piézomètre s'ils sont crépinés). Le détail de chaque fichier (« Modifier »)
+  montre « échantillon → point » et permet de corriger ; le choix est gardé
+  dans le fichier de données et repris par la fiche ouvrage, les livrables
+  et le modèle 3D.
+- **Contrôles au dépôt** (`lib/dossier/controles.ts`) : échantillon dont le
+  nom ne contient aucun point — avec le point le plus proche proposé
+  (« Associer à PZ1 » en un clic, « Associer les inconnus à leur
+  suggestion », ou une liste des points du bon type d'abord, ou « Aucun
+  point » pour un blanc) —, échantillon associé à un point d'un autre type
+  que la matrice (à confirmer), échantillons associés, unités d'une matrice
   sans rien de commun d'une campagne à l'autre (autre laboratoire ?), même
   fichier déposé deux fois sous deux noms. Affichés avec chaque dépôt et
   dans la vue d'ensemble. Les changements de limite de quantification ne

@@ -10,13 +10,29 @@ const jeu = (p: Partial<JeuDonnees>): JeuDonnees => {
 }
 
 describe('contrôles au dépôt', () => {
-  const points = [{ nom: 'PZ1' }, { nom: 'PZ2' }, { nom: 'S3' }]
+  const points = [
+    { nom: 'PZ1', famille: 'piezometre' },
+    { nom: 'PZ2', famille: 'piezometre' },
+    { nom: 'S3', famille: 'sondage' },
+    { nom: 'AP20bis', famille: 'gaz-sol' },
+  ]
 
   test('ouvrage inconnu des points, noms rapprochés', () => {
     const jeux = [jeu({ ouvrages: ['Pz 01', 'PZ2', 'PZ9'] }), jeu({ matrice: 'sol', ouvrages: ['S3 (0-1 m)', 'S3 (1-2 m)'] })]
     const c = controler(jeux, points, campagneDe(jeux))
     expect(c.filter((x) => x.type === 'inconnu').map((x) => x.ouvrage)).toEqual(['PZ9'])
     expect(c.filter((x) => x.type === 'rapproche').map((x) => [x.ouvrage, x.point])).toEqual([['Pz 01', 'PZ1']])
+    expect(c.find((x) => x.type === 'inconnu')?.suggestions?.[0]).toBe('PZ1')
+  })
+
+  test('un échantillon associé à la main ne revient plus ; un point d’une autre famille est signalé', () => {
+    const jeux = [jeu({ ouvrages: ['PZ9', 'Blanc'], associations: { PZ9: 'PZ2', Blanc: '' } }), jeu({ matrice: 'air', ouvrages: ['AP20bis 980CW', 'PZ1-air'] })]
+    const c = controler(jeux, points, campagneDe(jeux))
+    expect(c.filter((x) => x.type === 'inconnu')).toEqual([])
+    expect(c.filter((x) => x.type === 'famille').map((x) => [x.ouvrage, x.point])).toEqual([
+      ['AP20bis 980CW', 'AP20bis'],
+      ['PZ1-air', 'PZ1'],
+    ])
   })
 
   test('sans points chargés, pas de contrôle des noms', () => {

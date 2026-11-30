@@ -6,6 +6,7 @@ import { fichierDuJeu } from '../../lib/dossier/inventaire'
 import { chargerOuvrage, depasse, type DonneesOuvrage, type Tableau } from '../../lib/dossier/ouvrage'
 import type { PointDossier } from '../../lib/dossier/points'
 import type { ReglagesDossier } from '../../lib/dossier/format'
+import type { PointRef } from '../../lib/dossier/association'
 import { PastilleMatrice } from './JeuDonnees'
 
 const fr = (x: number | null | undefined, unite = '') => (x === null || x === undefined ? '—' : `${x.toLocaleString('fr-FR', { maximumFractionDigits: 2 })}${unite}`)
@@ -88,6 +89,7 @@ export default function FicheOuvrage({
   place,
   points,
   reglages,
+  refPoints,
   fermer,
 }: {
   nom: string
@@ -95,6 +97,7 @@ export default function FicheOuvrage({
   place: Map<string, string | null>
   points: PointDossier[]
   reglages: ReglagesDossier
+  refPoints: PointRef[]
   fermer: () => void
 }) {
   const [donnees, setDonnees] = useState<{ cle: string; d: DonneesOuvrage } | null>(null)
@@ -103,7 +106,7 @@ export default function FicheOuvrage({
   const signature = `${nom}|${jeux.map((j) => `${j.id}:${j.modifie.le}`).join(',')}|${reglages.metaux}|${reglages.repere}`
   useEffect(() => {
     let actif = true
-    chargerOuvrage(nom, jeux, place, fichierDuJeu, { metaux: reglages.metaux ?? 'sur site', repere: reglages.repere ?? 'r1' })
+    chargerOuvrage(nom, jeux, place, fichierDuJeu, { metaux: reglages.metaux ?? 'sur site', repere: reglages.repere ?? 'r1' }, refPoints)
       .then((d) => actif && setDonnees({ cle: signature, d }))
       .catch((e) => actif && setDonnees({ cle: signature, d: { nom, fichiers: [], log: null, eaux: { colonnes: [], lignes: [] }, sols: { colonnes: [], lignes: [] }, gaz: { colonnes: [], lignes: [] }, niveaux: [], erreurs: [(e as Error).message] } }))
     return () => {
