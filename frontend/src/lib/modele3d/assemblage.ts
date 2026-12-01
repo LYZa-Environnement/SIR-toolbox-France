@@ -11,7 +11,7 @@ import { lireProfondeur } from '../resultats/expert/profondeur.ts'
 import { facteurUnite } from '../resultats/guides.ts'
 import { CORRECTIONS_VIDES, construireBase, placerLots, type Base, type CampagneSaisie, type Corrections, type Lot, type Releve } from '../suivi/modele.ts'
 import { cleSol } from './logs.ts'
-import type { EchantillonSol, Forage, LectureSol, OuvrageDecrit, ParametreSol, Source, ValeurSol } from './types.ts'
+import type { EchantillonSol, Forage, LectureSol, OuvrageDecrit, ParametreSol, Placement, Source, ValeurSol } from './types.ts'
 
 /** A soil gas result set at a probe, matched with a borehole by name. */
 export interface MesureGaz {
@@ -48,6 +48,8 @@ export interface Donnees {
   corrections: Corrections
   /** Groundwater samples' depths, for the plume in depth (panache3d.ts). */
   profondeursEaux: ProfondeurEau[]
+  /** What became of each lab sample when put on the wells (diagnostics). */
+  placements: Placement[]
   avertissements: string[]
 }
 
@@ -293,6 +295,7 @@ export function assembler(sources: Source[], pointsDossier: PointRepere[] = []):
           : [],
       ),
     ],
+    placements: sources.flatMap((s) => s.placements ?? []),
     avertissements: [...avertissements, ...sources.flatMap((s) => s.avertissements.map((a) => `${s.nom} : ${a}`))],
   }
 }

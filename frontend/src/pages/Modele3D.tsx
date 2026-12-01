@@ -29,7 +29,8 @@ import { couleurChamp, couleurValeur, etendue, type Echelle } from '../lib/model
 import { lireSourcesDossier } from '../lib/modele3d/dossier'
 import { arreterDiagnostic, demarrerDiagnostic, etape as mesurer, etapeAsync, noter } from '../lib/diagnostic'
 import { lire as lireAuLoin } from '../lib/lecture/lire'
-import { LIBELLES_ORIGINE_PROFONDEUR } from '../lib/modele3d/panache3d'
+import type { Base } from '../lib/suivi/modele'
+import { LIBELLES_ORIGINE_PROFONDEUR, LIBELLES_STATUT_3D, type LigneBilan3D, type Panache3D } from '../lib/modele3d/panache3d'
 import type { Proposition } from '../lib/modele3d/delimitation'
 import { aquifereDe, HYDRO_DEFAUT, hypothesesDe, masqueAquifere, RAPPORT_ANISOTROPIE, type ReglagesHydro } from '../lib/modele3d/hydrogeologie'
 import { exemple } from '../lib/modele3d/exemple'
@@ -602,12 +603,19 @@ export default function Modele3D() {
   const delimitation = useCalcul('delimiterPanache', argsDelimitation).resultat
 
   // ---- Plume in depth -----------------------------------------------------------------------
+  // The date shown may hold water levels only (a round of sampling sheets): the plume in depth is then
+  // the latest campaign of analyses up to that date (else the first one), and the panel says so.
+  const campagnePanache3d = useMemo(() => {
+    if (campagne || !base?.campagnes.length) return campagne
+    const jusqua = etape?.date ? base.campagnes.filter((c) => c.date <= etape.date) : []
+    return (jusqua.at(-1) ?? base.campagnes[0]).id
+  }, [campagne, base, etape])
   const argsPanache3d = useMemo(
     () =>
-      modele && base && donnees && compose && !compose.terrain && campagne && reglages.panacheVolume
-        ? ([modele, base, donnees.profondeursEaux, compose.cle, campagne, refEaux?.valeur ?? null, nappe?.grille ?? null, reglages.anisotropieVerticale] as const)
+      modele && base && donnees && compose && !compose.terrain && campagnePanache3d && reglages.panacheVolume
+        ? ([modele, base, donnees.profondeursEaux, compose.cle, campagnePanache3d, refEaux?.valeur ?? null, nappe?.grille ?? null, reglages.anisotropieVerticale, donnees.placements] as const)
         : null,
-    [modele, base, donnees, compose, campagne, reglages.panacheVolume, refEaux, nappe, reglages.anisotropieVerticale],
+    [modele, base, donnees, compose, campagnePanache3d, reglages.panacheVolume, refEaux, nappe, reglages.anisotropieVerticale],
   )
   const calculPanache3d = useCalcul('calculerPanache3D', argsPanache3d)
   const panache3d = argsPanache3d ? (calculPanache3d.resultat ?? null) : null
@@ -1532,6 +1540,14 @@ export default function Modele3D() {
                                             ))}
                                           </select>
                                         </label>
+                                        {compose?.terrain && <p className="st-note">Mesure de terrain : pas de panache en volume.</p>}
+                                        {!compose?.terrain && !campagnePanache3d && <p className="st-note">Aucune campagne d’analyses des eaux : pas de panache en volume.</p>}
+                                        {campagnePanache3d && campagnePanache3d !== campagne && (
+                                          <p className="st-note">
+                                            La date affichée n’a que des niveaux d’eau : panache en volume de la campagne d’analyses du{' '}
+                                            {base?.campagnes.find((c) => c.id === campagnePanache3d)?.libelle ?? campagnePanache3d}.
+                                          </p>
+                                        )}
                                         {calculPanache3d.enCours && !panache3d ? (
                                           <p className="st-note">Calcul du panache en volume…</p>
                                         ) : panache3d ? (
@@ -1576,6 +1592,7 @@ export default function Modele3D() {
                                                 nappe.
                                               </p>
                                             </details>
+                                            {compose && base && <BilanPanache3D p={panache3d} compose={compose} base={base} campagne={campagnePanache3d} />}
                                           </>
                                         ) : null}
                                       </>
@@ -1916,4 +1933,79 @@ function groupes<T extends { famille: string }>(liste: T[]): [string, T[]][] {
     m.get(f)!.push(x)
   }
   return [...m]
+}
+
+/**
+ * Every sample of the compound at the campaign, used for the plume in depth or not, and why: where a
+ * sample is lost on its way (set aside, a well the model does not know, no coordinates, no depth).
+ */
+function BilanPanache3D({ p, compose, base, campagne }: { p: Panache3D; compose: { nom: string; unite: string }; base: Base; campagne: string | null }) {
+  const bilan = p.bilan ?? []
+  const libelle = (id: string) => base.campagnes.find((c) => c.id === id)?.libelle ?? id
+  const nUtilises = bilan.filter((l) => l.statut === 'utilise').length
+  const parStatut = new Map<LigneBilan3D['statut'], number>()
+  for (const l of bilan) parStatut.set(l.statut, (parStatut.get(l.statut) ?? 0) + 1)
+  const autres = (p.campagnesAnalysees ?? []).filter((c) => c !== campagne)
+  const [copie, setCopie] = useState(false)
+  const texte = [
+    `Panache en volume — ${compose.nom} — campagne ${campagne ? libelle(campagne) : '?'}`,
+    `${nUtilises} échantillon(s) utilisé(s) sur ${bilan.length}`,
+    ...bilan.map((l) => `${l.echantillon}\t${l.ouvrage ?? '—'}\t${l.valeur ?? '—'}\t${LIBELLES_STATUT_3D[l.statut]}\t${l.detail}\t${l.fichier}`),
+  ].join('\n')
+  return (
+    <details className="sous-volet" open={nUtilises < 3}>
+      <summary>
+        Bilan des échantillons : {nUtilises} utilisé{nUtilises > 1 ? 's' : ''} sur {bilan.length}
+        {nUtilises < 3 ? ' (il en faut au moins 3 pour le krigeage)' : ''}
+      </summary>
+      {!bilan.length ? (
+        <p className="st-note">
+          Aucun résultat de {compose.nom} à cette campagne.
+          {autres.length ? ` Analysé aux campagnes : ${autres.map(libelle).join(', ')} — choisissez l’une d’elles dans la frise.` : ' Composé analysé à aucune campagne.'}
+        </p>
+      ) : (
+        <>
+          <p className="st-note">{[...parStatut.entries()].map(([s, n]) => `${n} ${LIBELLES_STATUT_3D[s]}`).join(' · ')}</p>
+          <table className="tableau">
+            <thead>
+              <tr>
+                <th>Échantillon</th>
+                <th>Ouvrage</th>
+                <th>Résultat</th>
+                <th>Prise en compte</th>
+              </tr>
+            </thead>
+            <tbody>
+              {bilan.map((l, i) => (
+                <tr key={i} title={l.fichier}>
+                  <td>{l.echantillon}</td>
+                  <td>{l.ouvrage ?? '—'}</td>
+                  <td>{l.valeur !== null ? `${l.valeur} ${compose.unite}` : '—'}</td>
+                  <td>
+                    <strong>{LIBELLES_STATUT_3D[l.statut]}</strong>
+                    {l.detail ? ` : ${l.detail}` : ''}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      )}
+      <p>
+        <button
+          type="button"
+          className="btn btn--petit btn--ghost"
+          onClick={() =>
+            navigator.clipboard.writeText(texte).then(
+              () => setCopie(true),
+              () => setCopie(false),
+            )
+          }
+        >
+          Copier le bilan
+        </button>{' '}
+        {copie && <span role="status">Copié.</span>}
+      </p>
+    </details>
+  )
 }

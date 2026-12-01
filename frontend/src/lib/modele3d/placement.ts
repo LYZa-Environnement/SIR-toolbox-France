@@ -21,9 +21,12 @@ import { associer, nomAvecProfondeur, profondeurDe, type PointRef } from '../dos
 import { cleCompose } from '../resultats/campagnes.ts'
 import type { Lecture } from '../resultats/parse.ts'
 import type { NiveauPrelevement } from '../suivi/modele.ts'
-import type { Source } from './types.ts'
+import type { Placement, Source } from './types.ts'
 
-export type MatriceModele = 'eau' | 'sol' | 'gaz'
+export type { Placement }
+
+export type { MatriceModele } from './types.ts'
+import type { MatriceModele } from './types.ts'
 
 /** Where a sample goes: a well, set aside (and why), or left as it is (nothing to match it with). */
 export type Place = { ouvrage: string } | { ecarte: string } | null
@@ -34,6 +37,7 @@ interface Bilan {
   ecartes: string[]
   /** Samples of another depth of a well, kept for the plume in depth only. */
   niveaux: string[]
+  journal: Placement[]
 }
 
 function sansEchantillons(lecture: Lecture, retires: Set<string>): Lecture {
@@ -59,7 +63,8 @@ interface Profondeurs {
 }
 
 /** One sample per well in a report: the one named as the well first, then the lab's order. */
-function surLesOuvrages(lecture: Lecture, placer: Placer, matrice: MatriceModele, bilan: Bilan, profondeurs?: Profondeurs): Lecture {
+function surLesOuvrages(lecture: Lecture, fichier: string, placer: Placer, matrice: MatriceModele, bilan: Bilan, profondeurs?: Profondeurs): Lecture {
+  const noter = (echantillon: string, ouvrage: string | null, statut: Placement['statut'], motif?: string) => bilan.journal.push({ fichier, matrice, echantillon, ouvrage, statut, ...(motif ? { motif } : {}) })
   const noms = new Map<string, string>()
   const retires = new Set<string>()
   const pris = new Map<string, string>()
@@ -69,10 +74,14 @@ function surLesOuvrages(lecture: Lecture, placer: Placer, matrice: MatriceModele
     return exact(a) - exact(b)
   })
   for (const { nom, place } of ordre) {
-    if (!place) continue
+    if (!place) {
+      noter(nom, null, 'tel-quel', 'aucun ouvrage connu pour le rattacher : gardé sous son nom')
+      continue
+    }
     if ('ecarte' in place) {
       retires.add(nom)
       bilan.ecartes.push(`${nom} (${place.ecarte})`)
+      noter(nom, null, 'ecarte', place.ecarte)
       continue
     }
     const prof = profondeurs ? profondeurDe(nom, place.ouvrage) : null
@@ -89,9 +98,14 @@ function surLesOuvrages(lecture: Lecture, placer: Placer, matrice: MatriceModele
         }
         profondeurs.niveaux.push({ ouvrage: place.ouvrage, nom, haut: prof.haut, bas: prof.bas, valeurs })
         bilan.niveaux.push(`${nom} (${place.ouvrage}, autre profondeur)`)
-      } else bilan.ecartes.push(`${nom} (même ouvrage que ${deja} dans ce rapport : ${place.ouvrage})`)
+        noter(nom, place.ouvrage, 'autre-profondeur', `de ${prof.haut} à ${prof.bas} m`)
+      } else {
+        bilan.ecartes.push(`${nom} (même ouvrage que ${deja} dans ce rapport : ${place.ouvrage})`)
+        noter(nom, place.ouvrage, 'doublon', `même ouvrage que ${deja} dans ce rapport, sans profondeur différente dans le nom`)
+      }
       continue
     }
+    noter(nom, place.ouvrage, 'place', prof ? `de ${prof.haut} à ${prof.bas} m` : undefined)
     if (profondeurs && prof) profondeurs.parOuvrage[place.ouvrage] = { haut: prof.haut, bas: prof.bas }
     pris.set(place.ouvrage, nom)
     if (place.ouvrage !== nom) noms.set(nom, place.ouvrage)
@@ -127,13 +141,13 @@ function solsSurLesOuvrages(lecture: Lecture, placer: Placer, bilan: Bilan): Lec
 
 /** A source with its samples on their wells; what was set aside is told in its warnings. */
 export function placerSurLesPoints(s: Source, placer: Placer): Source {
-  const bilan: Bilan = { ecartes: [], niveaux: [] }
+  const bilan: Bilan = { ecartes: [], niveaux: [], journal: [] }
   const eaux = s.eaux
     ? {
         ...s.eaux,
         lots: s.eaux.lots.map((l) => {
           const profondeurs: Profondeurs = { parOuvrage: {}, niveaux: [] }
-          const lecture = surLesOuvrages(l.lecture, placer, 'eau', bilan, profondeurs)
+          const lecture = surLesOuvrages(l.lecture, l.fichier, placer, 'eau', bilan, profondeurs)
           return {
             ...l,
             lecture,
@@ -155,13 +169,16 @@ export function placerSurLesPoints(s: Source, placer: Placer): Source {
       const place = placer(n, 'gaz')
       if (place && 'ecarte' in place) {
         bilan.ecartes.push(`${n} (${place.ecarte})`)
+        bilan.journal.push({ fichier: g.fichier, matrice: 'gaz', echantillon: n, ouvrage: null, statut: 'ecarte', motif: place.ecarte })
         continue
       }
       const cible = place && 'ouvrage' in place ? place.ouvrage : n
       if (pris.has(cible)) {
         bilan.ecartes.push(`${n} (même ouvrage qu'un autre échantillon de ce rapport : ${cible})`)
+        bilan.journal.push({ fichier: g.fichier, matrice: 'gaz', echantillon: n, ouvrage: cible, statut: 'doublon', motif: "même ouvrage qu'un autre échantillon de ce rapport" })
         continue
       }
+      bilan.journal.push({ fichier: g.fichier, matrice: 'gaz', echantillon: n, ouvrage: place ? cible : null, statut: place ? 'place' : 'tel-quel' })
       pris.add(cible)
       points[cible] = v
     }
@@ -174,6 +191,7 @@ export function placerSurLesPoints(s: Source, placer: Placer): Source {
     eaux,
     sols,
     ...(gaz ? { gaz } : {}),
+    placements: [...(s.placements ?? []), ...bilan.journal],
     avertissements: [
       ...s.avertissements,
       ...(ecartes.length ? [`${ecartes.length} échantillon${ecartes.length > 1 ? 's' : ''} non placé${ecartes.length > 1 ? 's' : ''} sur un ouvrage : ${ecartes.slice(0, 8).join(', ')}${ecartes.length > 8 ? '…' : ''}.`] : []),
