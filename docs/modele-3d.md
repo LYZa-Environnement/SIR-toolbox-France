@@ -345,3 +345,9 @@ outils relus après un aller-retour par l'encodage du dossier, fiches de
 prélèvement, tournées sans analyses, emprise des interpolations),
 `usages.test.ts` (classement des usages, usages mixtes et déduits, lecture
 des propriétés de la BD TOPO) ; cibles selon l'usage dans `calculs.test.ts`.
+
+## Diagnostic
+
+Chaque ouverture du modèle 3D tient un journal (`frontend/src/lib/diagnostic.ts`) : étapes (lecture et décodage de chaque fichier du dossier, assemblage, calculs du worker, construction de la scène) avec leur durée, tailles des données, blocages de la page de plus de 200 ms avec l’étape en cours, et un signe de vie chaque seconde. Il est écrit dans le navigateur au fur et à mesure : après un blocage, la page **Diagnostic** (`#/diagnostic`, lien sous l’introduction du modèle 3D et sur l’écran d’erreur) montre l’étape commencée et jamais terminée, et permet de copier le rapport.
+
+Les dépendances des calculs du worker doivent être stables (mémorisées) : un objet recréé à chaque affichage relance le calcul, dont le résultat provoque un nouvel affichage, sans fin.

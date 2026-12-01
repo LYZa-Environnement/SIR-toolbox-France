@@ -192,7 +192,9 @@ function normaliserFamille(titre: string): string {
     .trim()
 }
 
-export class LectureImpossible extends Error {}
+export class LectureImpossible extends Error {
+  override name = 'LectureImpossible'
+}
 
 function colonneParEnTete(grille: Cell[][], motif: RegExp, limite: number): number {
   for (let i = 0; i < Math.min(grille.length, limite); i++) {

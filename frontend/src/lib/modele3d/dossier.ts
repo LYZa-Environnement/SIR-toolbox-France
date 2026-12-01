@@ -11,7 +11,8 @@ import type { Repertoire } from '../dossier/acces.ts'
 import { lireFichierDisque, listerFichiers, lireTexte } from '../dossier/acces.ts'
 import { campagneDe, libelleCampagne, SITE, type JeuDonnees } from '../dossier/donnees.ts'
 import { lireJeu, REPERTOIRE_DONNEES } from '../dossier/inventaire.ts'
-import { sourceDeFichier } from './fichiers.ts'
+import { etape, etapeAsync, noter } from '../diagnostic.ts'
+import { lire as lireAuLoin } from '../lecture/lire.ts'
 import { nomAvecProfondeur, pointDe, profondeurDe, referentiel, type PointRef } from '../dossier/association.ts'
 import { extrairePoints } from '../dossier/points.ts'
 import { lireEnveloppe, nomFichierOutil } from '../dossier/format.ts'
@@ -293,6 +294,7 @@ export async function lireSourcesDossier(repertoire: Repertoire): Promise<Lectur
     }
   }
   const utiles = jeux.filter((j) => TYPES_MODELE.has(j.type) && j.matrice !== 'rejet' && j.matrice !== 'air')
+  noter('dossier lu', `${jeux.length} jeux de données, ${utiles.length} utiles au modèle (${utiles.map((j) => `${j.type}/${j.matrice ?? '-'} ${Math.round(j.taille / 1024)} ko`).join(', ')})`)
   const place = campagneDe(jeux)
   // Samples named after the points ("PZ3-HE") placed on them, as matched in the dossier.
   let points: PointRef[] = []
@@ -310,21 +312,25 @@ export async function lireSourcesDossier(repertoire: Repertoire): Promise<Lectur
     try {
       let s = cache.get(cle)
       if (s === undefined) {
-        const f = await lireFichierDisque(repertoire, j.source)
+        const f = await etapeAsync(`lecture du fichier ${j.fichier}`, () => lireFichierDisque(repertoire, j.source))
         if (!f) {
           erreurs.push(`${j.fichier} : introuvable dans ${j.source}.`)
           continue
         }
         const c = place.get(j.id)
-        s = await sourceDeFichier(f, `dossier:jeu:${j.id}`, {
+        // Decoded in the readings' worker: a workbook of several megabytes takes seconds.
+        s = await etapeAsync(`décodage de ${j.fichier}`, () => lireAuLoin('sourceDeFichier', f, `dossier:jeu:${j.id}`, {
           origine: 'dossier',
           matrice: j.matrice,
           date: j.origineDate === 'saisie' ? j.date : undefined,
           regime: j.regime,
           prefixe: c && c !== SITE ? libelleCampagne(c) : undefined,
-        })
+        }), (r) => (r ? `${r.forages.length} forages, ${r.sols.length} lots de sols, ${r.eaux ? `${r.eaux.lots.length} lots d’eaux` : 'pas d’eaux'}` : 'rien pour le modèle'))
         if (s && j.matrice === 'gaz' && !s.gaz?.length) s = null
-        if (s) s = placerSurLesPoints(s, (nom) => pointDe(j, nom, ref))
+        if (s) {
+          const brute = s
+          s = etape(`rattachement aux ouvrages (${j.fichier})`, () => placerSurLesPoints(brute, (nom) => pointDe(j, nom, ref)))
+        }
         cache.set(cle, s)
       }
       if (s) sources.push(s)

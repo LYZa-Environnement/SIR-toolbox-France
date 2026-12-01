@@ -40,6 +40,9 @@ export default class ErreurOutil extends Component<{ children: ReactNode }, Etat
             <a className="btn btn--ghost" href={`${import.meta.env.BASE_URL}#/`}>
               Accueil
             </a>
+            <a className="btn btn--ghost" href={`${import.meta.env.BASE_URL}#/diagnostic`}>
+              Diagnostic
+            </a>
           </p>
         </div>
       </section>
