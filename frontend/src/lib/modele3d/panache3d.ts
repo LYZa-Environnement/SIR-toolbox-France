@@ -25,7 +25,9 @@
  * Pure.
  */
 
+import { cleOuvrage } from '../resultats/campagnes.ts'
 import type { Base } from '../suivi/modele.ts'
+import type { Placement } from './types.ts'
 import type { ProfondeurEau } from './assemblage.ts'
 import { ajusterVariogramme, gamma, inverser, type Variogramme } from './krigeage.ts'
 import { espacementMedian, valeurEn, type Grille } from './interpolation.ts'
@@ -58,23 +60,72 @@ export interface PointEau3D {
   origine: OrigineProfondeur
 }
 
+/** What became of a sample of the campaign, for the plume in depth: the report shown under it. */
+export type StatutEchantillon3D = 'utilise' | 'exclu' | 'hors-modele' | 'sans-coordonnees' | 'sans-profondeur' | 'doublon' | 'ecarte'
+
+export interface LigneBilan3D {
+  /** The lab's sample name when known, else the well's. */
+  echantillon: string
+  ouvrage: string | null
+  fichier: string
+  /** Concentration as the lab gave it, or null (sample set aside before the monitoring). */
+  valeur: string | null
+  statut: StatutEchantillon3D
+  detail: string
+}
+
+export const LIBELLES_STATUT_3D: Record<StatutEchantillon3D, string> = {
+  utilise: 'utilisé',
+  exclu: 'exclu par vous',
+  'hors-modele': 'ouvrage absent du modèle',
+  'sans-coordonnees': 'ouvrage sans coordonnées',
+  'sans-profondeur': 'profondeur inconnue',
+  doublon: 'doublon écarté',
+  ecarte: 'écarté',
+}
+
 const JOURS = 86_400_000
 const ecartJours = (a: string, b: string) => Math.abs(Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`)) / JOURS
 const log = (valeur: number, inferieur: boolean) => Math.log10(Math.max(1e-9, inferieur ? valeur / 2 : valeur))
 
 /** The results of a compound at a campaign, each at its sampling depth. */
-export function pointsEau3D(m: Modele, base: Base, profondeurs: ProfondeurEau[], compose: string, campagne: string): { points: PointEau3D[]; ignores: string[] } {
+export function pointsEau3D(
+  m: Modele,
+  base: Base,
+  profondeurs: ProfondeurEau[],
+  compose: string,
+  campagne: string,
+  placements: Placement[] = [],
+): { points: PointEau3D[]; ignores: string[]; bilan: LigneBilan3D[] } {
   const c = base.campagnes.find((x) => x.id === campagne)
   const points: PointEau3D[] = []
   const ignores: string[] = []
-  if (!c) return { points, ignores }
+  const bilan: LigneBilan3D[] = []
+  if (!c) return { points, ignores, bilan }
+  const nomOuvrage = new Map(base.ouvrages.map((o) => [o.cle, o.nom]))
+  // The lab's name of the sample put on a well, by file and well.
+  const echantillonDe = new Map(placements.filter((x) => x.matrice === 'eau' && x.statut === 'place' && x.ouvrage).map((x) => [`${x.fichier}|${cleOuvrage(x.ouvrage!)}`, x.echantillon]))
+  const ligne = (r: { ouvrage: string; fichier: string; brut: string }, statut: StatutEchantillon3D, detail: string) =>
+    bilan.push({ echantillon: echantillonDe.get(`${r.fichier}|${r.ouvrage}`) ?? nomOuvrage.get(r.ouvrage) ?? r.ouvrage, ouvrage: nomOuvrage.get(r.ouvrage) ?? r.ouvrage, fichier: r.fichier, valeur: r.brut, statut, detail })
+  const prof = (h: number, b: number) => `de ${h.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} à ${b.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} m`
   const fichiers = new Set(c.fichiers)
   const deLaCampagne = (p: ProfondeurEau) => fichiers.has(p.fichier) || (p.date && c.date ? ecartJours(p.date, c.date) <= 20 : false)
   const charges = new Map(base.niveaux.filter((n) => n.campagne === campagne && n.charge !== null).map((n) => [n.ouvrage, n.charge!]))
   for (const r of base.resultats) {
-    if (r.compose !== compose || r.campagne !== campagne || r.exclu) continue
+    if (r.compose !== compose || r.campagne !== campagne) continue
+    if (r.exclu) {
+      ligne(r, 'exclu', 'résultat écarté dans le suivi')
+      continue
+    }
     const p = m.points.find((x) => x.cle === r.ouvrage)
-    if (!p?.place) continue
+    if (!p) {
+      ligne(r, 'hors-modele', 'aucun point du dossier ni log de ce nom : associez l’échantillon à un ouvrage dans les contrôles du dossier, ou ajoutez l’ouvrage aux points')
+      continue
+    }
+    if (!p.place) {
+      ligne(r, 'sans-coordonnees', 'ouvrage sans coordonnées : complétez-les dans les points du dossier')
+      continue
+    }
     const sol = p.zSol
     const nappe = charges.get(p.cle) ?? null
     let haut: number | null = null
@@ -100,19 +151,33 @@ export function pointsEau3D(m: Modele, base: Base, profondeurs: ProfondeurEau[],
     }
     if (haut === null || bas === null) {
       ignores.push(p.nom)
+      ligne(r, 'sans-profondeur', 'ni profondeur dans le nom, ni fiche de prélèvement, ni crépine, ni niveau d’eau')
       continue
     }
     points.push({ cle: p.cle, nom: p.nom, x: p.x, y: p.y, zHaut: haut, zBas: bas, profHaut: sol - haut, profBas: sol - bas, valeur: r.valeur, inferieur: r.inferieur, v: log(r.valeur, r.inferieur), origine })
+    ligne(r, 'utilise', `${prof(sol - haut, sol - bas)} sous le sol (${LIBELLES_ORIGINE_PROFONDEUR[origine]})`)
   }
   // The other levels of the wells sampled at several depths.
   for (const d of profondeurs) {
     if (!d.valeurs || !deLaCampagne(d)) continue
     const val = d.valeurs[compose]
     const p = m.points.find((x) => x.cle === d.ouvrage)
-    if (!val || !p?.place) continue
+    if (!val) continue
+    const r = { ouvrage: d.ouvrage, fichier: d.fichier, brut: `${val.inferieur ? '< ' : ''}${val.valeur}` }
+    if (!p?.place) {
+      bilan.push({ echantillon: d.nom ?? d.ouvrage, ouvrage: nomOuvrage.get(d.ouvrage) ?? d.ouvrage, fichier: d.fichier, valeur: r.brut, statut: p ? 'sans-coordonnees' : 'hors-modele', detail: p ? 'ouvrage sans coordonnées' : 'ouvrage absent du modèle' })
+      continue
+    }
+    bilan.push({ echantillon: d.nom ?? p.nom, ouvrage: p.nom, fichier: d.fichier, valeur: r.brut, statut: 'utilise', detail: `${prof(d.haut, d.bas)} sous le sol (autre profondeur de l’ouvrage, ${LIBELLES_ORIGINE_PROFONDEUR.nom})` })
     points.push({ cle: p.cle, nom: d.nom ?? p.nom, x: p.x, y: p.y, zHaut: p.zSol - d.haut, zBas: p.zSol - d.bas, profHaut: d.haut, profBas: d.bas, valeur: val.valeur, inferieur: val.inferieur, v: log(val.valeur, val.inferieur), origine: 'nom' })
   }
-  return { points, ignores }
+  // Samples set aside when put on the wells, in the campaign's files.
+  const fichiers2 = new Set(c.fichiers)
+  for (const x of placements) {
+    if (x.matrice !== 'eau' || !fichiers2.has(x.fichier) || (x.statut !== 'doublon' && x.statut !== 'ecarte')) continue
+    bilan.push({ echantillon: x.echantillon, ouvrage: x.ouvrage, fichier: x.fichier, valeur: null, statut: x.statut, detail: x.motif ?? '' })
+  }
+  return { points, ignores, bilan }
 }
 
 export interface Panache3D {
@@ -128,6 +193,10 @@ export interface Panache3D {
   methode: 'krigeage' | 'idw'
   variogramme: Variogramme | null
   anisotropie: number
+  /** Every sample of the compound at the campaign, used or not and why (calculerPanache3D). */
+  bilan?: LigneBilan3D[]
+  /** Campaigns where the compound has results (ids), to point to another when this one has none. */
+  campagnesAnalysees?: string[]
 }
 
 /**
@@ -238,7 +307,18 @@ function krigeageDual(donnees: { x: number; y: number; z: number; v: number }[],
 }
 
 /** Both steps, for the worker: the points of a compound at a campaign, then their plume. */
-export function calculerPanache3D(m: Modele, base: Base, profondeurs: ProfondeurEau[], compose: string, campagne: string, seuil: number | null, nappe: Grille | null, anisotropie = 10): Panache3D {
-  const { points, ignores } = pointsEau3D(m, base, profondeurs, compose, campagne)
-  return panache3d(m, points, seuil, nappe, anisotropie, ignores)
+export function calculerPanache3D(
+  m: Modele,
+  base: Base,
+  profondeurs: ProfondeurEau[],
+  compose: string,
+  campagne: string,
+  seuil: number | null,
+  nappe: Grille | null,
+  anisotropie = 10,
+  placements: Placement[] = [],
+): Panache3D {
+  const { points, ignores, bilan } = pointsEau3D(m, base, profondeurs, compose, campagne, placements)
+  const campagnesAnalysees = [...new Set(base.resultats.filter((r) => r.compose === compose && !r.exclu).map((r) => r.campagne))]
+  return { ...panache3d(m, points, seuil, nappe, anisotropie, ignores), bilan, campagnesAnalysees }
 }

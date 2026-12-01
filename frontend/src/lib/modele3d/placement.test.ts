@@ -54,3 +54,14 @@ describe('échantillons placés sur leurs ouvrages avant le modèle 3D', () => {
     expect(ouvragesConnus([s], [])).toEqual([{ nom: 'MW1', famille: 'piezometre' }])
   })
 })
+
+describe('relevé de la mise en place des échantillons', () => {
+  test('chaque échantillon : ouvrage retenu ou motif de l’écart', () => {
+    const ref = [{ nom: 'PZ3', famille: 'piezometre' }]
+    const s = placerSurLesPoints(eaux(['PZ3-HE 980CW', 'PZ3', 'Blanc terrain']), placerParNom(ref))
+    const parNom = Object.fromEntries((s.placements ?? []).map((p) => [p.echantillon, p]))
+    expect(parNom.PZ3).toMatchObject({ statut: 'place', ouvrage: 'PZ3', fichier: 'f', matrice: 'eau' })
+    expect(parNom['PZ3-HE 980CW']).toMatchObject({ statut: 'doublon', ouvrage: 'PZ3' })
+    expect(parNom['Blanc terrain']).toMatchObject({ statut: 'ecarte', ouvrage: null })
+  })
+})

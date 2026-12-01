@@ -398,3 +398,9 @@ des propriétés de la BD TOPO) ; cibles selon l'usage dans `calculs.test.ts`.
 Chaque ouverture du modèle 3D tient un journal (`frontend/src/lib/diagnostic.ts`) : étapes (lecture et décodage de chaque fichier du dossier, assemblage, calculs du worker, construction de la scène) avec leur durée, tailles des données, blocages de la page de plus de 200 ms avec l’étape en cours, et un signe de vie chaque seconde. Il est écrit dans le navigateur au fur et à mesure : après un blocage, la page **Diagnostic** (`#/diagnostic`, lien sous l’introduction du modèle 3D et sur l’écran d’erreur) montre l’étape commencée et jamais terminée, et permet de copier le rapport.
 
 Les dépendances des calculs du worker doivent être stables (mémorisées) : un objet recréé à chaque affichage relance le calcul, dont le résultat provoque un nouvel affichage, sans fin.
+
+### Bilan des échantillons du panache en volume
+
+Sous le panache en volume, le **bilan des échantillons** liste chaque résultat du composé à la campagne : utilisé (profondeur retenue et d’où elle vient) ou non, et pourquoi — exclu dans le suivi, ouvrage absent du modèle (ni point du dossier ni log de ce nom : l’associer dans les contrôles du dossier), ouvrage sans coordonnées, profondeur inconnue, doublon ou échantillon écarté à la mise en place sur les ouvrages (`placements`, tenu par `placement.ts`). Il se copie pour être transmis. Sans résultat à la campagne, il donne les campagnes où le composé est analysé.
+
+Quand la date affichée n’a que des niveaux d’eau (tournée de fiches sans analyses), le panache en volume est celui de la dernière campagne d’analyses jusqu’à cette date, et le panneau le dit.

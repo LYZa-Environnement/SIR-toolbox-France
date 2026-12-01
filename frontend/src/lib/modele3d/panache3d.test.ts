@@ -55,6 +55,32 @@ describe('panache en profondeur', () => {
   })
 })
 
+describe('bilan des échantillons du panache en volume', () => {
+  const d = assembler([exemple()])
+  const m = construireModele(d, { sansGeologie: true })
+  const base = d.base!
+  const c = base.campagnes[base.campagnes.length - 1]
+  const pce = base.composes.find((x) => /t[ée]trachloro/i.test(x.nom))!.cle
+
+  test('chaque résultat : utilisé, ou pourquoi pas', () => {
+    const [a, b] = m.points.filter((p) => base.resultats.some((r) => r.ouvrage === p.cle && r.compose === pce && r.campagne === c.id))
+    const m2 = { ...m, points: m.points.filter((p) => p.cle !== a.cle).map((p) => (p.cle === b.cle ? { ...p, place: false } : p)) }
+    const placements = [{ fichier: c.fichiers[0], matrice: 'eau' as const, echantillon: 'PZ3 bis', ouvrage: 'PZ3', statut: 'doublon' as const, motif: 'même ouvrage' }]
+    const { bilan, points } = pointsEau3D(m2, base, [], pce, c.id, placements)
+    const statut = (o: string) => bilan.find((l) => l.ouvrage === o)?.statut
+    expect(statut(a.nom)).toBe('hors-modele')
+    expect(statut(b.nom)).toBe('sans-coordonnees')
+    expect(bilan.filter((l) => l.statut === 'utilise').length).toBe(points.length)
+    expect(bilan.find((l) => l.echantillon === 'PZ3 bis')?.statut).toBe('doublon')
+  })
+
+  test('les campagnes où le composé est analysé sont données', () => {
+    const p = calculerPanache3D(m, base, [], pce, c.id, 10, null)
+    expect(p.campagnesAnalysees).toContain(c.id)
+    expect(p.bilan?.length).toBeGreaterThan(2)
+  })
+})
+
 describe('krigeage dual', () => {
   test('même estimation que le krigeage classique', async () => {
     const { ajusterVariogramme, krigeurAvec } = await import('./krigeage.ts')
