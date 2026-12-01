@@ -5350,3 +5350,9 @@ svg .halo {
 .dossier-resume__erreur {
   color: var(--level-elevee);
 }
+
+/* Plume in depth: a sample to check (pump outside the screen, name and sheet disagreeing). */
+.m3d-alerte {
+  color: #9a4a00;
+  font-weight: 500;
+}

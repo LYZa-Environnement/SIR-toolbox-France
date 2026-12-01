@@ -48,9 +48,24 @@ export interface Donnees {
   corrections: Corrections
   /** Groundwater samples' depths, for the plume in depth (panache3d.ts). */
   profondeursEaux: ProfondeurEau[]
+  /** What each groundwater sampling sheet gives of the sampling depth (panache3d.ts). */
+  fichesEaux: FicheEau[]
   /** What became of each lab sample when put on the wells (diagnostics). */
   placements: Placement[]
   avertissements: string[]
+}
+
+/** A groundwater sampling sheet's depths, below its measuring point (m). */
+export interface FicheEau {
+  /** Well key (cleOuvrage). */
+  ouvrage: string
+  fichier: string
+  date: string
+  /** Elevation of the measuring point written on the sheet, or null. */
+  repere: number | null
+  /** Sampled interval (the pump's depth twice when the sheet gives one depth), or null. */
+  pompe: { haut: number; bas: number } | null
+  crepine: { haut: number; bas: number } | null
 }
 
 /**
@@ -65,7 +80,7 @@ export interface ProfondeurEau {
   /** Lab file (the campaign's files list it), or the sheet's. */
   fichier: string
   date: string
-  origine: 'nom' | 'pompe'
+  origine: 'nom'
   /** Below ground (nom) or below the measuring point (pompe), m. */
   haut: number
   bas: number
@@ -289,12 +304,17 @@ export function assembler(sources: Source[], pointsDossier: PointRepere[] = []):
         ...Object.entries(l.profondeurs ?? {}).map(([nom, p]): ProfondeurEau => ({ ouvrage: cleOuvrage(nom), fichier: l.fichier, date: l.date, origine: 'nom', haut: p.haut, bas: p.bas })),
         ...(l.niveaux ?? []).map((n): ProfondeurEau => ({ ouvrage: cleOuvrage(n.ouvrage), fichier: l.fichier, date: l.date, origine: 'nom', haut: n.haut, bas: n.bas, valeurs: n.valeurs, nom: n.nom })),
       ]),
-      ...releves.flatMap((r): ProfondeurEau[] =>
-        typeof r.profondeurPompage === 'number' && r.profondeurPompage > 0
-          ? [{ ouvrage: cleOuvrage(r.ouvrage), fichier: r.source, date: r.date, origine: 'pompe', haut: r.profondeurPompage, bas: r.profondeurPompage, repere: r.repere ?? null }]
-          : [],
-      ),
     ],
+    fichesEaux: releves
+      .filter((r) => r.fiche || (typeof r.profondeurPompage === 'number' && r.profondeurPompage > 0))
+      .map((r) => ({
+        ouvrage: cleOuvrage(r.ouvrage),
+        fichier: r.source,
+        date: r.date,
+        repere: r.repere ?? null,
+        pompe: r.prelevement ?? (typeof r.profondeurPompage === 'number' && r.profondeurPompage > 0 ? { haut: r.profondeurPompage, bas: r.profondeurPompage } : null),
+        crepine: r.crepine ?? null,
+      })),
     placements: sources.flatMap((s) => s.placements ?? []),
     avertissements: [...avertissements, ...sources.flatMap((s) => s.avertissements.map((a) => `${s.nom} : ${a}`))],
   }

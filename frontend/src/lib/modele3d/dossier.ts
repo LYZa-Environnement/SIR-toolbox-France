@@ -120,7 +120,7 @@ export function relevesDesFiches(fiches: FicheTerrain[], dateCampagne: string, s
     if (!date) continue
     const terrain: Partial<Record<ParamTerrain, number>> = {}
     for (const [k, v] of Object.entries(x.finale ?? {}) as [ParamTerrain, { valeur: number } | undefined][]) if (v) terrain[k] = v.valeur
-    releves.push({ ouvrage: x.ouvrage || x.onglet, date, profondeur: x.niveauStatique, charge: x.charge, terrain, repere: x.altitudeRepere, profondeurPompage: x.profondeurPompage, source })
+    releves.push({ ouvrage: x.ouvrage || x.onglet, date, profondeur: x.niveauStatique, charge: x.charge, terrain, repere: x.altitudeRepere, profondeurPompage: x.profondeurPompage, prelevement: x.prelevement ?? null, crepine: x.crepine ?? null, fiche: true, source })
   }
   return releves
 }

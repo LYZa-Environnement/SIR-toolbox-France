@@ -89,6 +89,11 @@ export interface Releve {
   repere?: number | null
   /** Depth of the pump (sampling depth) below the measuring point (m), when the sheet gives it. */
   profondeurPompage?: number | null
+  /** Sampled interval and screen written on the sampling sheet, below the measuring point (m). */
+  prelevement?: { haut: number; bas: number } | null
+  crepine?: { haut: number; bas: number } | null
+  /** Read from a sampling sheet (not a history table). */
+  fiche?: boolean
   source: string
 }
 

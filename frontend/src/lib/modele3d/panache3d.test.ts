@@ -26,11 +26,12 @@ describe('panache en profondeur', () => {
       base,
       [
         { ouvrage: a.cle, fichier, date, origine: 'nom', haut: 6, bas: 7 },
-        { ouvrage: b.cle, fichier: 'fiche.xlsx', date, origine: 'pompe', haut: 5, bas: 5, repere: null },
         { ouvrage: a.cle, fichier, date, origine: 'nom', haut: 9, bas: 10, valeurs: { [pce]: { valeur: 3, inferieur: false } }, nom: `${a.nom} (9-10)` },
       ],
       pce,
       campagne,
+      [],
+      [{ ouvrage: b.cle, fichier: 'fiche.xlsx', date, repere: null, pompe: { haut: 5, bas: 5 }, crepine: null }],
     )
     const pa = points.filter((p) => p.cle === a.cle)
     expect(pa.map((p) => [p.origine, p.profHaut, p.profBas])).toEqual([
@@ -78,6 +79,42 @@ describe('bilan des échantillons du panache en volume', () => {
     const p = calculerPanache3D(m, base, [], pce, c.id, 10, null)
     expect(p.campagnesAnalysees).toContain(c.id)
     expect(p.bilan?.length).toBeGreaterThan(2)
+  })
+})
+
+describe('profondeur tirée des fiches de prélèvement', () => {
+  const d = assembler([exemple()])
+  const m = construireModele(d, { sansGeologie: true })
+  const base = d.base!
+  const c = base.campagnes[base.campagnes.length - 1]
+  const pce = base.composes.find((x) => /t[ée]trachloro/i.test(x.nom))!.cle
+  const [a] = m.points.filter((p) => p.crepine && base.resultats.some((r) => r.ouvrage === p.cle && r.compose === pce && r.campagne === c.id))
+  const ligneDe = (b: ReturnType<typeof pointsEau3D>['bilan']) => b.find((l) => l.ouvrage === a.nom)!
+
+  test('la crépine de la fiche passe avant celle du log', () => {
+    const { points } = pointsEau3D(m, base, [], pce, c.id, [], [{ ouvrage: a.cle, fichier: 'f.xlsx', date: c.date, repere: a.zSol, pompe: null, crepine: { haut: 4, bas: 6 } }])
+    const p = points.find((x) => x.cle === a.cle)!
+    expect(p.origine).toBe('crepine-fiche')
+    expect(p.profBas).toBeCloseTo(6)
+  })
+
+  test('la fiche lue est décrite ; une pompe hors de la crépine est signalée', () => {
+    const { bilan } = pointsEau3D(m, base, [], pce, c.id, [], [{ ouvrage: a.cle, fichier: 'f.xlsx', date: c.date, repere: a.zSol, pompe: { haut: 30, bas: 30 }, crepine: null }])
+    const l = ligneDe(bilan)
+    expect(l.detail).toMatch(/profondeur de prélèvement de la fiche/)
+    expect(l.fiche).toMatch(/prélèvement à 30 m/)
+    expect(l.alerte).toMatch(/hors de la crépine/)
+  })
+
+  test('sans fiche, le bilan le dit', () => {
+    expect(ligneDe(pointsEau3D(m, base, [], pce, c.id).bilan).fiche).toMatch(/aucune fiche/)
+  })
+
+  test('le nom et la fiche en désaccord sont signalés', () => {
+    const { bilan } = pointsEau3D(m, base, [{ ouvrage: a.cle, fichier: c.fichiers[0], date: c.date, origine: 'nom', haut: 3, bas: 4 }], pce, c.id, [], [
+      { ouvrage: a.cle, fichier: 'f.xlsx', date: c.date, repere: a.zSol, pompe: { haut: 8, bas: 8 }, crepine: null },
+    ])
+    expect(ligneDe(bilan).alerte).toMatch(/le nom donne de 3 à 4 m, la fiche/)
   })
 })
 
