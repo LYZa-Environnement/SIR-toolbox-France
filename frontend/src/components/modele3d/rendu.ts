@@ -602,7 +602,8 @@ export class Rendu3D {
     }
 
     // Elevation ticks on the south-west edge.
-    const pas = pasRond((z1 - z0) / 5)
+    // At least a centimetre between ticks: a smaller step would not move the value and never end.
+    const pas = Math.max(0.01, pasRond((z1 - z0) / 5))
     for (let z = Math.ceil(z0 / pas) * pas; z <= z1 + 1e-6; z += pas) {
       const div = document.createElement('div')
       div.className = 'm3d-graduation'

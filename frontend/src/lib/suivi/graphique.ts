@@ -69,7 +69,8 @@ function echelleY(valeurs: number[], log: boolean, haut: number, bas: number): E
   }
   const vmax = Math.max(0, ...valeurs)
   const vmin = Math.min(0, ...valeurs)
-  const etendue = vmax - vmin || Math.abs(vmax) || 1
+  // A range lost in the precision of the numbers (equal values): the step would never move the loop.
+  const etendue = vmax - vmin > Math.abs(vmax) * 1e-9 ? vmax - vmin : Math.abs(vmax) || 1
   const pasBrut = etendue / 5
   const p10 = 10 ** Math.floor(Math.log10(pasBrut))
   const pas = [1, 2, 2.5, 5, 10].map((m) => m * p10).find((p) => p >= pasBrut) ?? 10 * p10
