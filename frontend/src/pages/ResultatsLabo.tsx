@@ -21,7 +21,7 @@ import { EnTete } from '../components/Tri'
 import { useTri } from '../lib/tri'
 import { lireFeuilles } from '../lib/fichiers'
 import SelectionSortie from '../components/resultats/SelectionSortie'
-import { decrireEchantillons } from '../lib/resultats/selection'
+import { cleSortie, decrireEchantillons, ouvrageDuNom, typeOuvrage } from '../lib/resultats/selection'
 import { associationAuto } from '../lib/nappe/donnees'
 import { cleOuvrage as cleFiche } from '../lib/nappe/fiches'
 import { dateDepuisNom, datesPrelevement } from '../lib/suivi/dates'
@@ -44,7 +44,7 @@ import { ficheDe, libelleDates, retenir, type FicheGaz, type SourceDebit, type S
 import { evaluerQualite, REFERENCES_QUALITE, syntheseQualite } from '../lib/resultats/qualiteGaz'
 import { PositionsHydrauliques } from '../components/PositionsHydrauliques'
 import { Campagnes, type AutreCampagne, type InfoCampagne } from '../components/Campagnes'
-import { associer, composes, type Campagne, type Ouvrage } from '../lib/resultats/campagnes'
+import { associer, composes, libelleCourt, type Campagne, type Ouvrage } from '../lib/resultats/campagnes'
 import { positionsAuto, type Position } from '../lib/resultats/expert/amontAval'
 import { libelleProfondeur, lireProfondeur, ordonnerParProfondeur } from '../lib/resultats/expert/profondeur'
 import {
@@ -544,9 +544,17 @@ export default function ResultatsLabo() {
 
   /** What goes in the exported tables: the retained samples the user ticked at the Export step. */
   const retenusSortie = useMemo(() => retenus.filter((p) => !horsSortie[p.nom]), [retenus, horsSortie])
+  // Every campaign compared, and the wells of the comparison sheets: only what was ticked.
   const campagnesSortie = useMemo(
-    () => campagnes.map((c, i) => (i === 0 ? { ...c, lecture: { ...c.lecture, points: c.lecture.points.filter((p) => !horsSortie[p.nom]) } } : c)),
+    () => campagnes.map((c, i) => ({ ...c, lecture: { ...c.lecture, points: c.lecture.points.filter((p) => !horsSortie[cleSortie(i, p.nom)]) } })),
     [campagnes, horsSortie],
+  )
+  const ouvragesSortie = useMemo(
+    () =>
+      ouvrages
+        .map((o) => ({ ...o, echantillons: o.echantillons.map((n, i) => (n !== null && !horsSortie[cleSortie(i, n)] ? n : null)) }))
+        .filter((o) => o.echantillons.some((n) => n !== null)),
+    [ouvrages, horsSortie],
   )
   /** Results above their comparison value, by sample (the filter of the Export step). */
   const depassementsParEchantillon = useMemo(() => {
@@ -587,7 +595,7 @@ export default function ResultatsLabo() {
           expert,
           positions: matrice === 'eau' ? positions : undefined,
           facteurAmontAval,
-          campagnes: campagnes.length > 1 ? { campagnes: campagnesSortie, ouvrages, facteur: facteurEvolution, guides: guidesCampagnes } : undefined,
+          campagnes: campagnes.length > 1 ? { campagnes: campagnesSortie, ouvrages: ouvragesSortie, facteur: facteurEvolution, guides: guidesCampagnes } : undefined,
         },
         `Tableau X - Résultats ${libelle}${campagnes.length > 1 ? ' - comparaison campagnes' : ''}${expert ? ' - expert' : ''}.xlsx`,
       )
@@ -727,10 +735,36 @@ export default function ResultatsLabo() {
     }
     return d
   }, [matrice, etatNappe, points])
-  const echantillonsSortie = useMemo(
-    () => decrireEchantillons(retenus, qualifications, matrice === 'eau' ? positions : {}, depassementsParEchantillon, profondeursFiches),
-    [retenus, qualifications, matrice, positions, depassementsParEchantillon, profondeursFiches],
-  )
+  const echantillonsSortie = useMemo(() => {
+    const plusieurs = campagnes.length > 1
+    const principal = decrireEchantillons(retenus, qualifications, matrice === 'eau' ? positions : {}, depassementsParEchantillon, profondeursFiches, {
+      ...(plusieurs ? { libelle: libelleCourt(campagnes[0], 0) } : {}),
+      date: infoPrincipale.date,
+    })
+    if (!plusieurs || !matrice) return principal
+    // The other campaigns' samples (not their blanks and duplicates), their exceedances against the ERM values.
+    const autresListe = campagnes.slice(1).flatMap((c, k) => {
+      const depasse: Record<string, number> = {}
+      if (!sansReference)
+        for (const p of c.lecture.parametres.CM) {
+          const g = valeurGuideEn(matrice, p, { metaux, repere }, p.unite)
+          if (!g) continue
+          for (const pt of c.lecture.points) {
+            const m = c.lecture.valeurs.CM[pt.nom]?.[p.cle]
+            if (m && !m.inferieur && m.valeur !== null && m.valeur > g.valeur) depasse[pt.nom] = (depasse[pt.nom] ?? 0) + 1
+          }
+        }
+      const points = c.lecture.points.filter((p) => !c.controles.includes(p.nom))
+      return decrireEchantillons(points, {}, {}, depasse, {}, { prefixe: `${k + 1}|`, libelle: libelleCourt(c, k + 1), date: c.date })
+    })
+    // One well across the campaigns, as the comparison matches them ("Pz 01" and "PZ1"): named as in the latest file that has it.
+    const groupe = new Map<string, string>()
+    for (const o of ouvrages) {
+      const nom = ouvrageDuNom(o.echantillons.find((n) => n !== null) ?? o.nom)
+      o.echantillons.forEach((n, i) => n !== null && groupe.set(cleSortie(i, n), nom))
+    }
+    return [...principal, ...autresListe].map((e) => (groupe.has(e.cle) ? { ...e, ouvrage: groupe.get(e.cle)!, type: typeOuvrage(groupe.get(e.cle)!) } : e))
+  }, [campagnes, ouvrages, retenus, qualifications, matrice, positions, depassementsParEchantillon, profondeursFiches, infoPrincipale.date, sansReference, metaux, repere])
 
   // ---- Kept in the open dossier: the files read and every entry made on them ----
   const sauve = useMemo(
@@ -1430,6 +1464,8 @@ export default function ResultatsLabo() {
                 onAjouter={ajouterCampagne}
                 onRetirer={(i) => {
                   setAutres((a) => a.filter((_, k) => k !== i - 1))
+                  // The other campaigns' ticks are by rank: they no longer match.
+                  setHorsSortie((h) => Object.fromEntries(Object.entries(h).filter(([k]) => !k.includes('|'))))
                   setOuvragesManuels(null)
                 }}
                 onOuvrages={setOuvragesManuels}
@@ -1699,7 +1735,7 @@ export default function ResultatsLabo() {
                 <input value={sousTitre} onChange={(e) => setSousTitre(e.target.value)} />
               </label>
             </div>
-            {retenus.length > 1 && (
+            {echantillonsSortie.length > 1 && (
               <SelectionSortie
                 echantillons={echantillonsSortie}
                 horsSortie={horsSortie}

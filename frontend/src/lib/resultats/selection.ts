@@ -13,7 +13,11 @@ import type { Point } from './parse.ts'
 import { estControle, LIBELLES_TYPE, type Qualification } from './qualite.ts'
 
 export interface EchantillonSortie {
+  /** Key of the selection: the name in the main campaign, "k|name" in the k-th other one. */
+  cle: string
   nom: string
+  /** The campaign's short label, when several are compared. */
+  campagne?: string
   /** The well or borehole the sample belongs to, from its name. */
   ouvrage: string
   /** The well's kind, from its name's prefix ("PZ", "S", "PA"…). */
@@ -50,18 +54,21 @@ export function decrireEchantillons(
   positions: Record<string, Position> = {},
   depassements: Record<string, number> = {},
   fiches: Record<string, { haut: number; bas: number; note: string }> = {},
+  campagne: { prefixe?: string; libelle?: string; date?: string } = {},
 ): EchantillonSortie[] {
   return points.map((p) => {
     const ouvrage = ouvrageDuNom(p.nom)
     const prof = lireProfondeur(p.nom)
     const q = qualifications[p.nom]
     return {
+      cle: `${campagne.prefixe ?? ''}${p.nom}`,
+      ...(campagne.libelle ? { campagne: campagne.libelle } : {}),
       nom: p.nom,
       ouvrage,
       type: typeOuvrage(ouvrage),
       profondeur: prof ? { haut: prof.haut, bas: prof.bas } : fiches[p.nom] ? { haut: fiches[p.nom].haut, bas: fiches[p.nom].bas } : null,
       origineProfondeur: prof ? 'nom' : (fiches[p.nom]?.note ?? null),
-      date: p.date ?? '',
+      date: p.date || campagne.date || '',
       controle: estControle(q) ? LIBELLES_TYPE[q!.type] : null,
       position: positions[p.nom] ?? null,
       depassements: depassements[p.nom] ?? 0,
@@ -135,3 +142,6 @@ export function parOuvrage(liste: EchantillonSortie[]): { ouvrage: string; echan
       echantillons: [...echantillons].sort((a, b) => (a.profondeur?.haut ?? Infinity) - (b.profondeur?.haut ?? Infinity) || a.date.localeCompare(b.date) || naturel(a.nom, b.nom)),
     }))
 }
+
+/** Key of a sample of the k-th campaign (0: the main one) in the selection. */
+export const cleSortie = (k: number, nom: string) => (k === 0 ? nom : `${k}|${nom}`)

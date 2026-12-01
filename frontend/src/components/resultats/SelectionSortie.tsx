@@ -36,8 +36,8 @@ export default function SelectionSortie({
 
   const visibles = useMemo(() => filtrer(echantillons, f), [echantillons, f])
   const groupes = useMemo(() => parOuvrage(visibles), [visibles])
-  const nSortis = echantillons.filter((e) => !horsSortie[e.nom]).length
-  const nOuvragesSortis = new Set(echantillons.filter((e) => !horsSortie[e.nom]).map((e) => e.ouvrage)).size
+  const nSortis = echantillons.filter((e) => !horsSortie[e.cle]).length
+  const nOuvragesSortis = new Set(echantillons.filter((e) => !horsSortie[e.cle]).map((e) => e.ouvrage)).size
   const nOuvrages = new Set(echantillons.map((e) => e.ouvrage)).size
 
   const mettre = (noms: string[], dedans: boolean) => {
@@ -48,10 +48,10 @@ export default function SelectionSortie({
     }
     onHorsSortie(suite)
   }
-  const nomsVisibles = visibles.map((e) => e.nom)
+  const nomsVisibles = visibles.map((e) => e.cle)
   const garderVisibles = () => {
     const garder = new Set(nomsVisibles)
-    onHorsSortie(Object.fromEntries(echantillons.filter((e) => !garder.has(e.nom)).map((e) => [e.nom, true])))
+    onHorsSortie(Object.fromEntries(echantillons.filter((e) => !garder.has(e.cle)).map((e) => [e.cle, true])))
   }
 
   return (
@@ -174,7 +174,7 @@ export default function SelectionSortie({
           </thead>
           <tbody>
             {groupes.map((g) => {
-              const noms = g.echantillons.map((e) => e.nom)
+              const noms = g.echantillons.map((e) => e.cle)
               const n = noms.filter((x) => !horsSortie[x]).length
               return [
                 <tr key={`o:${g.ouvrage}`} className="selection-sortie__ouvrage">
@@ -194,7 +194,7 @@ export default function SelectionSortie({
                   </td>
                 </tr>,
                 ...(g.echantillons.length > 1 || g.echantillons[0].nom !== g.ouvrage
-                  ? g.echantillons.map((e) => <Ligne key={e.nom} e={e} dehors={!!horsSortie[e.nom]} onChange={(dedans) => mettre([e.nom], dedans)} />)
+                  ? g.echantillons.map((e) => <Ligne key={e.cle} e={e} dehors={!!horsSortie[e.cle]} onChange={(dedans) => mettre([e.cle], dedans)} />)
                   : []),
               ]
             })}
@@ -213,7 +213,7 @@ export default function SelectionSortie({
 }
 
 function Ligne({ e, dehors, onChange }: { e: EchantillonSortie; dehors: boolean; onChange: (dedans: boolean) => void }) {
-  const remarques = [e.controle, e.depassements ? `${e.depassements} dépassement${e.depassements > 1 ? 's' : ''}` : null, e.position ? LIBELLES_POSITION[e.position].toLowerCase() : null].filter(Boolean)
+  const remarques = [e.campagne ? (/^campagne/i.test(e.campagne) ? e.campagne : `campagne du ${e.campagne}`) : null, e.controle, e.depassements ? `${e.depassements} dépassement${e.depassements > 1 ? 's' : ''}` : null, e.position ? LIBELLES_POSITION[e.position].toLowerCase() : null].filter(Boolean)
   return (
     <tr className={dehors ? 'tableau__exclu' : ''}>
       <td>
