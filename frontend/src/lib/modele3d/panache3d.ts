@@ -122,7 +122,12 @@ export function pointsEau3D(
       .sort((a, b) => ecartJours(a.date, c.date) - ecartJours(b.date, c.date))[0] ?? null
   const decrireFiche = (f: FicheEau | null) => {
     if (!f) return 'aucune fiche de prélèvement de cet ouvrage à moins de 20 jours'
-    const lu = [f.pompe ? `prélèvement ${prof(f.pompe.haut, f.pompe.bas)}` : 'pas de profondeur de prélèvement lisible', f.crepine ? `crépine ${prof(f.crepine.haut, f.crepine.bas)}` : null].filter(Boolean)
+    const pompe = f.pompe
+      ? `prélèvement ${prof(f.pompe.haut, f.pompe.bas)}${f.note ? ` (${f.note})` : ''}`
+      : typeof f.sousFond === 'number'
+        ? `pompe à ${nb(f.sousFond)} m du fond (« ${f.note ?? 'fond'} »), profondeur prise sur le log`
+        : 'pas de profondeur de prélèvement lisible'
+    const lu = [pompe, f.crepine ? `crépine ${prof(f.crepine.haut, f.crepine.bas)}` : null].filter(Boolean)
     return `fiche du ${f.date.split('-').reverse().join('/')} : ${lu.join(', ')} sous le repère`
   }
   const fichiers = new Set(c.fichiers)
@@ -152,7 +157,9 @@ export function pointsEau3D(
     const fiche = ficheDe(p.cle)
     // Depths of the sheet are below its measuring point: as elevations.
     const repere = fiche?.repere ?? p.ouvrage?.repere ?? sol
-    const pompeZ = fiche?.pompe ? { haut: repere - fiche.pompe.haut, bas: repere - fiche.pompe.bas } : null
+    // "fond - 1 m" with no well depth on the sheet: the log's depth (below ground) less the offset.
+    const fondLog = typeof fiche?.sousFond === 'number' && p.forage?.profondeur ? sol - p.forage.profondeur + fiche.sousFond : null
+    const pompeZ = fiche?.pompe ? { haut: repere - fiche.pompe.haut, bas: repere - fiche.pompe.bas } : fondLog !== null ? { haut: fondLog, bas: fondLog } : null
     const crepineZ = fiche?.crepine ? { haut: repere - fiche.crepine.haut, bas: repere - fiche.crepine.bas } : p.crepine ? { haut: sol - p.crepine.de, bas: sol - p.crepine.a } : null
     const alertes: string[] = []
     if (pompeZ && crepineZ) {

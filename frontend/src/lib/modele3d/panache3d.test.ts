@@ -110,6 +110,14 @@ describe('profondeur tirée des fiches de prélèvement', () => {
     expect(ligneDe(pointsEau3D(m, base, [], pce, c.id).bilan).fiche).toMatch(/aucune fiche/)
   })
 
+  test('« fond - 1 m » sans profondeur d’ouvrage sur la fiche : la profondeur du log moins 1 m', () => {
+    const b = m.points.find((p) => p.forage?.profondeur && base.resultats.some((r) => r.ouvrage === p.cle && r.compose === pce && r.campagne === c.id))!
+    const { points } = pointsEau3D(m, base, [], pce, c.id, [], [{ ouvrage: b.cle, fichier: 'f.xlsx', date: c.date, repere: null, pompe: null, crepine: null, sousFond: 1, note: 'fond -1m' }])
+    const p = points.find((x) => x.cle === b.cle)!
+    expect(p.origine).toBe('pompe')
+    expect((p.profHaut + p.profBas) / 2).toBeCloseTo(b.forage!.profondeur - 1)
+  })
+
   test('le nom et la fiche en désaccord sont signalés', () => {
     const { bilan } = pointsEau3D(m, base, [{ ouvrage: a.cle, fichier: c.fichiers[0], date: c.date, origine: 'nom', haut: 3, bas: 4 }], pce, c.id, [], [
       { ouvrage: a.cle, fichier: 'f.xlsx', date: c.date, repere: a.zSol, pompe: { haut: 8, bas: 8 }, crepine: null },

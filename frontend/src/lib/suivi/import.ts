@@ -79,7 +79,7 @@ export async function lireFichier(f: File, deja?: { nom: string; grille: import(
       }
       const terrain: Partial<Record<ParamTerrain, number>> = {}
       for (const [k, v] of Object.entries(x.finale) as [ParamTerrain, { valeur: number } | undefined][]) if (v) terrain[k] = v.valeur
-      releves.push({ ouvrage: x.ouvrage || x.onglet, date, profondeur: x.niveauStatique, charge: x.charge, terrain, repere: x.altitudeRepere, profondeurPompage: x.profondeurPompage, prelevement: x.prelevement ?? null, crepine: x.crepine ?? null, fiche: true, source: f.name })
+      releves.push({ ouvrage: x.ouvrage || x.onglet, date, profondeur: x.niveauStatique, charge: x.charge, terrain, repere: x.altitudeRepere, profondeurPompage: x.profondeurPompage, prelevement: x.prelevement ?? null, crepine: x.crepine ?? null, pompeSousFond: x.pompeSousFond ?? null, profondeurOuvrage: x.profondeurOuvrage ?? null, ...(x.notePrelevement ? { notePrelevement: x.notePrelevement } : {}), fiche: true, source: f.name })
     }
     return {
       id,

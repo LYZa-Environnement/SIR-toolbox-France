@@ -47,3 +47,14 @@ describe('filtres de sortie', () => {
     ])
   })
 })
+
+describe('profondeur tirée de la fiche de prélèvement', () => {
+  it('quand le nom n’en donne pas', () => {
+    const [a, b] = decrireEchantillons([{ nom: 'PZ1', libelles: {} }, { nom: 'S1 (1-2)', libelles: {} }], {}, {}, {}, { PZ1: { haut: 8.5, bas: 8.5, note: 'fiche : fond -1m' }, 'S1 (1-2)': { haut: 5, bas: 5, note: 'x' } })
+    expect(a.profondeur).toEqual({ haut: 8.5, bas: 8.5 })
+    expect(a.origineProfondeur).toMatch(/fond -1m/)
+    // The name's depth comes first.
+    expect(b.profondeur).toEqual({ haut: 1, bas: 2 })
+    expect(b.origineProfondeur).toBe('nom')
+  })
+})

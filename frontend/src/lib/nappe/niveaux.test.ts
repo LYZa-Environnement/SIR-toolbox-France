@@ -151,3 +151,37 @@ describe('profondeur de prélèvement sur la fiche', () => {
     expect(f.profondeurPompage).toBeNull()
   })
 })
+
+describe('pompe placée depuis le fond de l’ouvrage', () => {
+  const fiche = (pompe: string, ouvrage: number | string | null = 9.5) =>
+    lireFiche(
+      [
+        ['Piézomètre :', 'Pz7'],
+        ...(ouvrage !== null ? [['Profondeur de l’ouvrage :', ouvrage]] : []),
+        ['Profondeur de pompage :', pompe],
+        ['pH', 'Redox (mV)'],
+        [7, 120],
+      ],
+      'Pz7',
+    )!
+  it.each([
+    ['fond -1m', 8.5],
+    ['Fond - 1 m', 8.5],
+    ['fond-0,5', 9],
+    ['fond - 50 cm', 9],
+    ['1 m au-dessus du fond', 8.5],
+    ['fond', 9.5],
+  ])('« %s » avec un ouvrage de 9,5 m → %s m', (pompe, attendu) => {
+    const f = fiche(pompe)
+    expect(f.profondeurPompage).toBeCloseTo(attendu)
+    expect(f.notePrelevement).toMatch(/ouvrage de 9,5 m/)
+  })
+  it('la profondeur de l’ouvrage écrite avec son unité', () => {
+    expect(fiche('fond -1m', '9,5 m').profondeurPompage).toBeCloseTo(8.5)
+  })
+  it('sans profondeur d’ouvrage sur la fiche : l’écart au fond est gardé', () => {
+    const f = fiche('fond -1m', null)
+    expect(f.profondeurPompage).toBeNull()
+    expect(f.pompeSousFond).toBe(1)
+  })
+})

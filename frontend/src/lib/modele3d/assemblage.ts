@@ -66,6 +66,10 @@ export interface FicheEau {
   /** Sampled interval (the pump's depth twice when the sheet gives one depth), or null. */
   pompe: { haut: number; bas: number } | null
   crepine: { haut: number; bas: number } | null
+  /** Pump placed from the bottom with no well depth on the sheet: the offset (m), for the log's depth. */
+  sousFond?: number | null
+  /** How the sheet gave the sampling depth ("fond - 1 m : ouvrage de 9,5 m − 1 m"). */
+  note?: string
 }
 
 /**
@@ -314,6 +318,8 @@ export function assembler(sources: Source[], pointsDossier: PointRepere[] = []):
         repere: r.repere ?? null,
         pompe: r.prelevement ?? (typeof r.profondeurPompage === 'number' && r.profondeurPompage > 0 ? { haut: r.profondeurPompage, bas: r.profondeurPompage } : null),
         crepine: r.crepine ?? null,
+        ...(typeof r.pompeSousFond === 'number' && !r.prelevement ? { sousFond: r.pompeSousFond } : {}),
+        ...(r.notePrelevement ? { note: r.notePrelevement } : {}),
       })),
     placements: sources.flatMap((s) => s.placements ?? []),
     avertissements: [...avertissements, ...sources.flatMap((s) => s.avertissements.map((a) => `${s.nom} : ${a}`))],

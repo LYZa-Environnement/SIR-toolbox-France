@@ -18,8 +18,10 @@ export interface EchantillonSortie {
   ouvrage: string
   /** The well's kind, from its name's prefix ("PZ", "S", "PA"…). */
   type: string
-  /** Sampled interval below the ground (m), when the name gives it. */
+  /** Sampled interval (m): from the name (below ground), else from the sampling sheet (below its measuring point). */
   profondeur: { haut: number; bas: number } | null
+  /** Where the depth comes from: 'nom', or how the sheet gave it. */
+  origineProfondeur: string | null
   /** Sampling date (ISO) or ''. */
   date: string
   /** Blank or duplicate: its label, else null. */
@@ -47,6 +49,7 @@ export function decrireEchantillons(
   qualifications: Record<string, Qualification>,
   positions: Record<string, Position> = {},
   depassements: Record<string, number> = {},
+  fiches: Record<string, { haut: number; bas: number; note: string }> = {},
 ): EchantillonSortie[] {
   return points.map((p) => {
     const ouvrage = ouvrageDuNom(p.nom)
@@ -56,7 +59,8 @@ export function decrireEchantillons(
       nom: p.nom,
       ouvrage,
       type: typeOuvrage(ouvrage),
-      profondeur: prof ? { haut: prof.haut, bas: prof.bas } : null,
+      profondeur: prof ? { haut: prof.haut, bas: prof.bas } : fiches[p.nom] ? { haut: fiches[p.nom].haut, bas: fiches[p.nom].bas } : null,
+      origineProfondeur: prof ? 'nom' : (fiches[p.nom]?.note ?? null),
       date: p.date ?? '',
       controle: estControle(q) ? LIBELLES_TYPE[q!.type] : null,
       position: positions[p.nom] ?? null,
