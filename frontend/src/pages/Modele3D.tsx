@@ -344,7 +344,10 @@ export default function Modele3D() {
       setFichiers(d.fichiers)
       setAvecExemple(d.avecExemple)
       setExclues(d.exclues)
-      setReglages({ ...REGLAGES_DEFAUT, ...d.reglages, couches: { ...COUCHES_DEFAUT, ...d.reglages?.couches }, hydro: { ...HYDRO_DEFAUT, ...d.reglages?.hydro } })
+      // Only the layers this version knows: settings saved by another version may hold others.
+      const couches = { ...COUCHES_DEFAUT }
+      for (const k of Object.keys(COUCHES_DEFAUT) as (keyof Couches)[]) if (typeof d.reglages?.couches?.[k] === 'boolean') couches[k] = d.reglages.couches[k]
+      setReglages({ ...REGLAGES_DEFAUT, ...d.reglages, couches, hydro: { ...HYDRO_DEFAUT, ...d.reglages?.hydro } })
       setSelection(null)
       setErreurs([])
     },

@@ -1,5 +1,6 @@
 import { Suspense, useEffect } from 'react'
-import { Outlet } from 'react-router-dom'
+import { Outlet, useLocation } from 'react-router-dom'
+import ErreurOutil from './ErreurOutil'
 import BandeauDossier from './dossier/BandeauDossier'
 import Footer from './Footer'
 import Nav from './Nav'
@@ -22,6 +23,7 @@ function Chargement() {
 }
 
 export default function Layout() {
+  const location = useLocation()
   // Files handed to the tools of the open dossier become datasets of the dossier.
   useEffect(() => {
     void demarrer().then(activerInventaire)
@@ -31,9 +33,11 @@ export default function Layout() {
       <Nav />
       <BandeauDossier />
       <main style={{ flex: 1 }}>
-        <Suspense fallback={<Chargement />}>
-          <Outlet />
-        </Suspense>
+        <ErreurOutil key={location.pathname}>
+          <Suspense fallback={<Chargement />}>
+            <Outlet />
+          </Suspense>
+        </ErreurOutil>
       </main>
       <Footer />
       <DepotGlobal />
