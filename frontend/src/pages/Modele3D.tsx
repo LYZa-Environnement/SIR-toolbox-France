@@ -551,8 +551,8 @@ export default function Modele3D() {
   const avalDelimitation = ecoulement?.azimut ?? null
   // The plume as the geology shapes it: stretched along the flow, within the aquifer the wells are screened in.
   const hydro = reglages.hydro
-  const aquifere = useMemo(() => (modele && base ? aquifereDe(modele, base) : null), [modele, base])
-  const masque = useMemo(() => (modele && hydro.limiterAquifere ? masqueAquifere(modele, aquifere) : null), [modele, aquifere, hydro.limiterAquifere])
+  const aquifere = useMemo(() => (modele && base ? mesurer('aquifère', () => aquifereDe(modele, base)) : null), [modele, base])
+  const masque = useMemo(() => (modele && hydro.limiterAquifere ? mesurer('masque de l’aquifère', () => masqueAquifere(modele, aquifere)) : null), [modele, aquifere, hydro.limiterAquifere])
   const optionsPanache = useMemo(
     () => ({ anisotropie: hydro.anisotropie && avalDelimitation !== null ? { azimut: avalDelimitation, rapport: RAPPORT_ANISOTROPIE } : null, garder: masque }),
     [hydro.anisotropie, avalDelimitation, masque],
@@ -639,7 +639,7 @@ export default function Modele3D() {
     if (reglages.panache && pan?.champ && echelleEaux) return Array.from(pan.champ, (v) => couleurChamp(v, echelleEaux))
     return null
   }, [nappe, nappeA, etapeA, comparaisonConc, pan, panA, reglages.probabilite, delimitation, reglages.incertitude, reglages.panache, echelleEaux])
-  const lignesIso = useMemo(() => (nappe?.grille && reglages.couches.isopiezes ? isolignes(nappe.grille, niveauxIsolignes(nappe.grille)) : RIEN), [nappe, reglages.couches.isopiezes])
+  const lignesIso = useMemo(() => (nappe?.grille && reglages.couches.isopiezes ? mesurer('isopièzes', () => isolignes(nappe.grille!, niveauxIsolignes(nappe.grille!))) : RIEN), [nappe, reglages.couches.isopiezes])
   const marqueursEaux = useMemo<MarqueurEaux[]>(() => {
     if (!modele) return []
     const liste: MarqueurEaux[] = []
