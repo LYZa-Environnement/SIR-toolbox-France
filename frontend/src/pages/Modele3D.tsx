@@ -613,7 +613,7 @@ export default function Modele3D() {
   const argsPanache3d = useMemo(
     () =>
       modele && base && donnees && compose && !compose.terrain && campagnePanache3d && reglages.panacheVolume
-        ? ([modele, base, donnees.profondeursEaux, compose.cle, campagnePanache3d, refEaux?.valeur ?? null, nappe?.grille ?? null, reglages.anisotropieVerticale, donnees.placements] as const)
+        ? ([modele, base, donnees.profondeursEaux, compose.cle, campagnePanache3d, refEaux?.valeur ?? null, nappe?.grille ?? null, reglages.anisotropieVerticale, donnees.placements, donnees.fichesEaux] as const)
         : null,
     [modele, base, donnees, compose, campagnePanache3d, reglages.panacheVolume, refEaux, nappe, reglages.anisotropieVerticale],
   )
@@ -1588,8 +1588,8 @@ export default function Modele3D() {
                                               </table>
                                               {panache3d.ignores.length > 0 && <p className="st-note">Sans profondeur connue (ni nom, ni fiche, ni crépine, ni niveau d’eau), non placés : {panache3d.ignores.join(', ')}.</p>}
                                               <p className="st-note">
-                                                Profondeur lue dans le nom de l’échantillon (« MW1 (5-9 m) »), sinon la profondeur de pompage de la fiche de prélèvement, sinon la crépine de l’ouvrage sous la
-                                                nappe.
+                                                Profondeur lue dans le nom de l’échantillon (« MW1 (5-9 m) »), sinon la profondeur de prélèvement de la fiche de prélèvement de la
+                                                campagne, sinon la crépine notée sur la fiche, sinon la crépine du log, sous la nappe.
                                               </p>
                                             </details>
                                             {compose && base && <BilanPanache3D p={panache3d} compose={compose} base={base} campagne={campagnePanache3d} />}
@@ -1943,6 +1943,7 @@ function BilanPanache3D({ p, compose, base, campagne }: { p: Panache3D; compose:
   const bilan = p.bilan ?? []
   const libelle = (id: string) => base.campagnes.find((c) => c.id === id)?.libelle ?? id
   const nUtilises = bilan.filter((l) => l.statut === 'utilise').length
+  const nAlertes = bilan.filter((l) => l.alerte).length
   const parStatut = new Map<LigneBilan3D['statut'], number>()
   for (const l of bilan) parStatut.set(l.statut, (parStatut.get(l.statut) ?? 0) + 1)
   const autres = (p.campagnesAnalysees ?? []).filter((c) => c !== campagne)
@@ -1950,10 +1951,10 @@ function BilanPanache3D({ p, compose, base, campagne }: { p: Panache3D; compose:
   const texte = [
     `Panache en volume — ${compose.nom} — campagne ${campagne ? libelle(campagne) : '?'}`,
     `${nUtilises} échantillon(s) utilisé(s) sur ${bilan.length}`,
-    ...bilan.map((l) => `${l.echantillon}\t${l.ouvrage ?? '—'}\t${l.valeur ?? '—'}\t${LIBELLES_STATUT_3D[l.statut]}\t${l.detail}\t${l.fichier}`),
+    ...bilan.map((l) => [l.echantillon, l.ouvrage ?? '—', l.valeur ?? '—', LIBELLES_STATUT_3D[l.statut], l.detail, l.fiche ?? '', l.alerte ? `À vérifier : ${l.alerte}` : '', l.fichier].join('\t')),
   ].join('\n')
   return (
-    <details className="sous-volet" open={nUtilises < 3}>
+    <details className="sous-volet" open={nUtilises < 3 || nAlertes > 0}>
       <summary>
         Bilan des échantillons : {nUtilises} utilisé{nUtilises > 1 ? 's' : ''} sur {bilan.length}
         {nUtilises < 3 ? ' (il en faut au moins 3 pour le krigeage)' : ''}
@@ -1965,7 +1966,10 @@ function BilanPanache3D({ p, compose, base, campagne }: { p: Panache3D; compose:
         </p>
       ) : (
         <>
-          <p className="st-note">{[...parStatut.entries()].map(([s, n]) => `${n} ${LIBELLES_STATUT_3D[s]}`).join(' · ')}</p>
+          <p className="st-note">
+            {[...parStatut.entries()].map(([s, n]) => `${n} ${LIBELLES_STATUT_3D[s]}`).join(' · ')}
+            {nAlertes > 0 && ` · ${nAlertes} à vérifier`}
+          </p>
           <table className="tableau">
             <thead>
               <tr>
@@ -1973,6 +1977,7 @@ function BilanPanache3D({ p, compose, base, campagne }: { p: Panache3D; compose:
                 <th>Ouvrage</th>
                 <th>Résultat</th>
                 <th>Prise en compte</th>
+                <th>Fiche de prélèvement</th>
               </tr>
             </thead>
             <tbody>
@@ -1984,7 +1989,9 @@ function BilanPanache3D({ p, compose, base, campagne }: { p: Panache3D; compose:
                   <td>
                     <strong>{LIBELLES_STATUT_3D[l.statut]}</strong>
                     {l.detail ? ` : ${l.detail}` : ''}
+                    {l.alerte && <span className="m3d-alerte"> ⚠ À vérifier : {l.alerte}</span>}
                   </td>
+                  <td>{l.fiche ?? '—'}</td>
                 </tr>
               ))}
             </tbody>
