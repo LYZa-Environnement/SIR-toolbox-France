@@ -1,3 +1,4 @@
+import { CLASSES_PANACHE3D, seuilClasse, type Panache3D } from '../../lib/modele3d/panache3d'
 import { COULEUR_NQ, RAMPE, type Echelle } from '../../lib/modele3d/couleurs'
 import { FILIERES, ORDRE_FILIERES } from '../../lib/modele3d/filieres'
 import { fr } from '../../lib/modele3d/format'
@@ -26,7 +27,7 @@ export default function Legende(p: {
   enveloppe: { volume: number } | null
   seuil: number | null
   /** Groundwater plume in depth: its threshold and volume. */
-  panache3d?: { seuil: number | null; volume: number; unite: string } | null
+  panache3d?: { panache: Panache3D; unite: string } | null
   /** Buildings shown, by use, or null. */
   usages: [CategorieUsage, number][] | null
   /** Some buildings have a secondary use (their roof). */
@@ -166,16 +167,24 @@ export default function Legende(p: {
               </ul>
             </div>
           )}
-          {p.panache3d?.seuil && p.panache3d.volume > 0 && (
+          {p.panache3d?.panache.seuil && (p.panache3d.panache.volumes ?? []).some((v) => v > 0) && (
             <div className="m3d-legende__bloc">
               <strong>Panache en volume (eaux)</strong>
-              <div>
-                <span className="m3d-pastille" style={{ background: '#f6a46c' }} aria-hidden="true" /> ≥ {fr(p.panache3d.seuil)} {p.panache3d.unite}
-              </div>
-              <div>
-                <span className="m3d-pastille" style={{ background: '#c0461c' }} aria-hidden="true" /> ≥ {fr(p.panache3d.seuil * 10)} {p.panache3d.unite}
-              </div>
-              <span className="st-note">{fr(p.panache3d.volume)} m³ d’aquifère, à la profondeur des prélèvements</span>
+              {CLASSES_PANACHE3D.filter((c) => (p.panache3d!.panache.volumes?.[c.niveau] ?? 0) > 0).map((c) => (
+                <div key={c.niveau}>
+                  <span className="m3d-pastille" style={{ background: c.couleur }} aria-hidden="true" /> ≥ {fr(seuilClasse(p.panache3d!.panache, c.niveau)!)} {p.panache3d!.unite} · {c.nom}{' '}
+                  <small>({fr(p.panache3d!.panache.volumes![c.niveau])} m³)</small>
+                </div>
+              ))}
+              {p.panache3d.panache.source && (
+                <span className="st-note" style={{ display: 'block' }}>
+                  Source potentielle : le cœur du panache, au moins un tiers de la plus forte concentration estimée, autour du maximum mesuré ({fr(p.panache3d.panache.source.max)} {p.panache3d.unite} à{' '}
+                  {p.panache3d.panache.source.ouvrage}, {p.panache3d.panache.source.profondeur}).
+                </span>
+              )}
+              <span className="st-note" style={{ display: 'block' }}>
+                {fr(p.panache3d.panache.volume)} m³ d’aquifère au-dessus de la valeur, à la profondeur des prélèvements. Boules : les prélèvements, dans la couleur de leur classe.
+              </span>
             </div>
           )}
           {p.enveloppe && p.seuil && (

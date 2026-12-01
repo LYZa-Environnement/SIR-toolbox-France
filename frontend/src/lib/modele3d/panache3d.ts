@@ -224,12 +224,45 @@ export function pointsEau3D(
   return { points, ignores, bilan }
 }
 
+/**
+ * Classes of the plume in depth, from the widest extent to the potential source: a tenth of the
+ * comparison value (where the contamination still shows), the value, ten and a hundred times it,
+ * then the potential source — the plume's core, within a third of the highest estimate.
+ */
+export const CLASSES_PANACHE3D = [
+  { niveau: 1, facteur: 0.1, couleur: '#efd98a', opacite: 0.16, nom: 'étendue élargie' },
+  { niveau: 2, facteur: 1, couleur: '#f4a259', opacite: 0.3, nom: 'au-dessus de la valeur' },
+  { niveau: 3, facteur: 10, couleur: '#e2672f', opacite: 0.42, nom: 'au-dessus de 10 fois la valeur' },
+  { niveau: 4, facteur: 100, couleur: '#b8302a', opacite: 0.58, nom: 'au-dessus de 100 fois la valeur' },
+  { niveau: 5, facteur: null, couleur: '#5c1230', opacite: 0.82, nom: 'source potentielle' },
+] as const
+
+/** The lower bound of a class (in the compound's unit), or null. */
+export function seuilClasse(p: Pick<Panache3D, 'seuil' | 'source'>, niveau: number): number | null {
+  const c = CLASSES_PANACHE3D.find((x) => x.niveau === niveau)
+  if (!c || !p.seuil) return null
+  return c.facteur === null ? (p.source?.seuil ?? null) : p.seuil * c.facteur
+}
+
+/** The class of a concentration (0: below the widest extent). */
+export function classeConcentration3D(p: Pick<Panache3D, 'seuil' | 'source'>, valeur: number): number {
+  if (!p.seuil) return 0
+  if (p.source && valeur >= p.source.seuil && valeur >= p.seuil) return 5
+  for (const c of [...CLASSES_PANACHE3D].reverse()) if (c.facteur !== null && valeur >= p.seuil * c.facteur) return c.niveau
+  return 0
+}
+
 export interface Panache3D {
-  /** By block: 0 below the threshold or not estimated, 1 at or above it, 2 at or above ten times it. */
+  /** By block: its class (CLASSES_PANACHE3D), 0 below the widest extent or not estimated. */
   valeurs: Uint8Array
+  /** Blocks at or above the threshold (class 2 and up). */
   blocs: number
   /** Volume of aquifer at or above the threshold (m³). */
   volume: number
+  /** Volume of each class (m³), by class number. */
+  volumes?: number[]
+  /** The potential source: blocks within a third of the highest estimate (`seuil`), and the highest result measured. */
+  source?: { seuil: number; max: number; ouvrage: string; profondeur: string } | null
   seuil: number | null
   points: PointEau3D[]
   /** Wells sampled whose depth cannot be told (no name depth, sheet, screen or water level). */
@@ -254,8 +287,15 @@ export function panache3d(m: Modele, pts: PointEau3D[], seuil: number | null, na
   const valeurs = new Uint8Array(g.nx * g.ny * g.nz)
   const quantifies = pts.filter((p) => !p.inferieur)
   const s = seuil && seuil > 0 ? seuil : quantifies.length ? Math.min(...quantifies.map((p) => p.valeur)) : null
-  const vide: Panache3D = { valeurs, blocs: 0, volume: 0, seuil: s, points: pts, ignores, methode: 'idw', variogramme: null, anisotropie }
-  if (!pts.length || !s || !quantifies.some((p) => p.valeur >= s)) return vide
+  // The highest result: the potential source, when above the threshold.
+  const plusFort = quantifies.reduce<PointEau3D | null>((a, p) => (!a || p.valeur > a.valeur ? p : a), null)
+  const nbFr = (v: number) => v.toLocaleString('fr-FR', { maximumFractionDigits: 1 })
+  const source =
+    s && plusFort && plusFort.valeur >= s
+      ? { seuil: plusFort.valeur, max: plusFort.valeur, ouvrage: m.points.find((x) => x.cle === plusFort.cle)?.nom ?? plusFort.nom, profondeur: plusFort.profHaut === plusFort.profBas ? `${nbFr(plusFort.profHaut)} m` : `${nbFr(plusFort.profHaut)}–${nbFr(plusFort.profBas)} m` }
+      : null
+  const vide: Panache3D = { valeurs, blocs: 0, volume: 0, volumes: [0, 0, 0, 0, 0, 0], source, seuil: s, points: pts, ignores, methode: 'idw', variogramme: null, anisotropie }
+  if (!pts.length || !s || !quantifies.some((p) => p.valeur >= s / 10)) return vide
 
   // One datum per well and depth (the mean of duplicates): a singular system otherwise.
   const parPosition = new Map<string, { x: number; y: number; z: number; v: number[] }>()
@@ -298,7 +338,10 @@ export function panache3d(m: Modele, pts: PointEau3D[], seuil: number | null, na
   const marge = 3
   const dedans = predicatEmprise(m)
   const ls = Math.log10(s)
-  const ls10 = ls + 1
+  // First the estimates (log10), then the classes: the source is read on the estimated field.
+  const estimes = new Float32Array(valeurs.length).fill(Number.NaN)
+  let vMax = -Infinity
+  const compte = [0, 0, 0, 0, 0, 0]
   let n = 0
   for (let j = 0; j < g.ny; j++) {
     const y = g.y0 + (j + 0.5) * g.dy
@@ -316,14 +359,26 @@ export function panache3d(m: Modele, pts: PointEau3D[], seuil: number | null, na
         const z = g.z0 + (k + 0.5) * g.dz
         if (z > haut || z < bas) continue
         const v = estimer(x, y, z)
-        if (v >= ls) {
-          valeurs[indexBloc(g, i, j, k)] = v >= ls10 ? 2 : 1
-          n++
-        }
+        if (v < ls - 1) continue
+        estimes[indexBloc(g, i, j, k)] = v
+        if (v > vMax) vMax = v
       }
     }
   }
-  return { valeurs, blocs: n, volume: n * g.dx * g.dy * g.dz, seuil: s, points: pts, ignores, methode, variogramme, anisotropie }
+  // The potential source: within half an order of magnitude of the highest estimate (a third of
+  // it), when that is above the threshold — the hottest part of the plume, around the highest result.
+  const lsSource = source && vMax >= ls ? Math.max(ls, vMax - 0.5) : Infinity
+  if (source) source.seuil = Number.isFinite(lsSource) ? Number((10 ** lsSource).toPrecision(3)) : source.seuil
+  for (let q = 0; q < estimes.length; q++) {
+    const v = estimes[q]
+    if (Number.isNaN(v)) continue
+    const niveau = v >= lsSource ? 5 : v >= ls + 2 ? 4 : v >= ls + 1 ? 3 : v >= ls ? 2 : 1
+    valeurs[q] = niveau
+    compte[niveau]++
+    if (niveau >= 2) n++
+  }
+  const v1 = g.dx * g.dy * g.dz
+  return { valeurs, blocs: n, volume: n * v1, volumes: compte.map((c) => c * v1), source, seuil: s, points: pts, ignores, methode, variogramme, anisotropie }
 }
 
 /**
