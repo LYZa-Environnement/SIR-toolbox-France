@@ -220,7 +220,10 @@ function Ligne({ e, dehors, onChange }: { e: EchantillonSortie; dehors: boolean;
         <input type="checkbox" aria-label={`Sortir l’échantillon ${e.nom}`} checked={!dehors} onChange={(ev) => onChange(ev.target.checked)} />
       </td>
       <td className="selection-sortie__echantillon">{e.nom}</td>
-      <td>{e.profondeur ? (e.profondeur.haut === e.profondeur.bas ? `${fr(e.profondeur.haut)} m` : `${fr(e.profondeur.haut)} – ${fr(e.profondeur.bas)} m`) : '—'}</td>
+      <td title={e.origineProfondeur && e.origineProfondeur !== 'nom' ? e.origineProfondeur : undefined}>
+        {e.profondeur ? (e.profondeur.haut === e.profondeur.bas ? `${fr(e.profondeur.haut)} m` : `${fr(e.profondeur.haut)} – ${fr(e.profondeur.bas)} m`) : '—'}
+        {e.origineProfondeur && e.origineProfondeur !== 'nom' && <small> (fiche)</small>}
+      </td>
       <td>{dateFr(e.date)}</td>
       <td>{remarques.join(' · ')}</td>
     </tr>

@@ -30,8 +30,10 @@ export interface Colonne {
   id: string
   libelle: string
   date: string
-  /** Depth of the sample on the well or borehole (m), when its name gives it. */
+  /** Depth of the sample on the well or borehole (m): from its name, else from its sampling sheet. */
   profondeur?: { haut: number; bas: number }
+  /** The depth comes from the sampling sheet (below its measuring point): how it was read. */
+  profondeurFiche?: string
 }
 
 export interface Tableau {
@@ -132,6 +134,8 @@ export async function chargerOuvrage(nom: string, jeux: JeuDonnees[], place: Map
   const guideDe = (m: 'eau' | 'sol' | 'air', p: Parametre) => valeurGuideEn(m, p, ctx, p.unite)
   // Read in the worker: the card never freezes the page.
   const { lire: lireAuLoin } = await import('../lecture/lire.ts')
+  // Sampling depths of the well's sheets, for the samples whose name gives none.
+  const prelevements: { date: string; haut: number; bas: number; note: string }[] = []
   for (const j of fichiers) {
     try {
       const f = await lire(j)
@@ -146,7 +150,11 @@ export async function chargerOuvrage(nom: string, jeux: JeuDonnees[], place: Map
       }
       if (j.type !== 'labo' && j.type !== 'fiches' && j.type !== 'historique') continue
       const lu = await lireAuLoin('lireFichierSuivi', f)
-      for (const r of lu.releves) if (estDuPoint(j, r.ouvrage)) d.niveaux.push({ date: r.date, profondeur: r.profondeur, charge: r.charge, source: j.fichier })
+      for (const r of lu.releves) {
+        if (!estDuPoint(j, r.ouvrage)) continue
+        d.niveaux.push({ date: r.date, profondeur: r.profondeur, charge: r.charge, source: j.fichier })
+        if (r.prelevement) prelevements.push({ date: r.date, ...r.prelevement, note: r.notePrelevement ?? `fiche du ${r.date.split('-').reverse().join('/')}` })
+      }
       const c = place.get(j.id)
       for (const lot of lu.lots) {
         const id = j.type === 'historique' ? (lot.date || lot.libelle || j.id) : c && c !== SITE ? c : lot.date || j.id
@@ -166,6 +174,17 @@ export async function chargerOuvrage(nom: string, jeux: JeuDonnees[], place: Map
     } catch (e) {
       d.erreurs.push(`${j.fichier} : ${(e as Error).message}`)
     }
+  }
+  // Water samples without a depth in their name: the sheet of the well within 20 days of the sample.
+  const jours = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) / 86_400_000
+  const nb = (v: number) => v.toLocaleString('fr-FR', { maximumFractionDigits: 2 })
+  for (const c of d.eaux.colonnes) {
+    if (c.profondeur || !c.date) continue
+    const f = prelevements.filter((x) => x.date && jours(x.date, c.date) <= 20).sort((a, b) => jours(a.date, c.date) - jours(b.date, c.date))[0]
+    if (!f) continue
+    c.profondeur = { haut: f.haut, bas: f.bas }
+    c.profondeurFiche = f.note
+    c.libelle = `${f.haut === f.bas ? `à ${nb(f.haut)} m` : `${nb(f.haut)}–${nb(f.bas)} m`} (fiche) · ${c.libelle}`
   }
   // By date, then from the top down; soils from the top down first (a profile), then by date.
   const parDate = (a: Colonne, b: Colonne) => (a.date || a.id).localeCompare(b.date || b.id)

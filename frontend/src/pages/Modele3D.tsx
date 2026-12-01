@@ -30,7 +30,7 @@ import { lireSourcesDossier } from '../lib/modele3d/dossier'
 import { arreterDiagnostic, demarrerDiagnostic, etape as mesurer, etapeAsync, noter } from '../lib/diagnostic'
 import { lire as lireAuLoin } from '../lib/lecture/lire'
 import type { Base } from '../lib/suivi/modele'
-import { LIBELLES_ORIGINE_PROFONDEUR, LIBELLES_STATUT_3D, type LigneBilan3D, type Panache3D } from '../lib/modele3d/panache3d'
+import { CLASSES_PANACHE3D, LIBELLES_ORIGINE_PROFONDEUR, LIBELLES_STATUT_3D, seuilClasse, type LigneBilan3D, type Panache3D } from '../lib/modele3d/panache3d'
 import type { Proposition } from '../lib/modele3d/delimitation'
 import { aquifereDe, HYDRO_DEFAUT, hypothesesDe, masqueAquifere, RAPPORT_ANISOTROPIE, type ReglagesHydro } from '../lib/modele3d/hydrogeologie'
 import { exemple } from '../lib/modele3d/exemple'
@@ -953,8 +953,14 @@ export default function Modele3D() {
         return b ? [USAGES[b.categorie].libelle, b.secondaire ? `et ${USAGES[b.secondaire].libelle.toLowerCase()}` : '', b.logements ? `${b.logements} logement${b.logements > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ') : 'Bâtiment'
       }
       if (s.type === 'enveloppe') return parametreSol && seuil ? `${parametreSol.nom} ≥ ${fr(seuil)} ${parametreSol.unite} (interpolé)` : ''
-      if (s.type === 'panache3d')
-        return compose && panache3d?.seuil ? `${compose.nom} ≥ ${fr(s.niveau === 2 ? panache3d.seuil * 10 : panache3d.seuil)} ${compose.unite} à ${fr(s.z)} m${modele?.relatif ? '' : ' NGF'} (panache en volume)` : ''
+      if (s.type === 'panache3d') {
+        const bas = panache3d ? seuilClasse(panache3d, s.niveau) : null
+        return compose && bas !== null ? `${compose.nom} ≥ ${fr(bas)} ${compose.unite} à ${fr(s.z)} m${modele?.relatif ? '' : ' NGF'} (panache en volume : ${CLASSES_PANACHE3D[s.niveau - 1]?.nom})` : ''
+      }
+      if (s.type === 'prelevement3d') {
+        const pt = panache3d?.points[s.index]
+        return pt && compose ? `${pt.nom} : ${pt.inferieur ? '< ' : ''}${fr(pt.valeur)} ${compose.unite}, de ${fr(pt.profHaut)} à ${fr(pt.profBas)} m sous le sol (${LIBELLES_ORIGINE_PROFONDEUR[pt.origine]})` : ''
+      }
       if (s.type === 'proposition') {
         const x = delimitation?.propositions.find((p) => p.rang === s.rang)
         return x ? `N${x.rang} · emplacement proposé${x.probabilite !== null ? ` · dépassement probable à ${Math.round(x.probabilite * 100)} %` : ''}` : ''
@@ -1296,7 +1302,7 @@ export default function Modele3D() {
                         echelleSol={echelleSol}
                         gaz={reglages.couches.gaz ? parametreGaz : null}
                         echelleGaz={echelleGaz}
-                        panache3d={reglages.panacheVolume && reglages.couches.panache3d && panache3d && compose ? { seuil: panache3d.seuil, volume: panache3d.volume, unite: compose.unite } : null}
+                        panache3d={reglages.panacheVolume && reglages.couches.panache3d && panache3d && compose ? { panache: panache3d, unite: compose.unite } : null}
                         filieres={reglages.couches.filieres && !!filieres}
                         pid={reglages.couches.pid && pid.length > 0}
                         enveloppe={reglages.enveloppe ? (enveloppe ?? null) : null}
@@ -1338,6 +1344,7 @@ export default function Modele3D() {
                           batiments={ciblesCourantes?.batiments ?? RIEN}
                           propositions={delimitation?.propositions ?? AUCUNE_PROPOSITION}
                           referenceEaux={refEaux?.valeur ?? null}
+                          panache3d={reglages.panacheVolume ? panache3d : null}
                           virtuel={virtuel}
                           lienLog={lienLog}
                           surFermer={() => setSelection(null)}
@@ -1554,7 +1561,11 @@ export default function Modele3D() {
                                           <>
                                             <p className="st-note">
                                               {panache3d.blocs
-                                                ? <>Volume d’aquifère au-dessus de {fr(panache3d.seuil)} {compose.unite} : <strong>{fr(panache3d.volume)} m³</strong> (en clair ; au-dessus de dix fois, en foncé). </>
+                                                ? <>
+                                                    Volume d’aquifère au-dessus de {fr(panache3d.seuil)} {compose.unite} : <strong>{fr(panache3d.volume)} m³</strong>. Couleurs du dixième de la valeur (étendue élargie, très clair) à
+                                                    cent fois la valeur, puis la source potentielle en foncé
+                                                    {panache3d.source ? ` (au moins ${fr(panache3d.source.seuil)} ${compose.unite}, autour du maximum mesuré : ${fr(panache3d.source.max)} ${compose.unite} à ${panache3d.source.ouvrage}, ${panache3d.source.profondeur})` : ''}.{' '}
+                                                  </>
                                                 : `Aucun bloc au-dessus de ${panache3d.seuil ? `${fr(panache3d.seuil)} ${compose.unite}` : 'la valeur de comparaison'} à cette date. `}
                                               {panache3d.methode === 'krigeage' ? 'Krigeage ordinaire en 3D' : 'Inverse distance en 3D'} du logarithme des concentrations, dans la zone saturée, à quelques mètres au plus des
                                               profondeurs prélevées : un ordre de grandeur pour orienter les investigations, pas une cubature.

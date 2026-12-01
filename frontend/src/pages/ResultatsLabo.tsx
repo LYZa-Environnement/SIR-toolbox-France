@@ -22,6 +22,8 @@ import { useTri } from '../lib/tri'
 import { lireFeuilles } from '../lib/fichiers'
 import SelectionSortie from '../components/resultats/SelectionSortie'
 import { decrireEchantillons } from '../lib/resultats/selection'
+import { associationAuto } from '../lib/nappe/donnees'
+import { cleOuvrage as cleFiche } from '../lib/nappe/fiches'
 import { dateDepuisNom, datesPrelevement } from '../lib/suivi/dates'
 import ZoneDepot from '../components/ZoneDepot'
 import { acronyme } from '../lib/resultats/acronymes'
@@ -560,10 +562,6 @@ export default function ResultatsLabo() {
     }
     return d
   }, [lecture, conversion, sansReference, guides])
-  const echantillonsSortie = useMemo(
-    () => decrireEchantillons(retenus, qualifications, matrice === 'eau' ? positions : {}, depassementsParEchantillon),
-    [retenus, qualifications, matrice, positions, depassementsParEchantillon],
-  )
 
   async function exporter(expert: boolean) {
     if (!lecture || !matrice) return
@@ -718,6 +716,21 @@ export default function ResultatsLabo() {
   /** What Conditions de la nappe holds (sheets read, entries), for the dossier. */
   const [etatNappe, setEtatNappe] = useState<EtatNappe | null>(null)
   const [restaurationNappe, setRestaurationNappe] = useState<{ n: number; etat: EtatNappe } | null>(null)
+  /** Groundwater: each sample's sampling depth from its sampling sheet (as Conditions de la nappe matches them). */
+  const profondeursFiches = useMemo(() => {
+    const d: Record<string, { haut: number; bas: number; note: string }> = {}
+    if (matrice !== 'eau' || !etatNappe?.fiches.length) return d
+    for (const p of points) {
+      const cle = etatNappe.association[p.nom] ?? associationAuto(p.nom, etatNappe.fiches)
+      const f = etatNappe.fiches.find((x) => cleFiche(x.ouvrage) === cle)
+      if (f?.prelevement) d[p.nom] = { ...f.prelevement, note: f.notePrelevement ? `fiche : ${f.notePrelevement}` : 'fiche de prélèvement' }
+    }
+    return d
+  }, [matrice, etatNappe, points])
+  const echantillonsSortie = useMemo(
+    () => decrireEchantillons(retenus, qualifications, matrice === 'eau' ? positions : {}, depassementsParEchantillon, profondeursFiches),
+    [retenus, qualifications, matrice, positions, depassementsParEchantillon, profondeursFiches],
+  )
 
   // ---- Kept in the open dossier: the files read and every entry made on them ----
   const sauve = useMemo(

@@ -42,7 +42,7 @@ function TableauResultats({ titre, t, seulementQuantifies }: { titre: string; t:
               <th scope="col">Composé</th>
               <th scope="col">Comparaison</th>
               {t.colonnes.map((c) => (
-                <th key={c.id} scope="col" className="dos-nombre">
+                <th key={c.id} scope="col" className="dos-nombre" title={c.profondeurFiche ? `Profondeur de prélèvement d’après la fiche : ${c.profondeurFiche}` : undefined}>
                   {c.libelle}
                 </th>
               ))}
