@@ -12,6 +12,7 @@
  * Rendering happens on demand (a camera move, a change), not in a loop.
  */
 
+import { marquer } from '../../lib/diagnostic'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { CSS2DObject, CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js'
@@ -277,9 +278,9 @@ export class Rendu3D {
     if (this.demande) return
     this.demande = requestAnimationFrame(() => {
       this.demande = 0
-      this.renderer.render(this.scene, this.camera)
-      this.etiquettes.render(this.scene, this.camera)
-      this.desencombrer()
+      marquer('dessin 3D', () => this.renderer.render(this.scene, this.camera))
+      marquer('étiquettes 3D', () => this.etiquettes.render(this.scene, this.camera))
+      marquer('désencombrement des étiquettes', () => this.desencombrer())
       this.majEchelle()
     })
   }

@@ -28,7 +28,8 @@ import { centreBatiment, centrePoints, positionHydraulique, schemaConceptuel, sc
 import type { Systeme } from '../lib/modele3d/coordonnees'
 import { couleurChamp, couleurValeur, etendue, type Echelle } from '../lib/modele3d/couleurs'
 import { lireSourcesDossier } from '../lib/modele3d/dossier'
-import { sourceDeFichier } from '../lib/modele3d/fichiers'
+import { arreterDiagnostic, demarrerDiagnostic, etape as mesurer, etapeAsync, noter } from '../lib/diagnostic'
+import { lire as lireAuLoin } from '../lib/lecture/lire'
 import type { Proposition } from '../lib/modele3d/delimitation'
 import { aquifereDe, HYDRO_DEFAUT, hypothesesDe, masqueAquifere, RAPPORT_ANISOTROPIE, type ReglagesHydro } from '../lib/modele3d/hydrogeologie'
 import { exemple } from '../lib/modele3d/exemple'
@@ -280,7 +281,15 @@ const VERDICTS = {
   'aucun-depassement': { couleur: '#b8c2c0', libelle: 'sans dépassement' },
 } as const
 
+/** The journal of this opening of the page (Diagnostic page), started before the first render's work. */
+function ouvrirJournal() {
+  demarrerDiagnostic('Modèle 3D')
+  return true
+}
+
 export default function Modele3D() {
+  useState(ouvrirJournal)
+  useEffect(() => arreterDiagnostic, [])
   const [fichiers, setFichiers] = useState<Source[]>([])
   const [avecExemple, setAvecExemple] = useState(false)
   const [exclues, setExclues] = useState<string[]>([])
@@ -312,7 +321,7 @@ export default function Modele3D() {
   useEffect(() => {
     if (!repertoire) return
     let actif = true
-    lireSourcesDossier(repertoire)
+    etapeAsync('lecture des données du dossier', () => lireSourcesDossier(repertoire), (l) => `${l.sources.length} sources, ${l.erreurs.length} erreurs`)
       .then((l) => {
         if (actif) setLu((avant) => (avant && avant.repertoire === repertoire && avant.signature === l.signature ? { ...avant, demande } : { repertoire, demande, ...l }))
       })
@@ -359,7 +368,24 @@ export default function Modele3D() {
     () => [...sourcesDossier.filter((s) => !exclues.includes(s.id)), ...(sourceExemple ? [sourceExemple] : []), ...fichiers],
     [sourcesDossier, exclues, sourceExemple, fichiers],
   )
-  const donnees = useMemo(() => (sources.length ? assembler(sources, pointsDossier) : null), [sources, pointsDossier])
+  const donnees = useMemo(
+    () =>
+      sources.length
+        ? mesurer(
+            'assemblage des données',
+            () => assembler(sources, pointsDossier),
+            () => `${sources.length} sources, ${pointsDossier.length} points du dossier`,
+          )
+        : null,
+    [sources, pointsDossier],
+  )
+  useEffect(() => {
+    if (donnees)
+      noter(
+        'données assemblées',
+        `${donnees.forages.length} forages, ${donnees.base?.ouvrages.length ?? 0} ouvrages d’eau, ${donnees.base?.resultats.length ?? 0} résultats d’eaux, ${donnees.base?.composes.length ?? 0} composés, ${donnees.parametresSol.length} paramètres de sols, ${donnees.gaz.length} mesures de gaz`,
+      )
+  }, [donnees])
   // The parcels of the dossier's site (Lambert 93); else those of a source (the example's).
   const parcellesSite = useMemo(
     () => (siteDossier?.emprise ? ringsOfGeometry(siteDossier.emprise).map((a) => a.map(([lon, lat]) => toLambert93(lat, lon) as [number, number])) : undefined),
@@ -372,7 +398,7 @@ export default function Modele3D() {
   )
   const presente = !!donnees && (donnees.forages.length > 0 || (donnees.base?.ouvrages.length ?? 0) > 0)
   // Extent and system first, without the geology (fast, in place): the relief to fetch depends on them.
-  const apercu = useMemo(() => (presente ? construireModele(donnees!, { ...optionsBase, sansGeologie: true }) : null), [presente, donnees, optionsBase])
+  const apercu = useMemo(() => (presente ? mesurer('aperçu du modèle (emprise)', () => construireModele(donnees!, { ...optionsBase, sansGeologie: true })) : null), [presente, donnees, optionsBase])
   // The example's elevations are made up: IGN's relief of the real place under it would not match them.
   const avecMnt = sources.some((x) => x.origine !== 'exemple')
   const cleEmprise = apercu?.georef
@@ -493,7 +519,8 @@ export default function Modele3D() {
   }, [base, corrections])
   const cleCompose = reglages.compose === null ? composeAuto : reglages.compose || null
   const compose = base?.composes.find((c) => c.cle === cleCompose) ?? null
-  const refEaux = compose && corrections ? reference(compose, corrections) : null
+  // Memoised: a new object at each render would start the calculations that depend on it again, endlessly.
+  const refEaux = useMemo(() => (compose && corrections ? reference(compose, corrections) : null), [compose, corrections])
   const echelleEaux = useMemo<Echelle | null>(() => {
     if (!compose || !base) return null
     const lineaire = !!compose.terrain
@@ -510,9 +537,9 @@ export default function Modele3D() {
   const nappeDe = useCallback(
     (e: (typeof etapes)[number] | null) => {
       if (!modele || !e) return null
-      if (e.campagne && base) return nappeCampagne(modele, base, e.campagne, limites)
-      if (e.niveaux) return nappeNiveaux(modele, e.niveaux, limites)
-      return e.id === 'foration' ? nappeForation(modele, limites) : null
+      if (e.campagne && base) return mesurer(`nappe de ${e.campagne}`, () => nappeCampagne(modele, base, e.campagne!, limites))
+      if (e.niveaux) return mesurer('nappe des niveaux', () => nappeNiveaux(modele, e.niveaux!, limites))
+      return e.id === 'foration' ? mesurer('nappe à la foration', () => nappeForation(modele, limites)) : null
     },
     [modele, base, limites],
   )
@@ -530,9 +557,12 @@ export default function Modele3D() {
     () => ({ anisotropie: hydro.anisotropie && avalDelimitation !== null ? { azimut: avalDelimitation, rapport: RAPPORT_ANISOTROPIE } : null, garder: masque }),
     [hydro.anisotropie, avalDelimitation, masque],
   )
-  const pan = useMemo(() => (modele && base && compose && campagne ? panache(modele, base, compose.cle, campagne, !!compose.terrain, true, optionsPanache) : null), [modele, base, compose, campagne, optionsPanache])
+  const pan = useMemo(
+    () => (modele && base && compose && campagne ? mesurer(`panache ${compose.cle}`, () => panache(modele, base, compose.cle, campagne, !!compose.terrain, true, optionsPanache)) : null),
+    [modele, base, compose, campagne, optionsPanache],
+  )
   const panA = useMemo(
-    () => (modele && base && compose && etapeA?.campagne ? panache(modele, base, compose.cle, etapeA.campagne, !!compose.terrain, false, optionsPanache) : null),
+    () => (modele && base && compose && etapeA?.campagne ? mesurer(`panache comparé ${compose.cle}`, () => panache(modele, base, compose.cle, etapeA.campagne!, !!compose.terrain, false, optionsPanache)) : null),
     [modele, base, compose, etapeA, optionsPanache],
   )
   const comparaisonConc = !!(pan?.champ && panA?.champ && reglages.panache && !compose?.terrain)
@@ -914,11 +944,11 @@ export default function Modele3D() {
     for (const f of liste) {
       const id = `fichier:${f.name}:${Date.now().toString(36)}${lus.length}`
       try {
-        const source = await sourceDeFichier(f, id)
+        const source = await lireAuLoin('sourceDeFichier', f, id)
         if (source) lus.push(source)
         else errs.push(`« ${f.name} » : rien que le modèle puisse lire (gaz du sol en µg/support : convertissez-les en µg/m³ dans Résultats labo).`)
       } catch (e) {
-        errs.push(e instanceof LectureImpossible ? e.message : `« ${f.name} » : ${(e as Error).message}`)
+        errs.push(e instanceof LectureImpossible || (e as Error).name === 'LectureImpossible' ? (e as Error).message : `« ${f.name} » : ${(e as Error).message}`)
       }
     }
     setFichiers((fs) => [...fs, ...lus])
@@ -981,6 +1011,9 @@ export default function Modele3D() {
             Les logs de forage, la géologie, les eaux souterraines et les résultats d’analyses réunis dans une même vue en trois dimensions : formations géologiques continues
             dans les parcelles du site, nappe krigée et sens d’écoulement à chaque date, panache, son évolution et sa délimitation, sols par filière, gaz du sol, schéma conceptuel. On choisit
             ce qu’on affiche, on coupe le modèle, on compare deux dates.
+          </p>
+          <p className="aide">
+            La page se bloque ? Rouvrez l’outil et ouvrez le <Link to="/diagnostic">diagnostic</Link> : il montre l’étape en cause.
           </p>
 
           <h2 className="etape">

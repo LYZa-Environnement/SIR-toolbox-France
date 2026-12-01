@@ -1,3 +1,4 @@
+import { etape } from '../../lib/diagnostic'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Batiment } from '../../lib/modele3d/cibles'
 import type { Proposition, SegmentBord } from '../../lib/modele3d/delimitation'
@@ -101,7 +102,7 @@ export default function Vue3D(p: Props) {
 
   const { modele, exageration } = p
   useEffect(() => {
-    rendu?.charger(modele, exageration)
+    if (rendu) etape('scène 3D : construction', () => rendu.charger(modele, exageration))
     // The exaggeration has its own effect: a change does not rebuild the scene.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rendu, modele])
@@ -119,20 +120,20 @@ export default function Vue3D(p: Props) {
       () => rappels.current.surFond('ok'),
     )
   }, [rendu, modele, p.fond])
-  useEffect(() => rendu?.nappe(p.nappe, p.couleursNappe, p.marqueursEaux), [rendu, modele, p.nappe, p.couleursNappe, p.marqueursEaux])
-  useEffect(() => rendu?.isolignes(p.isolignes), [rendu, modele, p.isolignes])
-  useEffect(() => rendu?.echantillons(p.echantillons), [rendu, modele, p.echantillons])
-  useEffect(() => rendu?.enveloppe(p.enveloppe), [rendu, modele, p.enveloppe])
-  useEffect(() => rendu?.filieres(p.filieres), [rendu, modele, p.filieres])
+  useEffect(() => { if (rendu) etape('scène 3D : nappe', () => rendu.nappe(p.nappe, p.couleursNappe, p.marqueursEaux)) }, [rendu, modele, p.nappe, p.couleursNappe, p.marqueursEaux])
+  useEffect(() => { if (rendu) etape('scène 3D : isolignes', () => rendu.isolignes(p.isolignes)) }, [rendu, modele, p.isolignes])
+  useEffect(() => { if (rendu) etape('scène 3D : échantillons de sol', () => rendu.echantillons(p.echantillons)) }, [rendu, modele, p.echantillons])
+  useEffect(() => { if (rendu) etape('scène 3D : enveloppe', () => rendu.enveloppe(p.enveloppe)) }, [rendu, modele, p.enveloppe])
+  useEffect(() => { if (rendu) etape('scène 3D : filières', () => rendu.filieres(p.filieres)) }, [rendu, modele, p.filieres])
   useEffect(() => rendu?.pid(p.pid), [rendu, modele, p.pid])
   useEffect(() => rendu?.observations(p.observations), [rendu, modele, p.observations])
   useEffect(() => rendu?.gaz(p.gaz), [rendu, modele, p.gaz])
-  useEffect(() => rendu?.delimitation(p.delimitation), [rendu, modele, p.delimitation])
-  useEffect(() => rendu?.batiments(p.batiments, p.batimentSurSite, p.voisinsEnVolume), [rendu, modele, p.batiments, p.batimentSurSite, p.voisinsEnVolume])
-  useEffect(() => rendu?.coursDEau(p.coursDEau), [rendu, modele, p.coursDEau])
-  useEffect(() => rendu?.libelles(p.libelles), [rendu, modele, p.libelles])
+  useEffect(() => { if (rendu) etape('scène 3D : délimitation', () => rendu.delimitation(p.delimitation)) }, [rendu, modele, p.delimitation])
+  useEffect(() => { if (rendu) etape('scène 3D : bâtiments', () => rendu.batiments(p.batiments, p.batimentSurSite, p.voisinsEnVolume)) }, [rendu, modele, p.batiments, p.batimentSurSite, p.voisinsEnVolume])
+  useEffect(() => { if (rendu) etape('scène 3D : cours d’eau', () => rendu.coursDEau(p.coursDEau)) }, [rendu, modele, p.coursDEau])
+  useEffect(() => { if (rendu) etape('scène 3D : libellés', () => rendu.libelles(p.libelles)) }, [rendu, modele, p.libelles])
   // After the markers: the visibility of each borehole applies to them too.
-  useEffect(() => rendu?.points(p.points), [rendu, modele, p.points, p.marqueursEaux, p.echantillons, p.observations, p.gaz, p.pid])
+  useEffect(() => { if (rendu) etape('scène 3D : visibilité des points', () => rendu.points(p.points)) }, [rendu, modele, p.points, p.marqueursEaux, p.echantillons, p.observations, p.gaz, p.pid])
   // After the buildings, which a rebuild would leave without their highlight.
   useEffect(() => rendu?.selectionner(p.selection), [rendu, modele, p.selection, p.batiments, p.batimentSurSite, p.voisinsEnVolume])
   useEffect(() => rendu?.choisirOutil(p.outil), [rendu, p.outil])
