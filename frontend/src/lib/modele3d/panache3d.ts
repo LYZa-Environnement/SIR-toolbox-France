@@ -28,17 +28,18 @@
 import { cleOuvrage } from '../resultats/campagnes.ts'
 import type { Base } from '../suivi/modele.ts'
 import type { Placement } from './types.ts'
-import type { ProfondeurEau } from './assemblage.ts'
+import type { FicheEau, ProfondeurEau } from './assemblage.ts'
 import { ajusterVariogramme, gamma, inverser, type Variogramme } from './krigeage.ts'
 import { espacementMedian, valeurEn, type Grille } from './interpolation.ts'
 import { indexBloc, predicatEmprise, type Modele } from './modele.ts'
 
-export type OrigineProfondeur = 'nom' | 'pompe' | 'crepine' | 'nappe'
+export type OrigineProfondeur = 'nom' | 'pompe' | 'crepine-fiche' | 'crepine' | 'nappe'
 
 export const LIBELLES_ORIGINE_PROFONDEUR: Record<OrigineProfondeur, string> = {
   nom: "nom de l'échantillon",
-  pompe: 'fiche de prélèvement (pompe)',
-  crepine: "crépine de l'ouvrage",
+  pompe: 'profondeur de prélèvement de la fiche',
+  'crepine-fiche': 'crépine notée sur la fiche de prélèvement',
+  crepine: "crépine de l'ouvrage d'après le log",
   nappe: 'haut de la nappe (profondeur inconnue)',
 }
 
@@ -72,6 +73,10 @@ export interface LigneBilan3D {
   valeur: string | null
   statut: StatutEchantillon3D
   detail: string
+  /** What the sampling sheet of the campaign gave for the well, or that there is none. */
+  fiche?: string
+  /** An inconsistency to check (pump outside the screen, name and sheet disagreeing). */
+  alerte?: string
 }
 
 export const LIBELLES_STATUT_3D: Record<StatutEchantillon3D, string> = {
@@ -96,6 +101,7 @@ export function pointsEau3D(
   compose: string,
   campagne: string,
   placements: Placement[] = [],
+  fiches: FicheEau[] = [],
 ): { points: PointEau3D[]; ignores: string[]; bilan: LigneBilan3D[] } {
   const c = base.campagnes.find((x) => x.id === campagne)
   const points: PointEau3D[] = []
@@ -105,9 +111,20 @@ export function pointsEau3D(
   const nomOuvrage = new Map(base.ouvrages.map((o) => [o.cle, o.nom]))
   // The lab's name of the sample put on a well, by file and well.
   const echantillonDe = new Map(placements.filter((x) => x.matrice === 'eau' && x.statut === 'place' && x.ouvrage).map((x) => [`${x.fichier}|${cleOuvrage(x.ouvrage!)}`, x.echantillon]))
-  const ligne = (r: { ouvrage: string; fichier: string; brut: string }, statut: StatutEchantillon3D, detail: string) =>
-    bilan.push({ echantillon: echantillonDe.get(`${r.fichier}|${r.ouvrage}`) ?? nomOuvrage.get(r.ouvrage) ?? r.ouvrage, ouvrage: nomOuvrage.get(r.ouvrage) ?? r.ouvrage, fichier: r.fichier, valeur: r.brut, statut, detail })
-  const prof = (h: number, b: number) => `de ${h.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} à ${b.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} m`
+  const ligne = (r: { ouvrage: string; fichier: string; brut: string }, statut: StatutEchantillon3D, detail: string, plus: { fiche?: string; alerte?: string } = {}) =>
+    bilan.push({ echantillon: echantillonDe.get(`${r.fichier}|${r.ouvrage}`) ?? nomOuvrage.get(r.ouvrage) ?? r.ouvrage, ouvrage: nomOuvrage.get(r.ouvrage) ?? r.ouvrage, fichier: r.fichier, valeur: r.brut, statut, detail, ...plus })
+  const nb = (v: number) => v.toLocaleString('fr-FR', { maximumFractionDigits: 1 })
+  const prof = (h: number, b: number) => (Math.abs(h - b) < 0.01 ? `à ${nb(h)} m` : `de ${nb(h)} à ${nb(b)} m`)
+  // The sheet of the well closest to the campaign, within 20 days.
+  const ficheDe = (cle: string) =>
+    fiches
+      .filter((f) => f.ouvrage === cle && f.date && c.date && ecartJours(f.date, c.date) <= 20)
+      .sort((a, b) => ecartJours(a.date, c.date) - ecartJours(b.date, c.date))[0] ?? null
+  const decrireFiche = (f: FicheEau | null) => {
+    if (!f) return 'aucune fiche de prélèvement de cet ouvrage à moins de 20 jours'
+    const lu = [f.pompe ? `prélèvement ${prof(f.pompe.haut, f.pompe.bas)}` : 'pas de profondeur de prélèvement lisible', f.crepine ? `crépine ${prof(f.crepine.haut, f.crepine.bas)}` : null].filter(Boolean)
+    return `fiche du ${f.date.split('-').reverse().join('/')} : ${lu.join(', ')} sous le repère`
+  }
   const fichiers = new Set(c.fichiers)
   const deLaCampagne = (p: ProfondeurEau) => fichiers.has(p.fichier) || (p.date && c.date ? ecartJours(p.date, c.date) <= 20 : false)
   const charges = new Map(base.niveaux.filter((n) => n.campagne === campagne && n.charge !== null).map((n) => [n.ouvrage, n.charge!]))
@@ -132,12 +149,32 @@ export function pointsEau3D(
     let bas: number | null = null
     let origine: OrigineProfondeur = 'nappe'
     const parNom = profondeurs.find((d) => d.origine === 'nom' && !d.valeurs && d.ouvrage === p.cle && deLaCampagne(d))
-    const pompe = profondeurs.find((d) => d.origine === 'pompe' && d.ouvrage === p.cle && d.date && c.date && ecartJours(d.date, c.date) <= 20)
+    const fiche = ficheDe(p.cle)
+    // Depths of the sheet are below its measuring point: as elevations.
+    const repere = fiche?.repere ?? p.ouvrage?.repere ?? sol
+    const pompeZ = fiche?.pompe ? { haut: repere - fiche.pompe.haut, bas: repere - fiche.pompe.bas } : null
+    const crepineZ = fiche?.crepine ? { haut: repere - fiche.crepine.haut, bas: repere - fiche.crepine.bas } : p.crepine ? { haut: sol - p.crepine.de, bas: sol - p.crepine.a } : null
+    const alertes: string[] = []
+    if (pompeZ && crepineZ) {
+      const milieu = (pompeZ.haut + pompeZ.bas) / 2
+      if (milieu > crepineZ.haut + 0.5 || milieu < crepineZ.bas - 0.5)
+        alertes.push(`prélèvement à ${nb(sol - milieu)} m sous le sol, hors de la crépine (${prof(sol - crepineZ.haut, sol - crepineZ.bas)}${fiche?.crepine ? ', fiche' : ', log'})`)
+    }
+    if (parNom && pompeZ) {
+      const ecart = Math.abs((parNom.haut + parNom.bas) / 2 - (sol - (pompeZ.haut + pompeZ.bas) / 2))
+      if (ecart > 1) alertes.push(`le nom donne ${prof(parNom.haut, parNom.bas)}, la fiche ${prof(sol - pompeZ.haut, sol - pompeZ.bas)} sous le sol`)
+    }
     if (parNom) {
       ;[haut, bas, origine] = [sol - parNom.haut, sol - parNom.bas, 'nom']
-    } else if (pompe) {
-      const repere = pompe.repere ?? p.ouvrage?.repere ?? sol
-      ;[haut, bas, origine] = [repere - pompe.haut + 0.5, repere - pompe.haut - 0.5, 'pompe']
+    } else if (pompeZ) {
+      // One depth: half a metre either side of the pump.
+      const un = Math.abs(pompeZ.haut - pompeZ.bas) < 0.01
+      ;[haut, bas, origine] = [pompeZ.haut + (un ? 0.5 : 0), pompeZ.bas - (un ? 0.5 : 0), 'pompe']
+    } else if (fiche?.crepine && crepineZ) {
+      haut = nappe !== null ? Math.min(crepineZ.haut, nappe) : crepineZ.haut
+      bas = crepineZ.bas
+      origine = 'crepine-fiche'
+      if (bas >= haut) haut = bas + 0.5
     } else if (p.crepine) {
       haut = sol - p.crepine.de
       bas = sol - p.crepine.a
@@ -151,11 +188,11 @@ export function pointsEau3D(
     }
     if (haut === null || bas === null) {
       ignores.push(p.nom)
-      ligne(r, 'sans-profondeur', 'ni profondeur dans le nom, ni fiche de prélèvement, ni crépine, ni niveau d’eau')
+      ligne(r, 'sans-profondeur', 'ni profondeur dans le nom, ni fiche de prélèvement, ni crépine, ni niveau d’eau', { fiche: decrireFiche(fiche) })
       continue
     }
     points.push({ cle: p.cle, nom: p.nom, x: p.x, y: p.y, zHaut: haut, zBas: bas, profHaut: sol - haut, profBas: sol - bas, valeur: r.valeur, inferieur: r.inferieur, v: log(r.valeur, r.inferieur), origine })
-    ligne(r, 'utilise', `${prof(sol - haut, sol - bas)} sous le sol (${LIBELLES_ORIGINE_PROFONDEUR[origine]})`)
+    ligne(r, 'utilise', `${prof(sol - haut, sol - bas)} sous le sol (${LIBELLES_ORIGINE_PROFONDEUR[origine]})`, { fiche: decrireFiche(fiche), ...(alertes.length ? { alerte: alertes.join(' ; ') } : {}) })
   }
   // The other levels of the wells sampled at several depths.
   for (const d of profondeurs) {
@@ -317,8 +354,9 @@ export function calculerPanache3D(
   nappe: Grille | null,
   anisotropie = 10,
   placements: Placement[] = [],
+  fiches: FicheEau[] = [],
 ): Panache3D {
-  const { points, ignores, bilan } = pointsEau3D(m, base, profondeurs, compose, campagne, placements)
+  const { points, ignores, bilan } = pointsEau3D(m, base, profondeurs, compose, campagne, placements, fiches)
   const campagnesAnalysees = [...new Set(base.resultats.filter((r) => r.compose === compose && !r.exclu).map((r) => r.campagne))]
   return { ...panache3d(m, points, seuil, nappe, anisotropie, ignores), bilan, campagnesAnalysees }
 }
