@@ -21,12 +21,17 @@
  *   (suboxic), moderately oxidising, oxidising — or discordant when the two
  *   probes disagree. The suitability for reductive dechlorination, which
  *   only concerns chlorinated solvents, stays in the per-well table.
+ *
+ * Wells tapping different aquifer levels (niveaux.ts) hold different waters:
+ * each level is then described on its own, the contrast between levels is
+ * stated, and a well stands out only against the wells of its own level.
  */
 
 import type { Jeu } from './donnees.ts'
 import type { Evaluation } from './evaluation.ts'
 import type { ParamId, Valeur } from './parametres.ts'
 import { nombreFr } from '../format.ts'
+import { LIBELLES_SOURCE, NIVEAU_UNIQUE, type Niveaux } from './niveaux.ts'
 
 type Table = Partial<Record<ParamId, Valeur>>
 
@@ -135,6 +140,8 @@ export interface DescriptionOuvrage {
   description: string
   /** Measurement caveats (probe, stabilisation). */
   reserve: string | null
+  /** Aquifer level tapped, when wells tap several. */
+  niveau: string | null
 }
 
 export interface Profil {
@@ -172,7 +179,10 @@ export function decrire(t: Table, eh: number | null, saturation: number | null):
 
 const RESERVE = /sursatur|sonde à oxygène|incohérent|Stabilisation non atteinte|Calibration|Dérive|Phase flottante/
 
-export function synthetiser(jeu: Jeu, evaluations: Evaluation[]): Synthese {
+/** Minimum number of wells of a level for one of them to be compared with the others. */
+const MIN_COMPARAISON = 3
+
+export function synthetiser(jeu: Jeu, evaluations: Evaluation[], niveaux: Niveaux = NIVEAU_UNIQUE): Synthese {
   const val = (e: Evaluation) => jeu.valeurs[e.ouvrage.cle] ?? {}
   const avecTerrain = evaluations.filter((e) => ['ph', 'orp', 'od', 'ce', 't'].some((p) => val(e)[p as ParamId]))
   const site: string[] = []
@@ -185,8 +195,18 @@ export function synthetiser(jeu: Jeu, evaluations: Evaluation[]): Synthese {
   site.push(
     `${avecTerrain.length} ouvrage${avecTerrain.length > 1 ? 's' : ''} décrit${avecTerrain.length > 1 ? 's' : ''} par les mesures de fin de purge${
       dates.length ? ` (${dates[0] === dates[dates.length - 1] ? `le ${datesFr(dates[0])}` : `du ${datesFr(dates[0])} au ${datesFr(dates[dates.length - 1])}`})` : ''
-    }.`,
+    }.${niveaux.multiples ? ` Les plages ci-dessous mêlent ${niveaux.groupes.length} niveaux aquifères, décrits ensuite un à un.` : ''}`,
   )
+
+  // The reference a well is compared with: its level when wells tap several.
+  const niveauDe = (e: Evaluation) => niveaux.parCle.get(e.ouvrage.cle)
+  const reference = (e: Evaluation, serieP: { e: Evaluation; v: number }[]): { m: number; texte: string } | null => {
+    if (!niveaux.multiples) return { m: mediane(serieP.map((x) => x.v)), texte: 'du site' }
+    const n = niveauDe(e)
+    if (!n?.id) return { m: mediane(serieP.map((x) => x.v)), texte: 'du site, niveau capté non renseigné' }
+    const memes = serieP.filter((x) => niveauDe(x.e)?.id === n.id)
+    return memes.length >= MIN_COMPARAISON ? { m: mediane(memes.map((x) => x.v)), texte: `de son niveau, ${n.libelle}` } : null
+  }
 
   // pH
   const ph = serie('ph')
@@ -199,7 +219,10 @@ export function synthetiser(jeu: Jeu, evaluations: Evaluation[]): Synthese {
         ecart <= 1 ? ', homogènes sur le site' : ', contrastées d’un ouvrage à l’autre'
       } ; domaine favorable à la biodégradation (5 < pH < 9, USEPA 1998)${xs.some((x) => x <= 5 || x >= 9) ? ' sauf pour quelques ouvrages' : ''}.`,
     )
-    for (const x of ph) if (Math.abs(x.v - m) > 1) singularites.push(`${x.e.ouvrage.nom} : pH ${fr(x.v)}, éloigné de la médiane du site (${fr(m)}).`)
+    for (const x of ph) {
+      const r = reference(x.e, ph)
+      if (r && Math.abs(x.v - r.m) > 1) singularites.push(`${x.e.ouvrage.nom} : pH ${fr(x.v)}, éloigné de la médiane ${r.texte} (${fr(r.m)}).`)
+    }
   }
 
   // Conductivity
@@ -211,8 +234,17 @@ export function synthetiser(jeu: Jeu, evaluations: Evaluation[]): Synthese {
       `Conductivité de ${fr(Math.min(...xs), 0)} à ${fr(Math.max(...xs), 0)} µS/cm (médiane ${fr(m, 0)}) : minéralisation ${qualifierCE(m)} (classes de Rodier).`,
     )
     for (const x of ce) {
-      if (x.v > 1.5 * m) singularites.push(`${x.e.ouvrage.nom} : conductivité ${fr(x.v, 0)} µS/cm, nettement au-dessus de la médiane (${fr(m, 0)}) — eau plus minéralisée (autre niveau aquifère, panache salin ou lixiviat, sels de déverglaçage…).`)
-      else if (x.v < m / 1.5) singularites.push(`${x.e.ouvrage.nom} : conductivité ${fr(x.v, 0)} µS/cm, nettement en dessous de la médiane (${fr(m, 0)}) — eau moins minéralisée (recharge locale, infiltration récente, autre niveau).`)
+      const r = reference(x.e, ce)
+      if (!r) continue
+      const autre = niveaux.multiples ? '' : 'autre niveau aquifère, '
+      if (x.v > 1.5 * r.m) singularites.push(`${x.e.ouvrage.nom} : conductivité ${fr(x.v, 0)} µS/cm, nettement au-dessus de la médiane ${r.texte} (${fr(r.m, 0)}) — eau plus minéralisée (${autre}panache salin ou lixiviat, sels de déverglaçage…).`)
+      else if (x.v < r.m / 1.5) singularites.push(`${x.e.ouvrage.nom} : conductivité ${fr(x.v, 0)} µS/cm, nettement en dessous de la médiane ${r.texte} (${fr(r.m, 0)}) — eau moins minéralisée (recharge locale, infiltration récente${niveaux.multiples ? '' : ', autre niveau'}).`)
+    }
+    // Contrasted waters with no level told apart: maybe several aquifers.
+    if (!niveaux.multiples && ce.length >= 3 && Math.max(...xs) >= 2 * Math.min(...xs)) {
+      site.push(
+        `Minéralisation contrastée d’un ouvrage à l’autre (${fr(Math.min(...xs), 0)} à ${fr(Math.max(...xs), 0)} µS/cm) : si des ouvrages captent des niveaux aquifères différents, indiquez-le dans les réglages (« Niveaux aquifères captés ») pour comparer chaque ouvrage à ceux de son niveau.`,
+      )
     }
   }
 
@@ -222,7 +254,11 @@ export function synthetiser(jeu: Jeu, evaluations: Evaluation[]): Synthese {
     const xs = t.map((x) => x.v)
     const m = mediane(xs)
     site.push(`Température de ${fr(Math.min(...xs), 1)} à ${fr(Math.max(...xs), 1)} °C (médiane ${fr(m, 1)})${xs.some((x) => x > 20) ? ' ; au-dessus de 20 °C, les processus biologiques sont accélérés (USEPA 1998)' : ''}.`)
-    for (const x of t) if (Math.abs(x.v - m) > 2) singularites.push(`${x.e.ouvrage.nom} : ${fr(x.v, 1)} °C, ${x.v > m ? 'plus chaude' : 'plus froide'} que la médiane (${fr(m, 1)} °C) — influence de surface, ouvrage peu profond ou réchauffement de la cellule de mesure.`)
+    for (const x of t) {
+      const r = reference(x.e, t)
+      if (r && Math.abs(x.v - r.m) > 2)
+        singularites.push(`${x.e.ouvrage.nom} : ${fr(x.v, 1)} °C, ${x.v > r.m ? 'plus chaude' : 'plus froide'} que la médiane ${r.texte} (${fr(r.m, 1)} °C) — influence de surface, ouvrage peu profond ou réchauffement de la cellule de mesure.`)
+    }
   }
 
   // Oxygen
@@ -289,6 +325,8 @@ export function synthetiser(jeu: Jeu, evaluations: Evaluation[]): Synthese {
     )
   }
 
+  if (niveaux.multiples) site.push(...decrireNiveaux(niveaux, avecTerrain, val, etatDe, (c) => jeu.ouvrages.find((o) => o.cle === c)?.nom ?? c))
+
   // Ranking: most reducing first.
   const tri = [...avecTerrain].sort((a, b) => {
     const c = ORDRE_ETATS.indexOf(etatDe(a)) - ORDRE_ETATS.indexOf(etatDe(b))
@@ -308,6 +346,7 @@ export function synthetiser(jeu: Jeu, evaluations: Evaluation[]): Synthese {
       motifEtat: etats.get(e.ouvrage.cle)!.motif,
       description: decrire(val(e), e.eh, e.saturationO2),
       reserve: reserves.length ? [...new Set(reserves)].join(' ; ') : null,
+      niveau: niveaux.multiples ? (niveauDe(e)?.libelle ?? null) : null,
     }
   })
   if (tri.length > 12) {
@@ -318,6 +357,75 @@ export function synthetiser(jeu: Jeu, evaluations: Evaluation[]): Synthese {
   }
 
   return { site, classement, profils: profils(avecTerrain, val), singularites }
+}
+
+/**
+ * The levels one by one (wells, medians, dominant state), then whether they
+ * differ: distinct waters, or close ones (connected levels, same aquifer).
+ */
+function decrireNiveaux(niveaux: Niveaux, evals: Evaluation[], val: (e: Evaluation) => Table, etatDe: (e: Evaluation) => Etat, nomDe: (cle: string) => string): string[] {
+  const out: string[] = []
+  const noms = (cles: string[]) => cles.map(nomDe).join(', ')
+  const sources = [...new Set([...niveaux.parCle.values()].map((n) => n.captage?.source).filter((x) => !!x))].map((x) => LIBELLES_SOURCE[x!])
+  out.push(
+    niveaux.origine === 'saisie'
+      ? `Ouvrages répartis entre ${niveaux.groupes.length} niveaux aquifères (indiqués dans les réglages) : chaque ouvrage est comparé aux ouvrages de son niveau, et les critères « > 2 × le fond » au fond de son niveau.`
+      : `D’après la profondeur captée (${sources.join(', ')}), les ouvrages se répartissent en ${niveaux.groupes.length} niveaux : regroupement proposé, à confirmer par les coupes techniques ou à corriger en indiquant l’aquifère capté dans les réglages. Chaque ouvrage est comparé aux ouvrages de son niveau.`,
+  )
+  if (niveaux.sansNiveau.length) out.push(`Niveau capté non renseigné pour ${niveaux.sansNiveau.join(', ')} : comparé à l’ensemble du site.`)
+
+  const medianes: { libelle: string; ph?: number; ce?: number; od?: number; orp?: number; t?: number }[] = []
+  for (const g of niveaux.groupes) {
+    const es = evals.filter((e) => g.cles.includes(e.ouvrage.cle))
+    if (!es.length) {
+      out.push(`${g.libelle} — ${noms(g.cles)} : pas de mesure de terrain.`)
+      continue
+    }
+    const med = (p: ParamId) => {
+      const xs = es.map((e) => val(e)[p]?.valeur).filter((v): v is number => v !== undefined)
+      return xs.length ? mediane(xs) : undefined
+    }
+    const m = { libelle: g.libelle, ph: med('ph'), ce: med('ce'), od: med('od'), orp: med('orp'), t: med('t') }
+    medianes.push(m)
+    const parts: string[] = []
+    if (m.ph !== undefined) parts.push(`pH ${fr(m.ph)}`)
+    if (m.ce !== undefined) parts.push(`conductivité ${fr(m.ce, 0)} µS/cm (minéralisation ${qualifierCE(m.ce)})`)
+    if (m.od !== undefined) parts.push(`O₂ ${fr(m.od)} mg/l`)
+    if (m.orp !== undefined) parts.push(`redox ${signe(m.orp)} mV`)
+    if (m.t !== undefined) parts.push(`${fr(m.t, 1)} °C`)
+    const etats = new Map<Etat, number>()
+    for (const e of es) etats.set(etatDe(e), (etats.get(etatDe(e)) ?? 0) + 1)
+    const [dominant, k] = [...etats.entries()].sort((a, b) => b[1] - a[1] || ORDRE_ETATS.indexOf(a[0]) - ORDRE_ETATS.indexOf(b[0]))[0]
+    const etat = k === es.length ? (es.length > 1 ? `état ${LIBELLES_ETAT[dominant].toLowerCase()} dans tous les ouvrages` : `état ${LIBELLES_ETAT[dominant].toLowerCase()}`) : `état le plus fréquent : ${LIBELLES_ETAT[dominant].toLowerCase()} (${k} sur ${es.length})`
+    out.push(`${g.libelle} — ${noms(g.cles)} : ${parts.length ? `${es.length > 1 ? 'médianes ' : ''}${parts.join(', ')} ; ` : ''}${etat}.`)
+  }
+
+  // Contrast between the levels' medians.
+  const ecart = (p: 'ph' | 'ce' | 'od' | 'orp' | 't') => {
+    const xs = medianes.filter((m) => m[p] !== undefined).map((m) => ({ libelle: m.libelle, v: m[p]! }))
+    if (xs.length < 2) return null
+    xs.sort((a, b) => a.v - b.v)
+    return { bas: xs[0], haut: xs[xs.length - 1] }
+  }
+  const contrastes: string[] = []
+  const ce = ecart('ce')
+  if (ce && ce.bas.v > 0 && ce.haut.v / ce.bas.v >= 1.3) contrastes.push(`minéralisation (${fr(ce.bas.v, 0)} à ${fr(ce.haut.v, 0)} µS/cm)`)
+  const orp = ecart('orp')
+  if (orp && orp.haut.v - orp.bas.v >= 100) contrastes.push(`redox (${signe(orp.bas.v)} à ${signe(orp.haut.v)} mV)`)
+  const od = ecart('od')
+  if (od && od.haut.v - od.bas.v >= 2) contrastes.push(`oxygène (${fr(od.bas.v)} à ${fr(od.haut.v)} mg/l)`)
+  const ph = ecart('ph')
+  if (ph && ph.haut.v - ph.bas.v >= 0.5) contrastes.push(`pH (${fr(ph.bas.v)} à ${fr(ph.haut.v)})`)
+  const t = ecart('t')
+  if (t && t.haut.v - t.bas.v >= 1.5) contrastes.push(`température (${fr(t.bas.v, 1)} à ${fr(t.haut.v, 1)} °C)`)
+  if (medianes.length >= 2) {
+    out.push(
+      contrastes.length
+        ? `Les niveaux se distinguent par leur ${contrastes.join(', ')} : eaux distinctes, à interpréter niveau par niveau ; une contamination d’un niveau ne se transpose pas à l’autre sans examen de leur communication (gradient vertical, coupes, étanchéité des ouvrages).`
+        : 'Pas de contraste net entre les niveaux sur les paramètres de terrain : eaux proches, soit que les niveaux communiquent, soit qu’ils appartiennent au même aquifère — à vérifier par les coupes techniques et les charges.',
+    )
+  }
+  return out
 }
 
 /** "TPz2 (15)" → { base: "TPz2", profondeur: 15 }; "MW1 (5-9m)" → { base: "MW1", profondeur: 5 }. */
