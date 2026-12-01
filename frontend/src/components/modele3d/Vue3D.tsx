@@ -1,4 +1,5 @@
 import { etape } from '../../lib/diagnostic'
+import type { Panache3D } from '../../lib/modele3d/panache3d'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Batiment } from '../../lib/modele3d/cibles'
 import type { Proposition, SegmentBord } from '../../lib/modele3d/delimitation'
@@ -25,6 +26,8 @@ interface Props {
   isolignes: Isoligne[]
   echantillons: MarqueurSol[]
   enveloppe: Enveloppe | null
+  /** Groundwater plume in depth (blocks). */
+  panache3d?: Panache3D | null
   filieres: VolumesFilieres | null
   pid: { cle: string; index: number; de: number; a: number; couleur: string }[]
   observations: { cle: string; index: number; z: number }[]
@@ -124,6 +127,7 @@ export default function Vue3D(p: Props) {
   useEffect(() => { if (rendu) etape('scène 3D : isolignes', () => rendu.isolignes(p.isolignes)) }, [rendu, modele, p.isolignes])
   useEffect(() => { if (rendu) etape('scène 3D : échantillons de sol', () => rendu.echantillons(p.echantillons)) }, [rendu, modele, p.echantillons])
   useEffect(() => { if (rendu) etape('scène 3D : enveloppe', () => rendu.enveloppe(p.enveloppe)) }, [rendu, modele, p.enveloppe])
+  useEffect(() => { if (rendu) etape('scène 3D : panache en volume', () => rendu.panache3d(p.panache3d ?? null)) }, [rendu, modele, p.panache3d])
   useEffect(() => { if (rendu) etape('scène 3D : filières', () => rendu.filieres(p.filieres)) }, [rendu, modele, p.filieres])
   useEffect(() => rendu?.pid(p.pid), [rendu, modele, p.pid])
   useEffect(() => rendu?.observations(p.observations), [rendu, modele, p.observations])

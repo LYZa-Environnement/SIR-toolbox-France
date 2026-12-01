@@ -22,7 +22,6 @@ import { useDossier, usePointsDossier, useSynchroDossier } from '../lib/dossier/
 import { telechargerBlob } from '../lib/fichiers'
 import { jourIso } from '../lib/format'
 import { ringsOfGeometry, toLambert93 } from '../lib/geo'
-import { assembler } from '../lib/modele3d/assemblage'
 import { chargerCibles, type Cibles } from '../lib/modele3d/cibles'
 import { centreBatiment, centrePoints, positionHydraulique, schemaConceptuel, schemaSvg } from '../lib/modele3d/conceptuel'
 import type { Systeme } from '../lib/modele3d/coordonnees'
@@ -30,6 +29,7 @@ import { couleurChamp, couleurValeur, etendue, type Echelle } from '../lib/model
 import { lireSourcesDossier } from '../lib/modele3d/dossier'
 import { arreterDiagnostic, demarrerDiagnostic, etape as mesurer, etapeAsync, noter } from '../lib/diagnostic'
 import { lire as lireAuLoin } from '../lib/lecture/lire'
+import { LIBELLES_ORIGINE_PROFONDEUR } from '../lib/modele3d/panache3d'
 import type { Proposition } from '../lib/modele3d/delimitation'
 import { aquifereDe, HYDRO_DEFAUT, hypothesesDe, masqueAquifere, RAPPORT_ANISOTROPIE, type ReglagesHydro } from '../lib/modele3d/hydrogeologie'
 import { exemple } from '../lib/modele3d/exemple'
@@ -41,7 +41,6 @@ import { valeurEn, type Grille } from '../lib/modele3d/interpolation'
 import { LIBELLES_METHODE, type Methode } from '../lib/modele3d/krigeage'
 import { CLASSES_LITHO } from '../lib/modele3d/lithologie'
 import {
-  construireModele,
   isolignes,
   limitesCoursDEau,
   nappeCampagne,
@@ -96,6 +95,10 @@ interface Reglages {
   incertitude: boolean
   /** Water table coloured by the probability of exceeding the comparison value. */
   probabilite: boolean
+  /** Groundwater plume in depth (each result at its sampling depth, kriged in three dimensions): off until asked for. */
+  panacheVolume: boolean
+  /** A vertical metre weighs this many horizontal ones in the plume in depth. */
+  anisotropieVerticale: number
   /** Number of wells proposed to delineate the plume. */
   propositions: number
   /** Hydrogeology and behaviour of the compound for the plume and its delineation. */
@@ -124,6 +127,7 @@ const COUCHES_DEFAUT: Couches = {
   eaux: true,
   echantillons: true,
   enveloppe: true,
+  panache3d: true,
   filieres: false,
   gaz: true,
   delimitation: true,
@@ -159,6 +163,8 @@ const REGLAGES_DEFAUT: Reglages = {
   parametreGaz: null,
   incertitude: false,
   probabilite: false,
+  panacheVolume: false,
+  anisotropieVerticale: 10,
   propositions: 3,
   hydro: HYDRO_DEFAUT,
   limitesCoursEau: false,
@@ -368,17 +374,12 @@ export default function Modele3D() {
     () => [...sourcesDossier.filter((s) => !exclues.includes(s.id)), ...(sourceExemple ? [sourceExemple] : []), ...fichiers],
     [sourcesDossier, exclues, sourceExemple, fichiers],
   )
-  const donnees = useMemo(
-    () =>
-      sources.length
-        ? mesurer(
-            'assemblage des données',
-            () => assembler(sources, pointsDossier),
-            () => `${sources.length} sources, ${pointsDossier.length} points du dossier`,
-          )
-        : null,
-    [sources, pointsDossier],
-  )
+  // Samples of the files dropped here and of the former tools' files put on their wells by name, as
+  // the dossier's data already are (with the user's corrections): no sample drawn as a well of its own.
+  // Merged in the worker (preparerDonnees): a large monitoring never freezes the page.
+  const argsDonnees = useMemo(() => (sources.length ? ([sources, pointsDossier] as const) : null), [sources, pointsDossier])
+  const calculDonnees = useCalcul('preparerDonnees', argsDonnees)
+  const donnees = argsDonnees ? calculDonnees.resultat : null
   useEffect(() => {
     if (donnees)
       noter(
@@ -398,7 +399,8 @@ export default function Modele3D() {
   )
   const presente = !!donnees && (donnees.forages.length > 0 || (donnees.base?.ouvrages.length ?? 0) > 0)
   // Extent and system first, without the geology (fast, in place): the relief to fetch depends on them.
-  const apercu = useMemo(() => (presente ? mesurer('aperçu du modèle (emprise)', () => construireModele(donnees!, { ...optionsBase, sansGeologie: true })) : null), [presente, donnees, optionsBase])
+  const argsApercu = useMemo(() => (presente ? ([donnees!, { ...optionsBase, sansGeologie: true }] as const) : null), [presente, donnees, optionsBase])
+  const apercu = useCalcul('construireModele', argsApercu).resultat
   // The example's elevations are made up: IGN's relief of the real place under it would not match them.
   const avecMnt = sources.some((x) => x.origine !== 'exemple')
   const cleEmprise = apercu?.georef
@@ -495,10 +497,15 @@ export default function Modele3D() {
 
   // ---- Groundwater -------------------------------------------------------------------------
   const corrections = donnees?.corrections
+  // Comparison value of each compound, looked up once (thousands of compounds in a large monitoring).
+  const references = useMemo(() => {
+    const m = new Map<string, number | null>()
+    if (base && corrections) for (const c of base.composes) m.set(c.cle, c.terrain ? null : (reference(c, corrections)?.valeur ?? null))
+    return m
+  }, [base, corrections])
   const composeAuto = useMemo(() => {
     if (!base || !corrections) return null
-    // The quantified results of each compound in one pass over the results (not one pass per compound:
-    // with thousands of compounds and results, seconds of frozen page).
+    // The quantified results of each compound in one pass over the results (not one pass per compound).
     const quantifies = new Map<string, number[]>()
     for (const r of base.resultats) {
       if (r.inferieur || r.exclu) continue
@@ -510,13 +517,13 @@ export default function Modele3D() {
     let score = -1
     for (const c of base.composes) {
       if (c.terrain) continue
-      const ref = reference(c, corrections)?.valeur ?? null
+      const ref = references.get(c.cle) ?? null
       const q = quantifies.get(c.cle) ?? []
       const s = (ref ? q.filter((v) => v > ref).length * 1000 : 0) + q.length
       if (s > score) [meilleur, score] = [c, s]
     }
     return meilleur?.cle ?? null
-  }, [base, corrections])
+  }, [base, corrections, references])
   const cleCompose = reglages.compose === null ? composeAuto : reglages.compose || null
   const compose = base?.composes.find((c) => c.cle === cleCompose) ?? null
   // Memoised: a new object at each render would start the calculations that depend on it again, endlessly.
@@ -593,6 +600,17 @@ export default function Modele3D() {
     [modele, base, compose, campagne, refEaux, avalDelimitation, ecoulement, nappe, chargesDate, reglages.propositions, hydro],
   )
   const delimitation = useCalcul('delimiterPanache', argsDelimitation).resultat
+
+  // ---- Plume in depth -----------------------------------------------------------------------
+  const argsPanache3d = useMemo(
+    () =>
+      modele && base && donnees && compose && !compose.terrain && campagne && reglages.panacheVolume
+        ? ([modele, base, donnees.profondeursEaux, compose.cle, campagne, refEaux?.valeur ?? null, nappe?.grille ?? null, reglages.anisotropieVerticale] as const)
+        : null,
+    [modele, base, donnees, compose, campagne, reglages.panacheVolume, refEaux, nappe, reglages.anisotropieVerticale],
+  )
+  const calculPanache3d = useCalcul('calculerPanache3D', argsPanache3d)
+  const panache3d = argsPanache3d ? (calculPanache3d.resultat ?? null) : null
   // The verdict at every campaign, each with its own flow: when the plume opened or closed.
   const argsVerdicts = useMemo(
     () =>
@@ -927,13 +945,15 @@ export default function Modele3D() {
         return b ? [USAGES[b.categorie].libelle, b.secondaire ? `et ${USAGES[b.secondaire].libelle.toLowerCase()}` : '', b.logements ? `${b.logements} logement${b.logements > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ') : 'Bâtiment'
       }
       if (s.type === 'enveloppe') return parametreSol && seuil ? `${parametreSol.nom} ≥ ${fr(seuil)} ${parametreSol.unite} (interpolé)` : ''
+      if (s.type === 'panache3d')
+        return compose && panache3d?.seuil ? `${compose.nom} ≥ ${fr(s.niveau === 2 ? panache3d.seuil * 10 : panache3d.seuil)} ${compose.unite} à ${fr(s.z)} m${modele?.relatif ? '' : ' NGF'} (panache en volume)` : ''
       if (s.type === 'proposition') {
         const x = delimitation?.propositions.find((p) => p.rang === s.rang)
         return x ? `N${x.rang} · emplacement proposé${x.probabilite !== null ? ` · dépassement probable à ${Math.round(x.probabilite * 100)} %` : ''}` : ''
       }
       return ''
     },
-    [modele, pan, nappe, compose, sols, parametreSol, seuil, donnees, parametreGaz, ciblesCourantes, delimitation],
+    [modele, pan, nappe, compose, sols, parametreSol, seuil, donnees, parametreGaz, ciblesCourantes, delimitation, panache3d],
   )
 
   // ---- Files -------------------------------------------------------------------------------
@@ -1234,6 +1254,7 @@ export default function Modele3D() {
                       isolignes={lignesIso}
                       echantillons={marqueursSol}
                       enveloppe={reglages.enveloppe ? (enveloppe ?? null) : null}
+                      panache3d={reglages.panacheVolume && reglages.couches.panache3d ? panache3d : null}
                       filieres={reglages.couches.filieres ? (filieres ?? null) : null}
                       pid={pid}
                       observations={observations}
@@ -1267,6 +1288,7 @@ export default function Modele3D() {
                         echelleSol={echelleSol}
                         gaz={reglages.couches.gaz ? parametreGaz : null}
                         echelleGaz={echelleGaz}
+                        panache3d={reglages.panacheVolume && reglages.couches.panache3d && panache3d && compose ? { seuil: panache3d.seuil, volume: panache3d.volume, unite: compose.unite } : null}
                         filieres={reglages.couches.filieres && !!filieres}
                         pid={reglages.couches.pid && pid.length > 0}
                         enveloppe={reglages.enveloppe ? (enveloppe ?? null) : null}
@@ -1492,6 +1514,74 @@ export default function Modele3D() {
                                       : 'Pas de valeur de comparaison : échelle des concentrations mesurées (logarithmique).'}
                                   {pan?.validation && !compose.terrain ? ` Validation croisée du panache : facteur ×/÷ ${fr(10 ** pan.validation.rmse, 2)} en moyenne.` : ''}
                                 </p>
+                                {!compose.terrain && (
+                                  <div className="m3d-panache3d">
+                                    <label className="st-coche">
+                                      <input type="checkbox" checked={reglages.panacheVolume} onChange={(e) => regler('panacheVolume', e.target.checked)} /> Panache en volume, à la profondeur des prélèvements
+                                    </label>
+                                    {reglages.panacheVolume && (
+                                      <>
+                                        <label className="champ">
+                                          <span>Anisotropie verticale (un mètre vertical compte pour…)</span>
+                                          <select value={reglages.anisotropieVerticale} onChange={(e) => regler('anisotropieVerticale', Number(e.target.value))}>
+                                            {[1, 5, 10, 20, 50].map((a) => (
+                                              <option key={a} value={a}>
+                                                {a} m horizonta{a > 1 ? 'ux' : 'l'}
+                                                {a === 10 ? ' (nappe stratifiée, par défaut)' : a === 1 ? ' (isotrope)' : ''}
+                                              </option>
+                                            ))}
+                                          </select>
+                                        </label>
+                                        {calculPanache3d.enCours && !panache3d ? (
+                                          <p className="st-note">Calcul du panache en volume…</p>
+                                        ) : panache3d ? (
+                                          <>
+                                            <p className="st-note">
+                                              {panache3d.blocs
+                                                ? <>Volume d’aquifère au-dessus de {fr(panache3d.seuil)} {compose.unite} : <strong>{fr(panache3d.volume)} m³</strong> (en clair ; au-dessus de dix fois, en foncé). </>
+                                                : `Aucun bloc au-dessus de ${panache3d.seuil ? `${fr(panache3d.seuil)} ${compose.unite}` : 'la valeur de comparaison'} à cette date. `}
+                                              {panache3d.methode === 'krigeage' ? 'Krigeage ordinaire en 3D' : 'Inverse distance en 3D'} du logarithme des concentrations, dans la zone saturée, à quelques mètres au plus des
+                                              profondeurs prélevées : un ordre de grandeur pour orienter les investigations, pas une cubature.
+                                            </p>
+                                            <details className="sous-volet">
+                                              <summary>Profondeur de prélèvement retenue pour chaque échantillon ({panache3d.points.length})</summary>
+                                              <table className="tableau">
+                                                <thead>
+                                                  <tr>
+                                                    <th>Ouvrage / échantillon</th>
+                                                    <th>Profondeur (m)</th>
+                                                    <th>D’après</th>
+                                                    <th>Résultat</th>
+                                                  </tr>
+                                                </thead>
+                                                <tbody>
+                                                  {panache3d.points.map((p, i) => (
+                                                    <tr key={i}>
+                                                      <td>{p.nom}</td>
+                                                      <td>
+                                                        {fr(p.profHaut)} – {fr(p.profBas)}
+                                                      </td>
+                                                      <td>{LIBELLES_ORIGINE_PROFONDEUR[p.origine]}</td>
+                                                      <td>
+                                                        {p.inferieur ? '<' : ''}
+                                                        {fr(p.valeur)} {compose.unite}
+                                                      </td>
+                                                    </tr>
+                                                  ))}
+                                                </tbody>
+                                              </table>
+                                              {panache3d.ignores.length > 0 && <p className="st-note">Sans profondeur connue (ni nom, ni fiche, ni crépine, ni niveau d’eau), non placés : {panache3d.ignores.join(', ')}.</p>}
+                                              <p className="st-note">
+                                                Profondeur lue dans le nom de l’échantillon (« MW1 (5-9 m) »), sinon la profondeur de pompage de la fiche de prélèvement, sinon la crépine de l’ouvrage sous la
+                                                nappe.
+                                              </p>
+                                            </details>
+                                          </>
+                                        ) : null}
+                                      </>
+                                    )}
+                                  </div>
+                                )}
                               </>
                             )}
                           </>
