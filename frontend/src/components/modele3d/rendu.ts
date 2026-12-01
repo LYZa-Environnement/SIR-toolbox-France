@@ -652,7 +652,11 @@ export class Rendu3D {
   }
 
   couches(c: Couches) {
-    for (const [k, v] of Object.entries(c) as [NomCouche, boolean][]) this.groupes[k].visible = v
+    // A layer saved by another version of the tool and unknown here is ignored (it once blanked the page).
+    for (const [k, v] of Object.entries(c) as [NomCouche, boolean][]) {
+      const g = this.groupes[k]
+      if (g) g.visible = v
+    }
     this.graduations.visible = c.cadre
     this.dessiner()
   }
