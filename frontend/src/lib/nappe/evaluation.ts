@@ -26,6 +26,7 @@
 import type { Ouvrage } from './donnees.ts'
 import { PAR_ID, PARAMS, type ParamId, type Valeur } from './parametres.ts'
 import { nombreFr } from '../format.ts'
+import type { Niveaux } from './niveaux.ts'
 
 export type Statut = 'auto' | 'filiation' | 'rejete'
 export type Compose = 'tce' | 'dce' | 'cv' | 'dca' | 'ca' | 'cf' | 'dcm'
@@ -204,17 +205,40 @@ export interface Site {
   /** Background medians, by parameter. */
   fond: Partial<Record<ParamId, number>>
   fondOuvrages: string[]
+  /** Several aquifer levels: background medians of each level (by level id), and the level of each well. */
+  niveaux?: {
+    fond: Record<string, Partial<Record<ParamId, number>>>
+    parCle: Record<string, { id: string; libelle: string }>
+  }
 }
 
-export function lireSite(valeurs: Record<string, Table>, fond: string[]): Site {
-  const quantifies = new Set<ParamId>()
-  for (const t of Object.values(valeurs)) for (const [id, v] of Object.entries(t) as [ParamId, Valeur][]) if (quantifie(v)) quantifies.add(id)
-  const med: Site['fond'] = {}
-  for (const id of ['chlorure', 'alcalinite', 'co2'] as ParamId[]) {
-    const m = mediane(fond.map((c) => valeurs[c]?.[id]).filter((v): v is Valeur => !!v).map((v) => v.valeur))
+const PARAMS_FOND: ParamId[] = ['chlorure', 'alcalinite', 'co2']
+
+function medianesFond(valeurs: Record<string, Table>, cles: string[]): Partial<Record<ParamId, number>> {
+  const med: Partial<Record<ParamId, number>> = {}
+  for (const id of PARAMS_FOND) {
+    const m = mediane(cles.map((c) => valeurs[c]?.[id]).filter((v): v is Valeur => !!v).map((v) => v.valeur))
     if (m !== null) med[id] = m
   }
-  return { quantifies, fond: med, fondOuvrages: fond }
+  return med
+}
+
+/**
+ * @param niveaux the aquifer level of each well (niveaux.ts), when wells tap
+ *   several: a well is then compared with the background wells of its own level.
+ */
+export function lireSite(valeurs: Record<string, Table>, fond: string[], niveaux?: Niveaux): Site {
+  const quantifies = new Set<ParamId>()
+  for (const t of Object.values(valeurs)) for (const [id, v] of Object.entries(t) as [ParamId, Valeur][]) if (quantifie(v)) quantifies.add(id)
+  const site: Site = { quantifies, fond: medianesFond(valeurs, fond), fondOuvrages: fond }
+  if (niveaux?.multiples) {
+    const parCle: Record<string, { id: string; libelle: string }> = {}
+    for (const [cle, n] of niveaux.parCle) parCle[cle] = { id: n.id, libelle: n.libelle }
+    const parNiveau: Record<string, Partial<Record<ParamId, number>>> = {}
+    for (const g of niveaux.groupes) parNiveau[g.id] = medianesFond(valeurs, fond.filter((c) => parCle[c]?.id === g.id))
+    site.niveaux = { fond: parNiveau, parCle }
+  }
+  return site
 }
 
 function filiation(c: Compose, statut: Statut, t: Table, site: Site): { oui: boolean; pourquoi: string } {
@@ -257,7 +281,8 @@ const GEOCHIMIE: [ParamId, string][] = [
   ['methane', 'méthane'],
 ]
 
-export function scorer(t: Table, site: Site, opts: Options): Score {
+/** @param cle the well scored, for the background of its aquifer level. */
+export function scorer(t: Table, site: Site, opts: Options, cle?: string): Score {
   const criteres: Critere[] = []
   const ajouter = (c: Critere) => criteres.push(c)
 
@@ -352,11 +377,25 @@ export function scorer(t: Table, site: Site, opts: Options): Score {
   )
 
   // Against the background.
+  // Background of the well's own aquifer level when wells tap several; the
+  // site's, flagged, when its level has no background well.
+  const niveau = cle !== undefined && site.niveaux ? site.niveaux.parCle[cle] : undefined
+  const fondNiveau = niveau?.id ? site.niveaux!.fond[niveau.id] : undefined
   const fond = (id: ParamId, analyse: string, points: number, interpretation: string) => {
     const v = t[id]
-    const f = site.fond[id]
+    const propre = fondNiveau?.[id]
+    const f = propre ?? site.fond[id]
+    const noteNiveau =
+      !niveau || f === undefined
+        ? undefined
+        : propre !== undefined
+          ? `Fond du même niveau aquifère (${niveau.libelle})`
+          : niveau.id
+            ? `Aucun ouvrage de fond dans le niveau ${niveau.libelle} : fond pris dans un autre niveau aquifère, comparaison à confirmer`
+            : 'Niveau aquifère capté non renseigné : fond de tous les niveaux, comparaison à confirmer'
     const unite = PAR_ID.get(id)!.unite
-    const base = { id, analyse, requis: !!PAR_ID.get(id)!.requis, critere: '> 2 × le fond', max: points, note: v?.note }
+    const note = [v?.note, noteNiveau].filter(Boolean).join(' ; ') || undefined
+    const base = { id, analyse, requis: !!PAR_ID.get(id)!.requis, critere: '> 2 × le fond', max: points, note }
     if (!v) return ajouter({ ...base, valeur: 'non analysé', points: null, interpretation: 'Non analysé' })
     if (f === undefined || f <= 0)
       return ajouter({
@@ -567,7 +606,7 @@ export function evaluer(o: Ouvrage, t: Table, site: Site, opts: Options): Evalua
   }
 
   const cohvMolaire = MOLAIRES.reduce((s, id) => (quantifie(t[id]) ? s + t[id]!.valeur / PAR_ID.get(id)!.masseMolaire! : s), 0)
-  const score = scorer(t, site, opts)
+  const score = scorer(t, site, opts, o.cle)
   return { ouvrage: o, eh, saturationO2, redox: processusRedox(t), score, devenirCV: devenirCV(t), alertes, cohvMolaire, lecture: lireSimplement(t, site) }
 }
 

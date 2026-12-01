@@ -121,7 +121,7 @@ function feuilleGenerale(wb: Workbook, rp: Rapport) {
   for (const c of [...rp.synthese.classement].sort((a, b) => a.rang - b.rang)) {
     const cc = COULEUR_ETAT[c.etat]
     ecrire(ws, r, 1, c.rang, { taille: 9, h: 'center' })
-    ecrire(ws, r, 2, c.nom, { taille: 9, gras: true })
+    ecrire(ws, r, 2, c.niveau ? `${c.nom}\n${c.niveau}` : c.nom, { taille: 9, gras: true, wrap: !!c.niveau })
     ecrire(ws, r, 3, LIBELLES_ETAT[c.etat], { taille: 9, gras: true, h: 'center', fond: cc.fond, couleur: cc.texte, wrap: true })
     ecrire(ws, r, 4, c.description, { taille: 9, wrap: true })
     ecrire(ws, r, 5, c.reserve ?? '-', { taille: 9, wrap: true, couleur: c.reserve ? ETAT.vigilance.texte : undefined })
@@ -528,7 +528,7 @@ function feuilleConditionsVisuelle(wb: Workbook, rp: Rapport) {
     const cc = e ? COULEUR_CONDITIONS[e.lecture.conditions] : null
     const cellules: [string | number, Parameters<typeof ecrire>[4]][] = [
       [c.rang, { h: 'center' }],
-      [c.nom, { gras: true }],
+      [c.niveau ? `${c.nom}\n${c.niveau}` : c.nom, { gras: true, wrap: !!c.niveau }],
       [LIBELLES_ETAT[c.etat], { gras: true, h: 'center', fond: ce.fond, couleur: ce.texte, wrap: true }],
       [val('ph'), { h: 'center' }],
       [val('orp'), { h: 'center' }],

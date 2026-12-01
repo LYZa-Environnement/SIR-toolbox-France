@@ -87,6 +87,10 @@ export interface FicheTerrain {
   coteNiveau: number | null
   flottant: string
   profondeurPompage: number | null
+  /** Screened interval, depth below the measuring point (m). Missing on sheets read by older versions. */
+  crepine?: { haut: number; bas: number } | null
+  /** Depth of the well (m). Missing on sheets read by older versions. */
+  profondeurOuvrage?: number | null
   debitPurge: number | null
   typePompe: string
   substances: string
@@ -318,6 +322,8 @@ export function lireFiche(grille: Cell[][], onglet: string): FicheTerrain | null
     coteNiveau,
     flottant: texte(apres(grille, /flottant/i, 2)),
     profondeurPompage: nombre(apres(grille, /prof\.?\s*(de\s*)?pompage/i)),
+    crepine: lireCrepine(grille),
+    profondeurOuvrage: nombre(apres(grille, /^prof(\.|ondeur)\s*(totale|(de l'|de l’|du )?(ouvrage|pi[ée]zom[èe]tre|forage|puits)|fond)/i)),
     debitPurge: nombre(apres(grille, /d[ée]bit de purge/i)),
     typePompe: texte(apres(grille, /type de pompe/i)),
     substances: texte(apres(grille, /substances analys/i)),
@@ -333,6 +339,24 @@ export function lireFiche(grille: Cell[][], onglet: string): FicheTerrain | null
     observations,
     vide: ligneFinale < 0,
   }
+}
+
+/** "5 - 9", "de 5 à 9 m", "5,5/9" → { haut: 5, bas: 9 }. */
+function intervalle(c: Cell): { haut: number; bas: number } | null {
+  const m = texte(c).match(/(\d+(?:[.,]\d+)?)\s*m?\s*(?:-|–|à|a|\/)\s*(\d+(?:[.,]\d+)?)/i)
+  if (!m) return null
+  const haut = Number(m[1].replace(',', '.'))
+  const bas = Number(m[2].replace(',', '.'))
+  return bas > haut ? { haut, bas } : null
+}
+
+/** Screen from an interval cell ("Crépine : 5-9 m"), else from separate top and bottom cells. */
+function lireCrepine(grille: Cell[][]): { haut: number; bas: number } | null {
+  const direct = intervalle(apres(grille, /^(hauteur |position |intervalle |profondeur )?(de la |des )?cr[ée]pines?\b/i, 3))
+  if (direct) return direct
+  const haut = nombre(apres(grille, /(haut|sommet|d[ée]but|toit) (de la |des )?cr[ée]pines?/i, 3))
+  const bas = nombre(apres(grille, /(bas|base|fin|mur) (de la |des )?cr[ée]pines?/i, 3))
+  return haut !== null && bas !== null && bas > haut ? { haut, bas } : null
 }
 
 export interface LectureFiches {
