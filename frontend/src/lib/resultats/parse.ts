@@ -55,6 +55,8 @@ export interface Point {
   nom: string
   /** Sample names as the lab wrote them, per layer. */
   libelles: Partial<Record<Couche, string>>
+  /** Sampling date (ISO) the report gives for the sample, when it gives one. */
+  date?: string
 }
 
 export interface Lecture {

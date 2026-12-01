@@ -20,6 +20,9 @@ import { Tuile, Volet, type TeinteVolet } from '../components/resultats/Volet'
 import { EnTete } from '../components/Tri'
 import { useTri } from '../lib/tri'
 import { lireFeuilles } from '../lib/fichiers'
+import SelectionSortie from '../components/resultats/SelectionSortie'
+import { decrireEchantillons } from '../lib/resultats/selection'
+import { dateDepuisNom, datesPrelevement } from '../lib/suivi/dates'
 import ZoneDepot from '../components/ZoneDepot'
 import { acronyme } from '../lib/resultats/acronymes'
 import { resumer } from '../lib/resultats/resume'
@@ -50,7 +53,7 @@ import {
   type OptionsGuides,
   type Repere,
 } from '../lib/resultats/guides'
-import { LectureImpossible, lireClasseur, type Couche, type Lecture, type Parametre } from '../lib/resultats/parse'
+import { LectureImpossible, lireClasseur, type Cell, type Couche, type Lecture, type Parametre } from '../lib/resultats/parse'
 
 type Champ = 'duree' | 'debitDebut' | 'debitFin'
 type Saisie = Record<Champ, string>
@@ -129,6 +132,18 @@ function dansLa(libelle: string): string {
  *  (computed sums, ordering) — so that two files can be merged first. */
 async function lireBrut(fichier: File, matrice: Matrice): Promise<Lecture> {
   const feuilles = await lireFeuilles(fichier)
+  return dater(lireBrutFeuilles(feuilles, matrice), feuilles, fichier.name)
+}
+
+/** Each sample's sampling date, as the report gives it (else the date in the file's name): for the export's filters. */
+function dater(l: Lecture, feuilles: { nom: string; grille: Cell[][] }[], nomFichier: string): Lecture {
+  const { parEchantillon, toutes } = datesPrelevement(feuilles, l)
+  const parDefaut = toutes.length && new Set(toutes).size === 1 ? toutes[0] : (dateDepuisNom(nomFichier) ?? '')
+  if (!Object.keys(parEchantillon).length && !parDefaut) return l
+  return { ...l, points: l.points.map((p) => (parEchantillon[p.nom] || parDefaut ? { ...p, date: parEchantillon[p.nom] || parDefaut } : p)) }
+}
+
+function lireBrutFeuilles(feuilles: { nom: string; grille: Cell[][] }[], matrice: Matrice): Lecture {
   if (matrice !== 'air') return lireClasseur(feuilles, 'tout')
   const essayer = (mode: 'support' | 'concentration') => {
     try {
@@ -178,6 +193,8 @@ export default function ResultatsLabo() {
   const [saisies, setSaisies] = useState<Record<string, Saisie>>({})
   const [selection, setSelection] = useState<Record<string, boolean>>({})
   const [exclus, setExclus] = useState<Record<string, boolean>>({})
+  /** Samples left out of the exported tables (Export step), by name. */
+  const [horsSortie, setHorsSortie] = useState<Record<string, boolean>>({})
   const [aAppliquer, setAAppliquer] = useState<Saisie>(vide)
   const [unite, setUnite] = useState<UniteSortie>('µg/m³')
   const [metaux, setMetaux] = useState<ContexteMetaux>('sur site')
@@ -267,6 +284,7 @@ export default function ResultatsLabo() {
       setSaisies(fichesGaz ? saisiesFiches(l.points.map((p) => p.nom), fichesGaz.fiches, {}, sourceDuree, sourceDebit) : {})
       setSelection({})
       setExclus({})
+      setHorsSortie({})
       setAAppliquer(vide)
       setSurcharges({})
       setParFamille({})
@@ -522,12 +540,37 @@ export default function ResultatsLabo() {
     return { points, synthese: syntheseQualite(points), references: REFERENCES_QUALITE }
   }
 
+  /** What goes in the exported tables: the retained samples the user ticked at the Export step. */
+  const retenusSortie = useMemo(() => retenus.filter((p) => !horsSortie[p.nom]), [retenus, horsSortie])
+  const campagnesSortie = useMemo(
+    () => campagnes.map((c, i) => (i === 0 ? { ...c, lecture: { ...c.lecture, points: c.lecture.points.filter((p) => !horsSortie[p.nom]) } } : c)),
+    [campagnes, horsSortie],
+  )
+  /** Results above their comparison value, by sample (the filter of the Export step). */
+  const depassementsParEchantillon = useMemo(() => {
+    const d: Record<string, number> = {}
+    if (!lecture || conversion || sansReference) return d
+    for (const p of lecture.parametres.CM) {
+      const g = guides[p.cle]
+      if (!g) continue
+      for (const pt of lecture.points) {
+        const m = lecture.valeurs.CM[pt.nom]?.[p.cle]
+        if (m && !m.inferieur && m.valeur !== null && m.valeur > g.valeur) d[pt.nom] = (d[pt.nom] ?? 0) + 1
+      }
+    }
+    return d
+  }, [lecture, conversion, sansReference, guides])
+  const echantillonsSortie = useMemo(
+    () => decrireEchantillons(retenus, qualifications, matrice === 'eau' ? positions : {}, depassementsParEchantillon),
+    [retenus, qualifications, matrice, positions, depassementsParEchantillon],
+  )
+
   async function exporter(expert: boolean) {
     if (!lecture || !matrice) return
     setExport(expert ? 'expert' : 'standard')
     try {
       await telechargerClasseur(
-        { ...lecture, points: retenus },
+        { ...lecture, points: retenusSortie },
         {
           libelleMatrice: libelle,
           conversion,
@@ -546,7 +589,7 @@ export default function ResultatsLabo() {
           expert,
           positions: matrice === 'eau' ? positions : undefined,
           facteurAmontAval,
-          campagnes: campagnes.length > 1 ? { campagnes, ouvrages, facteur: facteurEvolution, guides: guidesCampagnes } : undefined,
+          campagnes: campagnes.length > 1 ? { campagnes: campagnesSortie, ouvrages, facteur: facteurEvolution, guides: guidesCampagnes } : undefined,
         },
         `Tableau X - Résultats ${libelle}${campagnes.length > 1 ? ' - comparaison campagnes' : ''}${expert ? ' - expert' : ''}.xlsx`,
       )
@@ -687,6 +730,7 @@ export default function ResultatsLabo() {
       notesFusion,
       saisies,
       exclus,
+      horsSortie,
       unite,
       metaux,
       repere,
@@ -712,7 +756,7 @@ export default function ResultatsLabo() {
       fichiersNappe,
       etatNappe,
     }),
-    [matrice, milieu, lecture, fichier, fichiers, notesFusion, saisies, exclus, unite, metaux, repere, sansReference, surcharges, parFamille, qualifications, seuilDoublon, positions, positionsDetectees, facteurAmontAval, infoPrincipale, autres, ouvragesManuels, facteurEvolution, titre, sousTitre, fichesGaz, assocManuelle, sourceDuree, sourceDebit, coucheApercu, fichiersNappe, etatNappe],
+    [matrice, milieu, lecture, fichier, fichiers, notesFusion, saisies, exclus, horsSortie, unite, metaux, repere, sansReference, surcharges, parFamille, qualifications, seuilDoublon, positions, positionsDetectees, facteurAmontAval, infoPrincipale, autres, ouvragesManuels, facteurEvolution, titre, sousTitre, fichesGaz, assocManuelle, sourceDuree, sourceDebit, coucheApercu, fichiersNappe, etatNappe],
   )
   useSynchroDossier({
     outil: 'resultats-labo',
@@ -728,6 +772,7 @@ export default function ResultatsLabo() {
       setNotesFusion(d.notesFusion)
       setSaisies(d.saisies)
       setExclus(d.exclus)
+      setHorsSortie(d.horsSortie ?? {})
       setUnite(d.unite)
       setMetaux(d.metaux)
       setRepere(d.repere)
@@ -1641,6 +1686,15 @@ export default function ResultatsLabo() {
                 <input value={sousTitre} onChange={(e) => setSousTitre(e.target.value)} />
               </label>
             </div>
+            {retenus.length > 1 && (
+              <SelectionSortie
+                echantillons={echantillonsSortie}
+                horsSortie={horsSortie}
+                onHorsSortie={setHorsSortie}
+                avecPositions={matrice === 'eau'}
+                avecDepassements={!conversion && !sansReference}
+              />
+            )}
             <div className="exports-liste">
               <FichierExport
                 teinte="bleu"
@@ -1648,7 +1702,7 @@ export default function ResultatsLabo() {
                 nom={`Tableau X - Résultats ${libelle}.xlsx`}
                 description={`Mis en forme${sansReference ? '' : ', comparé aux valeurs de comparaison'}, analyse par composé, contrôle qualité${matrice === 'eau' && rapportNappe ? ', conditions physico-chimiques et qualité des purges' : ''}${qualiteGaz ? ', qualité des gaz du sol captés' : ''}.`}
                 enCours={export_ === 'standard'}
-                desactive={!!export_ || !retenus.length}
+                desactive={!!export_ || !retenusSortie.length}
                 onTelecharger={() => exporter(false)}
               />
               <FichierExport
@@ -1657,7 +1711,7 @@ export default function ResultatsLabo() {
                 nom={`Tableau X - Résultats ${libelle} - expert.xlsx`}
                 description={`Le tableau des résultats, plus : dégradation des COHV, HAP, hydrocarbures et BTEX, signatures${matrice === 'eau' ? ', amont / aval' : ''}${matrice === 'eau' && rapportNappe ? ', atténuation naturelle (synthèse par ouvrage, criblage USEPA 1998)' : ''}${matrice === 'sol' ? ', admissibilité ISDI' : ''}, références des méthodes.`}
                 enCours={export_ === 'expert'}
-                desactive={!!export_ || !retenus.length}
+                desactive={!!export_ || !retenusSortie.length}
                 onTelecharger={() => exporter(true)}
               />
               {matrice === 'eau' && rapportNappe && (
