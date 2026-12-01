@@ -25,6 +25,7 @@ import { cleOuvrage, lireFiches, type FicheTerrain } from '../../lib/nappe/fiche
 import { formatValeur, LIBELLES_GROUPE, PARAMS, type Groupe } from '../../lib/nappe/parametres'
 import { SOURCES } from '../../lib/nappe/sources'
 import { LIBELLES_ETAT, synthetiser, type Etat, type Synthese } from '../../lib/nappe/synthese'
+import { attribuerNiveaux, ECART_NIVEAUX, libelleCaptage, LIBELLES_SOURCE } from '../../lib/nappe/niveaux'
 import { formatExtreme, formatMoyenne, recapTerrain, syntheseTerrain } from '../../lib/nappe/recap'
 import { lireFeuilles } from '../../lib/fichiers'
 import { nombreFrOuTiret } from '../../lib/format'
@@ -68,6 +69,8 @@ export interface EtatNappe {
   fond: string[]
   statuts: Record<Compose, Statut>
   projet: string
+  /** Aquifer level tapped, by well key (missing in dossiers saved by older versions). */
+  aquiferes?: Record<string, string>
 }
 
 const ETAT_NAPPE_VIDE: EtatNappe = {
@@ -81,6 +84,7 @@ const ETAT_NAPPE_VIDE: EtatNappe = {
   fond: [],
   statuts: STATUTS_DEFAUT,
   projet: '',
+  aquiferes: {},
 }
 
 /**
@@ -121,6 +125,7 @@ export function ConditionsNappe({
   const [decalage, setDecalage] = useState(init.decalage)
   const [fond, setFond] = useState<string[]>(init.fond)
   const [statuts, setStatuts] = useState<Record<Compose, Statut>>(init.statuts)
+  const [aquiferes, setAquiferes] = useState<Record<string, string>>(init.aquiferes ?? {})
   const [ouvert, setOuvert] = useState<string | null>(null)
   const [erreur, setErreur] = useState<string | null>(null)
   const [chargement, setChargement] = useState<'fiches' | null>(null)
@@ -142,11 +147,12 @@ export function ConditionsNappe({
     setFond(e.fond)
     setStatuts({ ...STATUTS_DEFAUT, ...e.statuts })
     setProjet(e.projet)
+    setAquiferes(e.aquiferes ?? {})
     setErreur(null)
   }
   useEffect(() => {
-    onEtat?.({ fiches, fichiersFiches, ignores, association, saisies, ajouts, decalage, fond, statuts, projet })
-  }, [onEtat, fiches, fichiersFiches, ignores, association, saisies, ajouts, decalage, fond, statuts, projet])
+    onEtat?.({ fiches, fichiersFiches, ignores, association, saisies, ajouts, decalage, fond, statuts, projet, aquiferes })
+  }, [onEtat, fiches, fichiersFiches, ignores, association, saisies, ajouts, decalage, fond, statuts, projet, aquiferes])
 
   async function chargerFiches(fs: File[]) {
     if (!fs.length) return
@@ -174,7 +180,8 @@ export function ConditionsNappe({
   const jeu = useMemo(() => construireJeu({ fiches, labo: labo.lecture, association, saisies, ajouts }), [fiches, labo, association, saisies, ajouts])
   const dec = lireNombre(decalage) ?? 0
   const options = useMemo(() => ({ decalage: dec, fond, statuts }), [dec, fond, statuts])
-  const site = useMemo(() => lireSite(jeu.valeurs, fond), [jeu, fond])
+  const niveaux = useMemo(() => attribuerNiveaux(jeu.ouvrages, aquiferes), [jeu, aquiferes])
+  const site = useMemo(() => lireSite(jeu.valeurs, fond, niveaux), [jeu, fond, niveaux])
   const evaluations = useMemo(() => jeu.ouvrages.map((o) => evaluer(o, jeu.valeurs[o.cle] ?? {}, site, options)), [jeu, site, options])
 
   const recap = useMemo(() => recapTerrain(jeu, evaluations, dec), [jeu, evaluations, dec])
@@ -200,7 +207,7 @@ export function ConditionsNappe({
     }
   }, [evaluations, jeu])
 
-  const synthese = useMemo(() => synthetiser(jeu, evaluations), [jeu, evaluations])
+  const synthese = useMemo(() => synthetiser(jeu, evaluations, niveaux), [jeu, evaluations, niveaux])
 
   const fichesMesurees = fiches.filter((f) => !f.vide)
   const fichesVides = fiches.filter((f) => f.vide)
@@ -217,6 +224,12 @@ export function ConditionsNappe({
       ['Résultats du laboratoire', laboFourni?.nom || 'aucun (paramètres de terrain seuls)'],
       ['Écart redox mesuré → Eh', `${fr(dec, 1)} mV (électrode de référence Ag/AgCl)`],
       ['Ouvrages de fond', fond.map(nomOuvrage).join(', ') || 'aucun désigné'],
+      [
+        'Niveaux aquifères captés',
+        niveaux.multiples
+          ? `${niveaux.groupes.map((g) => `${g.libelle} : ${g.cles.map(nomOuvrage).join(', ')}`).join(' ; ')}${niveaux.origine === 'profondeur' ? ' (regroupement d’après la profondeur captée, à confirmer)' : ''}`
+          : 'un seul niveau (ouvrages comparés entre eux)',
+      ],
       [
         'Ouvrage le plus contaminé (COHV, µmol/l)',
         plusContamine
@@ -235,7 +248,7 @@ export function ConditionsNappe({
     synthese,
     recap: recap.ouvrages ? { recap, synthese: syntheseRecap } : undefined,
   }
-  }, [fiches, evaluations, projet, fichiersFiches, laboFourni, dec, fond, plusContamine, complets, requisSite, limitesSite, analysesSite, jeu, options, synthese, recap, syntheseRecap])
+  }, [fiches, evaluations, projet, fichiersFiches, laboFourni, dec, fond, niveaux, plusContamine, complets, requisSite, limitesSite, analysesSite, jeu, options, synthese, recap, syntheseRecap])
 
   useEffect(() => {
     onRapport?.(rapport)
@@ -685,7 +698,8 @@ export function ConditionsNappe({
               <details className="qualif card">
                 <summary>Ouvrages de fond — amont, hors panache ({fond.length})</summary>
                 <p style={{ fontSize: '0.85rem', color: 'var(--color-muted)', margin: '0.5rem 0' }}>
-                  Référence des critères « &gt; 2 × le fond » (chlorures, alcalinité, CO₂) : médiane des ouvrages cochés.
+                  Référence des critères « &gt; 2 × le fond » (chlorures, alcalinité, CO₂) : médiane des ouvrages cochés
+                  {niveaux.multiples ? ', prise dans le niveau aquifère de chaque ouvrage (cochez au moins un ouvrage amont par niveau).' : '.'}
                 </p>
                 <div style={{ columns: '3 9rem', fontSize: '0.88rem' }}>
                   {jeu.ouvrages.map((o) => (
@@ -699,6 +713,52 @@ export function ConditionsNappe({
                     </label>
                   ))}
                 </div>
+              </details>
+              <details className="qualif card" open={niveaux.multiples || undefined}>
+                <summary>
+                  Niveaux aquifères captés{' '}
+                  {niveaux.multiples ? `(${niveaux.groupes.length} niveaux${niveaux.origine === 'profondeur' ? ', d’après la profondeur' : ''})` : '(un seul niveau)'}
+                </summary>
+                <p style={{ fontSize: '0.85rem', color: 'var(--color-muted)', margin: '0.5rem 0' }}>
+                  Des ouvrages crépinés dans des aquifères différents n'ont pas la même eau : chacun est alors comparé aux ouvrages de son niveau, et
+                  au fond de son niveau. Indiquez l'aquifère capté (ex. « Alluvions », « Craie ») ; sans saisie, les ouvrages sont regroupés d'après
+                  la profondeur captée (nom de l'ouvrage, crépine ou profondeur de pompage de la fiche) dès que deux groupes se séparent de plus de{' '}
+                  {ECART_NIVEAUX} m.
+                </p>
+                <table className="tableau" style={{ fontSize: '0.85rem' }}>
+                  <thead>
+                    <tr>
+                      <th>Ouvrage</th>
+                      <th>Profondeur captée</th>
+                      <th>Niveau aquifère</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {jeu.ouvrages.map((o) => {
+                      const n = niveaux.parCle.get(o.cle)
+                      return (
+                        <tr key={o.cle}>
+                          <td>{o.nom}</td>
+                          <td title={n?.captage ? LIBELLES_SOURCE[n.captage.source] : undefined}>{n?.captage ? libelleCaptage(n.captage) : '-'}</td>
+                          <td>
+                            <input
+                              value={aquiferes[o.cle] ?? ''}
+                              onChange={(e) => setAquiferes((a) => ({ ...a, [o.cle]: e.target.value }))}
+                              placeholder={niveaux.origine === 'profondeur' && n?.id ? n.libelle : 'ex. Alluvions'}
+                              list="nappe-aquiferes"
+                              style={{ width: '100%', minWidth: '9rem' }}
+                            />
+                          </td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+                <datalist id="nappe-aquiferes">
+                  {[...new Set(Object.values(aquiferes).map((x) => x.trim()).filter(Boolean))].map((x) => (
+                    <option key={x} value={x} />
+                  ))}
+                </datalist>
               </details>
               <details className="qualif card">
                 <summary>Composés rejetés ou produits de dégradation</summary>
@@ -798,6 +858,7 @@ function SyntheseGenerale({ s }: { s: Synthese }) {
             <tr>
               <th>Rang</th>
               <th>Ouvrage</th>
+              {s.classement.some((c) => c.niveau) && <th>Niveau capté</th>}
               <th>État physico-chimique</th>
               <th>Conditions physico-chimiques</th>
               <th>Réserve sur la mesure</th>
@@ -810,6 +871,7 @@ function SyntheseGenerale({ s }: { s: Synthese }) {
                 <td>
                   <strong>{c.nom}</strong>
                 </td>
+                {s.classement.some((x) => x.niveau) && <td style={{ fontSize: '0.85rem' }}>{c.niveau ?? '-'}</td>}
                 <td>
                   <span className={BADGE_ETAT[c.etat]} title={c.motifEtat} style={{ whiteSpace: 'nowrap' }}>
                     {LIBELLES_ETAT[c.etat]}

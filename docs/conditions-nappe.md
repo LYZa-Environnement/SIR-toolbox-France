@@ -18,6 +18,35 @@ portée pour le devenir des solvants chlorés.
 
 Les fiches se choisissent à l'étape 2 de Résultats labo (fichiers).
 
+## Niveaux aquifères captés
+
+`niveaux.ts`. Des ouvrages crépinés dans des aquifères différents (ou à des
+profondeurs différentes d'un aquifère stratifié) n'ont pas la même eau. Le
+niveau de chaque ouvrage est :
+
+1. l'aquifère indiqué dans les réglages (« Alluvions », « Craie »…), qui
+   l'emporte toujours ;
+2. sans saisie, un regroupement d'après la profondeur captée : nom de
+   l'ouvrage (« TPz2 (15) », « MW1 (5-9m) »), sinon crépine, profondeur de
+   pompage ou profondeur de l'ouvrage lues sur la fiche. Deux groupes sont
+   distingués quand leurs intervalles ne se recouvrent pas et que leurs
+   profondeurs médianes s'écartent d'au moins 5 m. Regroupement proposé, à
+   confirmer.
+
+Avec plusieurs niveaux :
+
+- la synthèse décrit chaque niveau (ouvrages, médianes, état dominant) et
+  dit si les niveaux se distinguent (minéralisation, redox, oxygène, pH,
+  température) ou non (niveaux qui communiquent, ou même aquifère) ;
+- un ouvrage n'est « singulier » que face aux ouvrages de son niveau (trois
+  au moins) ;
+- les critères « > 2 × le fond » prennent le fond du niveau de l'ouvrage ;
+  à défaut, celui du site, signalé ;
+- le niveau figure dans le classement et dans l'export.
+
+Sans niveau distingué mais avec une minéralisation très contrastée (rapport
+de 2 entre extrêmes), la synthèse suggère d'indiquer les niveaux captés.
+
 ## Synthèse générale
 
 Tirée des mesures de terrain (`synthese.ts`) :
