@@ -170,7 +170,7 @@ const REGLAGES_DEFAUT: Reglages = {
   incertitude: false,
   probabilite: false,
   couchesGeol: [],
-  panacheVolume: false,
+  panacheVolume: true,
   anisotropieVerticale: 10,
   propositions: 3,
   hydro: HYDRO_DEFAUT,

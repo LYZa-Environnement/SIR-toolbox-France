@@ -117,8 +117,8 @@ quadratique moyen). Inverse distance en option. Références : Matheron
   d'eau moins une valeur à régler — une approximation).
 - **Panache** du composé choisi, coloré sur la nappe contre la valeur de
   comparaison de Suivi temporel ; validation croisée affichée.
-- **Panache en volume** (`panache3d.ts`, case de l'onglet Eaux, calcul à la
-  demande dans le Web Worker) : le panache sur **toute l'épaisseur de la
+- **Panache en volume** (`panache3d.ts`, activé par défaut, case de l'onglet Eaux, calcul dans le
+  Web Worker) : le panache sur **toute l'épaisseur de la
   nappe**, de la surface de la nappe de la date jusqu'à la base du modèle.
   - Chaque résultat est placé à sa profondeur de prélèvement : celle du nom
     de l'échantillon (« MW1 (15-18 m) » : un autre niveau d'un ouvrage

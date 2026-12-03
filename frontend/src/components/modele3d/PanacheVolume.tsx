@@ -26,7 +26,7 @@ export default function PanacheVolume(p: {
       <label className="st-coche">
         <input type="checkbox" checked={p.actif} onChange={(e) => p.surActif(e.target.checked)} /> Panache en volume, sur toute l’épaisseur de la nappe
       </label>
-      {!p.actif && <p className="st-note">Calcul plus lourd, lancé à la demande : chaque résultat à sa profondeur de prélèvement, krigé en trois dimensions de la nappe jusqu’à la base du modèle.</p>}
+      {!p.actif && <p className="st-note">Désactivé : le panache n’est dessiné que sur la surface de la nappe. Activé, chaque résultat à sa profondeur de prélèvement, krigé en trois dimensions de la nappe jusqu’à la base du modèle.</p>}
       {p.actif && (
         <>
           <label className="champ">
