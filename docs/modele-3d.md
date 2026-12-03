@@ -117,34 +117,6 @@ quadratique moyen). Inverse distance en option. Références : Matheron
   d'eau moins une valeur à régler — une approximation).
 - **Panache** du composé choisi, coloré sur la nappe contre la valeur de
   comparaison de Suivi temporel ; validation croisée affichée.
-- **Panache en volume** (`panache3d.ts`, activé par défaut, case de l'onglet Eaux, calcul dans le
-  Web Worker) : le panache sur **toute l'épaisseur de la
-  nappe**, de la surface de la nappe de la date jusqu'à la base du modèle.
-  - Chaque résultat est placé à sa profondeur de prélèvement : celle du nom
-    de l'échantillon (« MW1 (15-18 m) » : un autre niveau d'un ouvrage
-    prélevé à plusieurs profondeurs ; la profondeur du nom est gardée quand
-    l'échantillon est renommé d'après son ouvrage), sinon la profondeur de
-    pompage de la fiche de prélèvement de la campagne (à 20 jours près),
-    sinon la crépine sous la nappe, sinon le haut de la nappe (signalé).
-  - Krigeage ordinaire en 3D du logarithme des concentrations (moitié de la
-    LQ pour un non quantifié), distance anisotrope : un mètre vertical compte
-    pour 10 m horizontaux par défaut (1 à 50, réglable), les nappes variant
-    bien plus vers le bas que latéralement (Goovaerts, 1997, § 2.5 ; Chilès
-    et Delfiner, 2012, § 2.5.2) ; variogramme ajusté sur ces distances ;
-    forme duale (une somme par bloc). Inverse distance au-delà de 250
-    données ou si le système ne se résout pas.
-  - Chaque bloc de la zone saturée à portée horizontale d'un ouvrage prélevé
-    est estimé, au-delà des parcelles du site aussi (un panache ne s'arrête
-    pas au cadastre). Entre la plus haute et la plus basse profondeur prélevée des
-    ouvrages voisins (à 2 m près), l'estimation est une interpolation : orange
-    au-dessus de la valeur de comparaison, rouge au-dessus de dix fois. Au-dessus
-    et au-dessous, aucune mesure ne la contraint : extrapolation, en violet
-    pâle, comptée à part.
-  - **Panache selon la profondeur** : volume d'aquifère au-dessus de la
-    valeur, dont dix fois, et extrapolé, tranche par tranche sous le sol, avec
-    la part de la tranche et le nombre de prélèvements qui y tombent.
-  - Limites : une couche peu perméable entre deux niveaux n'arrête pas
-    l'interpolation ; ordre de grandeur, pas une cubature.
 - **Tendances** de Suivi temporel sur chaque ouvrage (classes MAROS,
   pente de Sen) : étiquettes, fiches, tableau.
 - **Évolution du panache** (`evolutionPanache`) : à chaque campagne, surface
@@ -154,6 +126,53 @@ quadratique moyen). Inverse distance en option. Références : Matheron
 - **Comparaison de deux dates** : écart de niveau (bleu en hausse, brun en
   baisse) ou rapport des concentrations (÷ 10 vert à × 10 rouge), sur la
   surface et les étiquettes.
+
+## Échantillons placés sur leurs ouvrages
+
+Avant le modèle, chaque échantillon du laboratoire est placé sur son ouvrage
+(`lib/modele3d/placement.ts`) : jamais dessiné comme un point à part, sans
+coordonnées, dans « Points, coordonnées et cotes ».
+
+- Données du dossier : l'association échantillon → ouvrage du dossier, avec
+  les corrections faites dans ses contrôles. Fichiers déposés dans le modèle
+  et anciens fichiers des outils : association par le nom, avec les points
+  du dossier et les forages des logs (`lib/dossier/association.ts`).
+- Deux échantillons d'un même ouvrage dans un rapport : celui qui porte le
+  nom de l'ouvrage, sinon le premier, est gardé pour le suivi ; un autre
+  prélevé à une autre profondeur sert au panache en volume ; un doublon est
+  écarté et signalé.
+- Échantillons laissés sans ouvrage (blancs) ou sans ouvrage connu : écartés
+  et signalés dans les avertissements de la source.
+
+## Panache en volume
+
+`lib/modele3d/panache3d.ts`. Désactivé par défaut : à cocher dans l'onglet
+Eaux (« Panache en volume, à la profondeur des prélèvements »). Chaque
+résultat d'eau souterraine est alors placé à sa profondeur de prélèvement,
+dans cet ordre :
+
+1. la profondeur écrite dans le nom de l'échantillon (« MW1 (5-9 m) »),
+   sous le terrain — et les autres niveaux d'un ouvrage prélevé à plusieurs
+   profondeurs ;
+2. la profondeur de pompage de la fiche de prélèvement de la campagne
+   (à 20 jours près), sous le repère ;
+3. la crépine de l'ouvrage, sous la nappe de la campagne ;
+4. à défaut, le haut de la zone saturée (2 m sous le niveau d'eau).
+
+Puis krigeage ordinaire en trois dimensions du logarithme des concentrations
+(la moitié de la LQ pour un non quantifié), avec une distance anisotrope : un
+mètre vertical compte pour 10 mètres horizontaux par défaut (réglable : 1, 5,
+10, 20, 50), une nappe variant bien plus vers le bas que de côté (Goovaerts
+1997, § 2.5 ; Chilès et Delfiner 2012, § 2.5.2) ; variogramme ajusté sur ces
+distances ; inverse distance dans la même métrique si le système ne se
+résout pas. Un bloc n'est estimé que dans le site, à portée horizontale d'un
+ouvrage prélevé, dans la zone saturée (sous la nappe de la campagne,
+au-dessus de la base du modèle) et à 3 m au plus des profondeurs prélevées.
+Deux teintes : au-dessus de la valeur de comparaison, au-dessus de dix fois
+(sans valeur de comparaison : le plus faible résultat quantifié). Le volume
+d'aquifère concerné est donné, et le tableau des profondeurs retenues dit
+d'où vient chacune. Un ordre de grandeur pour orienter les investigations,
+pas une cubature.
 
 ## Délimitation du panache
 
@@ -385,3 +404,25 @@ outils relus après un aller-retour par l'encodage du dossier, fiches de
 prélèvement, tournées sans analyses, emprise des interpolations),
 `usages.test.ts` (classement des usages, usages mixtes et déduits, lecture
 des propriétés de la BD TOPO) ; cibles selon l'usage dans `calculs.test.ts`.
+
+## Diagnostic
+
+Chaque ouverture du modèle 3D tient un journal (`frontend/src/lib/diagnostic.ts`) : étapes (lecture et décodage de chaque fichier du dossier, assemblage, calculs du worker, construction de la scène) avec leur durée, tailles des données, blocages de la page de plus de 200 ms avec l’étape en cours, et un signe de vie chaque seconde. Il est écrit dans le navigateur au fur et à mesure : après un blocage, la page **Diagnostic** (`#/diagnostic`, lien sous l’introduction du modèle 3D et sur l’écran d’erreur) montre l’étape commencée et jamais terminée, et permet de copier le rapport.
+
+Les dépendances des calculs du worker doivent être stables (mémorisées) : un objet recréé à chaque affichage relance le calcul, dont le résultat provoque un nouvel affichage, sans fin.
+
+### Bilan des échantillons du panache en volume
+
+Sous le panache en volume, le **bilan des échantillons** liste chaque résultat du composé à la campagne : utilisé (profondeur retenue et d’où elle vient) ou non, et pourquoi — exclu dans le suivi, ouvrage absent du modèle (ni point du dossier ni log de ce nom : l’associer dans les contrôles du dossier), ouvrage sans coordonnées, profondeur inconnue, doublon ou échantillon écarté à la mise en place sur les ouvrages (`placements`, tenu par `placement.ts`). Il se copie pour être transmis. Sans résultat à la campagne, il donne les campagnes où le composé est analysé.
+
+Quand la date affichée n’a que des niveaux d’eau (tournée de fiches sans analyses), le panache en volume est celui de la dernière campagne d’analyses jusqu’à cette date, et le panneau le dit.
+
+### Profondeur de prélèvement des eaux
+
+Pour chaque échantillon, dans l’ordre : la profondeur écrite dans son nom (seule façon de distinguer plusieurs niveaux d’un même ouvrage) ; la profondeur de prélèvement de la fiche de prélèvement de l’ouvrage la plus proche de la campagne (20 jours au plus), sous son repère ; la crépine notée sur cette fiche ; la crépine du log ; le haut de la nappe. Les fiches sont lues quel que soit le libellé de la case (« Prof. de pompage », « Profondeur de prélèvement », « Prof. pompe », « Profondeur d’aspiration », « Position de la pompe », « Pompe placée à », « Niveau de prélèvement »), avec ou sans unité, en une profondeur ou un intervalle. Le bilan dit ce que la fiche a donné pour chaque ouvrage et signale ce qui est à vérifier : prélèvement hors de la crépine, nom et fiche en désaccord de plus d’un mètre.
+
+La pompe est souvent notée depuis le fond de l’ouvrage (« fond - 1 m », « fond -0,5 », « 1 m au-dessus du fond », « fond - 50 cm ») : la profondeur de prélèvement est alors la profondeur de l’ouvrage notée sur la même fiche moins cet écart, calculée dès la lecture de la fiche et donc la même dans tous les outils (modèle 3D, conditions de la nappe, fiche d’ouvrage du dossier, choix des échantillons à sortir de Résultats labo). Sans profondeur d’ouvrage sur la fiche, le modèle 3D prend celle du log.
+
+### Classes du panache en volume
+
+Cinq classes, du plus clair au plus foncé : étendue élargie (au moins le dixième de la valeur de comparaison, là où la contamination s’estompe), au-dessus de la valeur, de dix fois, de cent fois, puis la source potentielle — le cœur du panache, au moins un tiers de la plus forte concentration estimée, autour du maximum mesuré (ouvrage et profondeur dans la légende). Le volume de chaque classe est donné dans la légende ; « volume au-dessus de la valeur » compte les classes 2 à 5. Les prélèvements sont dessinés à leur profondeur sur leur ouvrage (une boule par niveau pour un ouvrage prélevé à plusieurs profondeurs), dans la couleur de leur classe ; masquer la géologie pour les voir dans le volume.

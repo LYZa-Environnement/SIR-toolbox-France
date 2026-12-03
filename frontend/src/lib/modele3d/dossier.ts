@@ -11,8 +11,10 @@ import type { Repertoire } from '../dossier/acces.ts'
 import { lireFichierDisque, listerFichiers, lireTexte } from '../dossier/acces.ts'
 import { campagneDe, libelleCampagne, SITE, type JeuDonnees } from '../dossier/donnees.ts'
 import { lireJeu, REPERTOIRE_DONNEES } from '../dossier/inventaire.ts'
-import { sourceDeFichier } from './fichiers.ts'
-import { nomAvecProfondeur, pointDe, profondeurDe, referentiel, type PointRef } from '../dossier/association.ts'
+import { etape, etapeAsync, noter } from '../diagnostic.ts'
+import { lire as lireAuLoin } from '../lecture/lire.ts'
+import { pointDe, referentiel, type PointRef } from '../dossier/association.ts'
+import { placerSurLesPoints } from './placement.ts'
 import { extrairePoints } from '../dossier/points.ts'
 import { lireEnveloppe, nomFichierOutil } from '../dossier/format.ts'
 import type { Lecture } from '../resultats/parse.ts'
@@ -118,7 +120,7 @@ export function relevesDesFiches(fiches: FicheTerrain[], dateCampagne: string, s
     if (!date) continue
     const terrain: Partial<Record<ParamTerrain, number>> = {}
     for (const [k, v] of Object.entries(x.finale ?? {}) as [ParamTerrain, { valeur: number } | undefined][]) if (v) terrain[k] = v.valeur
-    releves.push({ ouvrage: x.ouvrage || x.onglet, date, profondeur: x.niveauStatique, charge: x.charge, terrain, repere: x.altitudeRepere, profondeurPompage: x.profondeurPompage, source })
+    releves.push({ ouvrage: x.ouvrage || x.onglet, date, profondeur: x.niveauStatique, charge: x.charge, terrain, repere: x.altitudeRepere, profondeurPompage: x.profondeurPompage, prelevement: x.prelevement ?? null, crepine: x.crepine ?? null, pompeSousFond: x.pompeSousFond ?? null, profondeurOuvrage: x.profondeurOuvrage ?? null, ...(x.notePrelevement ? { notePrelevement: x.notePrelevement } : {}), fiche: true, source })
   }
   return releves
 }
@@ -195,81 +197,6 @@ const LECTEURS: { outil: 'logs-forage' | 'suivi-temporel' | 'resultats-labo'; li
   { outil: 'resultats-labo', lire: depuisResultatsLabo },
 ]
 
-/** A sample's results under its point's name; two samples of one point (a duplicate) keep their own names. */
-function renommer(lecture: Lecture, point: (nom: string) => string | null): Lecture {
-  const cibles = new Map<string, string>()
-  const prises = new Set(lecture.points.map((p) => p.nom))
-  for (const p of lecture.points) {
-    const c = point(p.nom)
-    if (!c || c === p.nom) continue
-    if (prises.has(c) || [...cibles.values()].includes(c)) continue
-    cibles.set(p.nom, c)
-  }
-  if (!cibles.size) return lecture
-  const nom = (n: string) => cibles.get(n) ?? n
-  const valeurs = { CM: {}, CC: {} } as Lecture['valeurs']
-  for (const c of ['CM', 'CC'] as const) for (const [n, v] of Object.entries(lecture.valeurs[c] ?? {})) valeurs[c][nom(n)] = v
-  return { ...lecture, points: lecture.points.map((p) => ({ ...p, nom: nom(p.nom) })), valeurs }
-}
-
-function placerSurLesPoints(s: Source, point: (nom: string) => string | null): Source {
-  const eaux = s.eaux
-    ? {
-        ...s.eaux,
-        lots: s.eaux.lots.map((l) => {
-          const lecture = renommer(l.lecture, point)
-          // A sample renamed after its well loses the depth in its name ("MW1 (5-9 m)" → "MW1"): kept for the plume in volume.
-          const noms = new Set(lecture.points.map((p) => p.nom))
-          const profondeurs: Record<string, { haut: number; bas: number }> = {}
-          for (const p of l.lecture.points) {
-            const c = point(p.nom)
-            if (!c || c === p.nom || noms.has(p.nom) || !noms.has(c)) continue
-            const prof = profondeurDe(p.nom, c)
-            if (prof) profondeurs[c] = { haut: prof.haut, bas: prof.bas }
-          }
-          return { ...l, lecture, ...(Object.keys(profondeurs).length ? { profondeurs } : {}) }
-        }),
-        releves: s.eaux.releves.map((r) => ({ ...r, ouvrage: point(r.ouvrage) ?? r.ouvrage })),
-      }
-    : s.eaux
-  const gaz = s.gaz?.map((g) => {
-    const pts: typeof g.points = {}
-    for (const [n, v] of Object.entries(g.points)) {
-      const c = point(n)
-      pts[c && !(c in g.points) && !(c in pts) ? c : n] = v
-    }
-    return { ...g, points: pts }
-  })
-  // Soil samples under their well's name and depth ("MW1 0.5-1.0 m" → "MW1 (0,5-1)"): placed on the
-  // borehole at that depth; several depths of one borehole make several samples.
-  const sols = s.sols.map((l) => {
-    const noms = new Map<string, string>()
-    for (const p of l.lecture.points) {
-      const ouvrage = point(p.nom)
-      const prof = ouvrage ? profondeurDe(p.nom, ouvrage) : null
-      // What follows the depth ("D", "S"…) is not interpreted: the sample is placed at its depth on the well it was associated with.
-      if (ouvrage && prof) noms.set(p.nom, nomAvecProfondeur(ouvrage, prof))
-    }
-    return noms.size ? { ...l, lecture: renommerTout(l.lecture, noms) } : l
-  })
-  return { ...s, eaux, sols, ...(gaz ? { gaz } : {}) }
-}
-
-/** Every sample renamed as given (names stay unique: a name already taken keeps the sample's own). */
-function renommerTout(lecture: Lecture, noms: Map<string, string>): Lecture {
-  const pris = new Set<string>()
-  const nom = new Map<string, string>()
-  for (const p of lecture.points) {
-    const n = noms.get(p.nom)
-    const retenu = n && !pris.has(n) ? n : p.nom
-    pris.add(retenu)
-    nom.set(p.nom, retenu)
-  }
-  const valeurs = { CM: {}, CC: {} } as Lecture['valeurs']
-  for (const c of ['CM', 'CC'] as const) for (const [n, v] of Object.entries(lecture.valeurs[c] ?? {})) valeurs[c][nom.get(n) ?? n] = v
-  return { ...lecture, points: lecture.points.map((p) => ({ ...p, nom: nom.get(p.nom) ?? p.nom })), valeurs }
-}
-
 export interface LectureDossier {
   sources: Source[]
   erreurs: string[]
@@ -305,6 +232,7 @@ export async function lireSourcesDossier(repertoire: Repertoire): Promise<Lectur
     }
   }
   const utiles = jeux.filter((j) => TYPES_MODELE.has(j.type) && j.matrice !== 'rejet' && j.matrice !== 'air')
+  noter('dossier lu', `${jeux.length} jeux de données, ${utiles.length} utiles au modèle (${utiles.map((j) => `${j.type}/${j.matrice ?? '-'} ${Math.round(j.taille / 1024)} ko`).join(', ')})`)
   const place = campagneDe(jeux)
   // Samples named after the points ("PZ3-HE") placed on them, as matched in the dossier.
   let points: PointRef[] = []
@@ -322,21 +250,33 @@ export async function lireSourcesDossier(repertoire: Repertoire): Promise<Lectur
     try {
       let s = cache.get(cle)
       if (s === undefined) {
-        const f = await lireFichierDisque(repertoire, j.source)
+        const f = await etapeAsync(`lecture du fichier ${j.fichier}`, () => lireFichierDisque(repertoire, j.source))
         if (!f) {
           erreurs.push(`${j.fichier} : introuvable dans ${j.source}.`)
           continue
         }
         const c = place.get(j.id)
-        s = await sourceDeFichier(f, `dossier:jeu:${j.id}`, {
+        // Decoded in the readings' worker: a workbook of several megabytes takes seconds.
+        s = await etapeAsync(`décodage de ${j.fichier}`, () => lireAuLoin('sourceDeFichier', f, `dossier:jeu:${j.id}`, {
           origine: 'dossier',
           matrice: j.matrice,
           date: j.origineDate === 'saisie' ? j.date : undefined,
           regime: j.regime,
           prefixe: c && c !== SITE ? libelleCampagne(c) : undefined,
-        })
+        }), (r) => (r ? `${r.forages.length} forages, ${r.sols.length} lots de sols, ${r.eaux ? `${r.eaux.lots.length} lots d’eaux` : 'pas d’eaux'}` : 'rien pour le modèle'))
         if (s && j.matrice === 'gaz' && !s.gaz?.length) s = null
-        if (s) s = placerSurLesPoints(s, (nom) => pointDe(j, nom, ref))
+        // On the wells as matched in the dossier, the user's corrections included.
+        if (s) {
+          const brute = s
+          s = etape(`rattachement aux ouvrages (${j.fichier})`, () =>
+            placerSurLesPoints(brute, (nom) => {
+              if (j.associations?.[nom] === '') return { ecarte: 'laissé sans ouvrage dans le dossier' }
+              const ouvrage = pointDe(j, nom, ref)
+              if (ouvrage) return { ouvrage }
+              return ref.length ? { ecarte: 'sans ouvrage : à associer dans les contrôles du dossier' } : null
+            }),
+          )
+        }
         cache.set(cle, s)
       }
       if (s) sources.push(s)

@@ -7,6 +7,7 @@ import { FILIERES, ORDRE_FILIERES, type VolumesFilieres } from '../../lib/modele
 import { fr, frM } from '../../lib/modele3d/format'
 import { CLASSES_LITHO } from '../../lib/modele3d/lithologie'
 import { chronique, LIBELLES_ORIGINE_CHARGE, LIBELLES_ORIGINE_Z, type Enveloppe, type Modele, type Nappe } from '../../lib/modele3d/modele'
+import { CLASSES_PANACHE3D, LIBELLES_ORIGINE_PROFONDEUR, seuilClasse, type Panache3D } from '../../lib/modele3d/panache3d'
 import type { ParametreSol } from '../../lib/modele3d/types'
 import { USAGES } from '../../lib/modele3d/usages'
 import { LIBELLES_POSITION } from '../../lib/resultats/expert/amontAval'
@@ -54,6 +55,8 @@ interface Props {
   /** Wells proposed to delineate the plume. */
   propositions: Proposition[]
   referenceEaux: number | null
+  /** The plume in depth, when shown. */
+  panache3d?: Panache3D | null
   virtuel: ForageVirtuel | null
   lienLog: (nom: string) => string
   surFermer: () => void
@@ -71,16 +74,6 @@ export default function Fiche(p: Props) {
       {s.type === 'echantillon' && <FicheEchantillon {...p} cle={s.cle} echantillon={s.echantillon} />}
       {s.type === 'bloc' && <FicheBloc {...p} classe={s.classe} x={s.x} y={s.y} z={s.z} />}
       {s.type === 'formation' && <FicheFormation {...p} index={s.index} z={s.z} />}
-      {s.type === 'panache3d' && (
-        <>
-          <h3>Panache en volume</h3>
-          <p>
-            {p.compose?.nom ?? 'Concentration'} interpolée {s.niveau === 2 ? 'au-dessus de dix fois' : 'au-dessus de'} la valeur de comparaison à {fr(s.z)} m{p.modele.relatif ? '' : ' NGF'}.
-          </p>
-          {s.niveau === 3 && <p>Au-dessus ou au-dessous des profondeurs prélevées dans les ouvrages voisins : extrapolation, sans mesure à cette profondeur.</p>}
-          <p className="st-note">Krigeage en trois dimensions des résultats placés à leur profondeur de prélèvement : un ordre de grandeur, pas une cubature.</p>
-        </>
-      )}
       {s.type === 'enveloppe' && (
         <>
           <h3>Sols au-dessus du seuil</h3>
@@ -93,6 +86,34 @@ export default function Fiche(p: Props) {
             </p>
           )}
           <p className="st-note">Interpolation inverse distance sur le logarithme des résultats : un ordre de grandeur pour orienter des investigations complémentaires, pas une cubature.</p>
+        </>
+      )}
+      {s.type === 'prelevement3d' && p.panache3d?.points[s.index] && (
+        <>
+          <h3>Prélèvement d’eau en profondeur</h3>
+          <p>
+            <strong>{p.panache3d.points[s.index].nom}</strong> : {p.panache3d.points[s.index].inferieur ? '< ' : ''}
+            {fr(p.panache3d.points[s.index].valeur)} {p.compose?.unite} {p.compose ? `(${p.compose.nom})` : ''}
+          </p>
+          <p>
+            Prélevé de {fr(p.panache3d.points[s.index].profHaut)} à {fr(p.panache3d.points[s.index].profBas)} m sous le sol, d’après : {LIBELLES_ORIGINE_PROFONDEUR[p.panache3d.points[s.index].origine]}.
+          </p>
+        </>
+      )}
+      {s.type === 'panache3d' && (
+        <>
+          <h3>Panache en volume</h3>
+          <p>
+            Classe « {CLASSES_PANACHE3D[s.niveau - 1]?.nom ?? '—'} »
+            {p.panache3d && p.compose && seuilClasse(p.panache3d, s.niveau) !== null ? ` : ≥ ${fr(seuilClasse(p.panache3d, s.niveau)!)} ${p.compose.unite}` : ''} à {fr(s.z)} m{p.modele.relatif ? '' : ' NGF'}.
+          </p>
+          {s.niveau === 5 && p.panache3d?.source && (
+            <p className="st-note">
+              Le cœur du panache : au moins un tiers de la plus forte concentration estimée, autour du maximum mesuré ({fr(p.panache3d.source.max)} {p.compose?.unite} à {p.panache3d.source.ouvrage},{' '}
+              {p.panache3d.source.profondeur}) — la zone où chercher la source.
+            </p>
+          )}
+          <p className="st-note">Krigeage en trois dimensions des résultats placés à leur profondeur de prélèvement : un ordre de grandeur, pas une cubature.</p>
         </>
       )}
       {s.type === 'filiere' && (

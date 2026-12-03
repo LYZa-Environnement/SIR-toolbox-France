@@ -12,6 +12,7 @@
  * Rendering happens on demand (a camera move, a change), not in a loop.
  */
 
+import { marquer } from '../../lib/diagnostic'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { CSS2DObject, CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js'
@@ -21,7 +22,7 @@ import { pasRond, valeurEn, type Grille } from '../../lib/modele3d/interpolation
 import { CLASSES_LITHO } from '../../lib/modele3d/lithologie.ts'
 import type { Proposition, SegmentBord } from '../../lib/modele3d/delimitation.ts'
 import type { Enveloppe, Modele, Nappe } from '../../lib/modele3d/modele.ts'
-import { DIX_FOIS, EXTRAPOLE, SEUIL, type Panache3D } from '../../lib/modele3d/panache3d.ts'
+import { CLASSES_PANACHE3D, classeConcentration3D, type Panache3D } from '../../lib/modele3d/panache3d.ts'
 import { USAGES } from '../../lib/modele3d/usages.ts'
 import { facesBlocs, geometrieFormation, grilleEnGeometrie, type Faces } from './geometries.ts'
 
@@ -32,6 +33,7 @@ export type Selection =
   | { type: 'formation'; index: number; x: number; y: number; z: number }
   | { type: 'enveloppe'; x: number; y: number; z: number }
   | { type: 'panache3d'; niveau: number; x: number; y: number; z: number }
+  | { type: 'prelevement3d'; index: number }
   | { type: 'filiere'; rang: number; x: number; y: number; z: number }
   | { type: 'pid'; cle: string; index: number }
   | { type: 'observation'; cle: string; index: number }
@@ -180,6 +182,8 @@ export class Rendu3D {
   private pointsVisibles: Set<string> | null = null
   private enveloppeCourante: Enveloppe | null = null
   private panache3dCourant: Panache3D | null = null
+  /** The water samples of the plume in depth: markers, not stretched by the exaggeration (as the soil samples). */
+  private prelevements3d = new THREE.Group()
   private filieresCourantes: VolumesFilieres | null = null
   private ecart = 0
   private etiquettesParCle = new Map<string, HTMLDivElement>()
@@ -258,7 +262,7 @@ export class Rendu3D {
     }
     for (const k of ['sol', 'geologie', 'forages', 'equipement', 'pid', 'nappe', 'isopiezes', 'enveloppe', 'panache3d', 'filieres', 'delimitation', 'coursdeau', 'cadre'] as NomCouche[]) this.monde.add(this.groupes[k])
     for (const k of ['echantillons', 'observations', 'eaux', 'gaz', 'batiments', 'etiquettes'] as NomCouche[]) this.reperes.add(this.groupes[k])
-    this.reperes.add(this.graduations, this.outils)
+    this.reperes.add(this.graduations, this.outils, this.prelevements3d)
 
     const el = this.renderer.domElement
     el.addEventListener('pointerdown', (e) => (this.appui = { x: e.clientX, y: e.clientY }))
@@ -282,9 +286,9 @@ export class Rendu3D {
     if (this.demande) return
     this.demande = requestAnimationFrame(() => {
       this.demande = 0
-      this.renderer.render(this.scene, this.camera)
-      this.etiquettes.render(this.scene, this.camera)
-      this.desencombrer()
+      marquer('dessin 3D', () => this.renderer.render(this.scene, this.camera))
+      marquer('étiquettes 3D', () => this.etiquettes.render(this.scene, this.camera))
+      marquer('désencombrement des étiquettes', () => this.desencombrer())
       this.majEchelle()
     })
   }
@@ -607,7 +611,8 @@ export class Rendu3D {
     }
 
     // Elevation ticks on the south-west edge.
-    const pas = pasRond((z1 - z0) / 5)
+    // At least a centimetre between ticks: a smaller step would not move the value and never end.
+    const pas = Math.max(0.01, pasRond((z1 - z0) / 5))
     for (let z = Math.ceil(z0 / pas) * pas; z <= z1 + 1e-6; z += pas) {
       const div = document.createElement('div')
       div.className = 'm3d-graduation'
@@ -664,6 +669,7 @@ export class Rendu3D {
       if (g) g.visible = v
     }
     this.graduations.visible = c.cadre
+    this.prelevements3d.visible = c.panache3d !== false
     this.dessiner()
   }
 
@@ -998,7 +1004,7 @@ export class Rendu3D {
     }
   }
 
-  /** The groundwater plume in volume: above the comparison value, above ten times it, and beyond the sampled depths. */
+  /** The groundwater plume in depth: blocks above the comparison value, and above ten times it. */
   panache3d(p: Panache3D | null) {
     this.panache3dCourant = p
     this.construirePanache3d()
@@ -1007,24 +1013,28 @@ export class Rendu3D {
 
   private construirePanache3d() {
     this.vider(this.groupes.panache3d)
+    this.vider(this.prelevements3d)
     const m = this.modele
     const p = this.panache3dCourant
-    if (!m || !p || !p.blocs || p.valeurs.length !== m.blocs.nx * m.blocs.ny * m.blocs.nz) return
-    // Each class its own closed surface: the core above ten times the value shows through the outer one.
-    const styles: [number, string, number, number][] = [
-      [EXTRAPOLE, '#b9a7c9', 0.18, 3],
-      [SEUIL, '#f6a46c', 0.35, 4],
-      [DIX_FOIS, '#c0461c', 0.65, 5],
-    ]
-    for (const [classe, couleur, opacite, ordre] of styles) {
-      // The outer surface of the plume wraps the core too.
-      const dans = (v: number) => v === classe || (classe === SEUIL && v === DIX_FOIS)
-      const faces = facesBlocs(m.blocs, (idx) => (dans(p.valeurs[idx]) ? p.valeurs[idx] : 0), () => true, this.gardeBloc())
-      for (const [niveau, f] of faces) {
-        const mat = new THREE.MeshLambertMaterial({ color: couleur, transparent: true, opacity: opacite, depthWrite: false, side: THREE.DoubleSide })
-        const mesh = this.ajouterFaces(this.groupes.panache3d, f, mat, { panache3d: niveau })
-        mesh.renderOrder = ordre
-      }
+    if (!m || !p || !p.blocs) return
+    const faces = facesBlocs(m.blocs, (idx) => p.valeurs[idx], () => true, this.gardeBloc())
+    for (const [niveau, f] of faces) {
+      const c = CLASSES_PANACHE3D.find((x) => x.niveau === niveau) ?? CLASSES_PANACHE3D[0]
+      const mat = new THREE.MeshLambertMaterial({ color: c.couleur, transparent: true, opacity: c.opacite, depthWrite: false, side: THREE.DoubleSide })
+      const mesh = this.ajouterFaces(this.groupes.panache3d, f, mat, { panache3d: niveau })
+      mesh.renderOrder = 3 + niveau
+    }
+    // The samples at their depth on their well (several for a well sampled at several levels),
+    // in the colour of their class; grey below the widest extent or not quantified.
+    const r = this.rayon
+    for (const [index, pt] of p.points.entries()) {
+      const niveau = pt.inferieur ? 0 : classeConcentration3D(p, pt.valeur)
+      const couleur = niveau ? CLASSES_PANACHE3D[niveau - 1].couleur : '#8f9c9a'
+      const boule = new THREE.Mesh(new THREE.SphereGeometry(r * 1.5, 16, 10), this.lambert(couleur))
+      boule.userData.selection = { type: 'prelevement3d', index } satisfies Selection
+      boule.renderOrder = 10
+      this.prelevements3d.add(boule)
+      this.placer(boule, pt.x - r * 1.9, pt.y, (pt.zHaut + pt.zBas) / 2)
     }
   }
 
@@ -1198,7 +1208,7 @@ export class Rendu3D {
 
   private ciblesSelection() {
     const g = this.groupes
-    return [g.forages, g.equipement, g.pid, g.observations, g.echantillons, g.gaz, g.eaux, g.delimitation, g.geologie, g.enveloppe, g.panache3d, g.filieres, g.batiments]
+    return [g.forages, g.equipement, g.pid, g.observations, g.echantillons, g.gaz, g.eaux, g.delimitation, g.geologie, g.enveloppe, g.panache3d, this.prelevements3d, g.filieres, g.batiments]
   }
 
   private selectionDe(i: THREE.Intersection): Selection | null {

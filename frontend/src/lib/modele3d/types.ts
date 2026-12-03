@@ -143,4 +143,24 @@ export interface Source {
   /** Outline of the site's parcels, Lambert 93 rings (the example's; a dossier's site wins). */
   parcelles?: [number, number][][]
   avertissements: string[]
+  /** What became of each lab sample when put on the wells (placement.ts). */
+  placements?: Placement[]
+}
+
+export type MatriceModele = 'eau' | 'sol' | 'gaz'
+
+/** What became of one lab sample: the journal the model's diagnostics show. */
+export interface Placement {
+  fichier: string
+  matrice: MatriceModele
+  echantillon: string
+  /** The well it was put on, or null. */
+  ouvrage: string | null
+  /**
+   * place: on its well; autre-profondeur: another level of a well sampled at several depths (plume
+   * in depth only); doublon: a second sample of the well in the report, set aside; ecarte: set aside
+   * (why in `motif`); tel-quel: nothing to match it with, kept under its own name.
+   */
+  statut: 'place' | 'autre-profondeur' | 'doublon' | 'ecarte' | 'tel-quel'
+  motif?: string
 }

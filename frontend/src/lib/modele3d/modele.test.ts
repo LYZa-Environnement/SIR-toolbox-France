@@ -4,7 +4,7 @@ import { exemple } from './exemple.ts'
 import { idw, planMoindresCarres, surfaceTendance, ecoulementDuPlan, pasRond } from './interpolation.ts'
 import { classeLitho } from './lithologie.ts'
 import { cleSol, depuisLogsForage, lireClasseurLogs, lireDateLog } from './logs.ts'
-import { classeConcentration, construireModele, enveloppeSols, lithoA, nappeCampagne, nappeForation, panache, type Modele } from './modele.ts'
+import { classeConcentration, construireModele, enveloppeSols, lithoA, nappeCampagne, nappeForation, niveauxIsolignes, panache, type Modele } from './modele.ts'
 import type { Source } from './types.ts'
 
 describe('interpolation', () => {
@@ -237,5 +237,19 @@ describe('modèle de l’exemple', () => {
     expect(classeConcentration(10, false, 10)).toBe('depasse')
     expect(classeConcentration(150, false, 10)).toBe('fort')
     expect(classeConcentration(150, false, null)).toBeNull()
+  })
+})
+
+describe('niveauxIsolignes, nappe plate', () => {
+  it('ne boucle pas sans fin quand les charges ne diffèrent que par les arrondis', () => {
+    const valeurs = new Float64Array(100).fill(35.12)
+    valeurs[3] = 35.12 + 1e-14
+    expect(niveauxIsolignes({ valeurs } as never)).toEqual([])
+  })
+  it('donne une dizaine de courbes au plus', () => {
+    const valeurs = Float64Array.from({ length: 100 }, (_, i) => 30 + i / 20)
+    const n = niveauxIsolignes({ valeurs } as never)
+    expect(n.length).toBeGreaterThan(3)
+    expect(n.length).toBeLessThan(12)
   })
 })

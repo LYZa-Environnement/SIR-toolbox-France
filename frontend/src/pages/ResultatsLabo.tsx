@@ -20,6 +20,11 @@ import { Tuile, Volet, type TeinteVolet } from '../components/resultats/Volet'
 import { EnTete } from '../components/Tri'
 import { useTri } from '../lib/tri'
 import { lireFeuilles } from '../lib/fichiers'
+import SelectionSortie from '../components/resultats/SelectionSortie'
+import { cleSortie, decrireEchantillons, ouvrageDuNom, typeOuvrage } from '../lib/resultats/selection'
+import { associationAuto } from '../lib/nappe/donnees'
+import { cleOuvrage as cleFiche } from '../lib/nappe/fiches'
+import { dateDepuisNom, datesPrelevement } from '../lib/suivi/dates'
 import ZoneDepot from '../components/ZoneDepot'
 import { acronyme } from '../lib/resultats/acronymes'
 import { resumer } from '../lib/resultats/resume'
@@ -39,7 +44,7 @@ import { ficheDe, libelleDates, retenir, type FicheGaz, type SourceDebit, type S
 import { evaluerQualite, REFERENCES_QUALITE, syntheseQualite } from '../lib/resultats/qualiteGaz'
 import { PositionsHydrauliques } from '../components/PositionsHydrauliques'
 import { Campagnes, type AutreCampagne, type InfoCampagne } from '../components/Campagnes'
-import { associer, composes, type Campagne, type Ouvrage } from '../lib/resultats/campagnes'
+import { associer, composes, libelleCourt, type Campagne, type Ouvrage } from '../lib/resultats/campagnes'
 import { positionsAuto, type Position } from '../lib/resultats/expert/amontAval'
 import { libelleProfondeur, lireProfondeur, ordonnerParProfondeur } from '../lib/resultats/expert/profondeur'
 import {
@@ -50,7 +55,7 @@ import {
   type OptionsGuides,
   type Repere,
 } from '../lib/resultats/guides'
-import { LectureImpossible, lireClasseur, type Couche, type Lecture, type Parametre } from '../lib/resultats/parse'
+import { LectureImpossible, lireClasseur, type Cell, type Couche, type Lecture, type Parametre } from '../lib/resultats/parse'
 
 type Champ = 'duree' | 'debitDebut' | 'debitFin'
 type Saisie = Record<Champ, string>
@@ -129,6 +134,18 @@ function dansLa(libelle: string): string {
  *  (computed sums, ordering) — so that two files can be merged first. */
 async function lireBrut(fichier: File, matrice: Matrice): Promise<Lecture> {
   const feuilles = await lireFeuilles(fichier)
+  return dater(lireBrutFeuilles(feuilles, matrice), feuilles, fichier.name)
+}
+
+/** Each sample's sampling date, as the report gives it (else the date in the file's name): for the export's filters. */
+function dater(l: Lecture, feuilles: { nom: string; grille: Cell[][] }[], nomFichier: string): Lecture {
+  const { parEchantillon, toutes } = datesPrelevement(feuilles, l)
+  const parDefaut = toutes.length && new Set(toutes).size === 1 ? toutes[0] : (dateDepuisNom(nomFichier) ?? '')
+  if (!Object.keys(parEchantillon).length && !parDefaut) return l
+  return { ...l, points: l.points.map((p) => (parEchantillon[p.nom] || parDefaut ? { ...p, date: parEchantillon[p.nom] || parDefaut } : p)) }
+}
+
+function lireBrutFeuilles(feuilles: { nom: string; grille: Cell[][] }[], matrice: Matrice): Lecture {
   if (matrice !== 'air') return lireClasseur(feuilles, 'tout')
   const essayer = (mode: 'support' | 'concentration') => {
     try {
@@ -178,6 +195,8 @@ export default function ResultatsLabo() {
   const [saisies, setSaisies] = useState<Record<string, Saisie>>({})
   const [selection, setSelection] = useState<Record<string, boolean>>({})
   const [exclus, setExclus] = useState<Record<string, boolean>>({})
+  /** Samples left out of the exported tables (Export step), by name. */
+  const [horsSortie, setHorsSortie] = useState<Record<string, boolean>>({})
   const [aAppliquer, setAAppliquer] = useState<Saisie>(vide)
   const [unite, setUnite] = useState<UniteSortie>('µg/m³')
   const [metaux, setMetaux] = useState<ContexteMetaux>('sur site')
@@ -267,6 +286,7 @@ export default function ResultatsLabo() {
       setSaisies(fichesGaz ? saisiesFiches(l.points.map((p) => p.nom), fichesGaz.fiches, {}, sourceDuree, sourceDebit) : {})
       setSelection({})
       setExclus({})
+      setHorsSortie({})
       setAAppliquer(vide)
       setSurcharges({})
       setParFamille({})
@@ -522,12 +542,41 @@ export default function ResultatsLabo() {
     return { points, synthese: syntheseQualite(points), references: REFERENCES_QUALITE }
   }
 
+  /** What goes in the exported tables: the retained samples the user ticked at the Export step. */
+  const retenusSortie = useMemo(() => retenus.filter((p) => !horsSortie[p.nom]), [retenus, horsSortie])
+  // Every campaign compared, and the wells of the comparison sheets: only what was ticked.
+  const campagnesSortie = useMemo(
+    () => campagnes.map((c, i) => ({ ...c, lecture: { ...c.lecture, points: c.lecture.points.filter((p) => !horsSortie[cleSortie(i, p.nom)]) } })),
+    [campagnes, horsSortie],
+  )
+  const ouvragesSortie = useMemo(
+    () =>
+      ouvrages
+        .map((o) => ({ ...o, echantillons: o.echantillons.map((n, i) => (n !== null && !horsSortie[cleSortie(i, n)] ? n : null)) }))
+        .filter((o) => o.echantillons.some((n) => n !== null)),
+    [ouvrages, horsSortie],
+  )
+  /** Results above their comparison value, by sample (the filter of the Export step). */
+  const depassementsParEchantillon = useMemo(() => {
+    const d: Record<string, number> = {}
+    if (!lecture || conversion || sansReference) return d
+    for (const p of lecture.parametres.CM) {
+      const g = guides[p.cle]
+      if (!g) continue
+      for (const pt of lecture.points) {
+        const m = lecture.valeurs.CM[pt.nom]?.[p.cle]
+        if (m && !m.inferieur && m.valeur !== null && m.valeur > g.valeur) d[pt.nom] = (d[pt.nom] ?? 0) + 1
+      }
+    }
+    return d
+  }, [lecture, conversion, sansReference, guides])
+
   async function exporter(expert: boolean) {
     if (!lecture || !matrice) return
     setExport(expert ? 'expert' : 'standard')
     try {
       await telechargerClasseur(
-        { ...lecture, points: retenus },
+        { ...lecture, points: retenusSortie },
         {
           libelleMatrice: libelle,
           conversion,
@@ -546,7 +595,7 @@ export default function ResultatsLabo() {
           expert,
           positions: matrice === 'eau' ? positions : undefined,
           facteurAmontAval,
-          campagnes: campagnes.length > 1 ? { campagnes, ouvrages, facteur: facteurEvolution, guides: guidesCampagnes } : undefined,
+          campagnes: campagnes.length > 1 ? { campagnes: campagnesSortie, ouvrages: ouvragesSortie, facteur: facteurEvolution, guides: guidesCampagnes } : undefined,
         },
         `Tableau X - Résultats ${libelle}${campagnes.length > 1 ? ' - comparaison campagnes' : ''}${expert ? ' - expert' : ''}.xlsx`,
       )
@@ -675,6 +724,47 @@ export default function ResultatsLabo() {
   /** What Conditions de la nappe holds (sheets read, entries), for the dossier. */
   const [etatNappe, setEtatNappe] = useState<EtatNappe | null>(null)
   const [restaurationNappe, setRestaurationNappe] = useState<{ n: number; etat: EtatNappe } | null>(null)
+  /** Groundwater: each sample's sampling depth from its sampling sheet (as Conditions de la nappe matches them). */
+  const profondeursFiches = useMemo(() => {
+    const d: Record<string, { haut: number; bas: number; note: string }> = {}
+    if (matrice !== 'eau' || !etatNappe?.fiches.length) return d
+    for (const p of points) {
+      const cle = etatNappe.association[p.nom] ?? associationAuto(p.nom, etatNappe.fiches)
+      const f = etatNappe.fiches.find((x) => cleFiche(x.ouvrage) === cle)
+      if (f?.prelevement) d[p.nom] = { ...f.prelevement, note: f.notePrelevement ? `fiche : ${f.notePrelevement}` : 'fiche de prélèvement' }
+    }
+    return d
+  }, [matrice, etatNappe, points])
+  const echantillonsSortie = useMemo(() => {
+    const plusieurs = campagnes.length > 1
+    const principal = decrireEchantillons(retenus, qualifications, matrice === 'eau' ? positions : {}, depassementsParEchantillon, profondeursFiches, {
+      ...(plusieurs ? { libelle: libelleCourt(campagnes[0], 0) } : {}),
+      date: infoPrincipale.date,
+    })
+    if (!plusieurs || !matrice) return principal
+    // The other campaigns' samples (not their blanks and duplicates), their exceedances against the ERM values.
+    const autresListe = campagnes.slice(1).flatMap((c, k) => {
+      const depasse: Record<string, number> = {}
+      if (!sansReference)
+        for (const p of c.lecture.parametres.CM) {
+          const g = valeurGuideEn(matrice, p, { metaux, repere }, p.unite)
+          if (!g) continue
+          for (const pt of c.lecture.points) {
+            const m = c.lecture.valeurs.CM[pt.nom]?.[p.cle]
+            if (m && !m.inferieur && m.valeur !== null && m.valeur > g.valeur) depasse[pt.nom] = (depasse[pt.nom] ?? 0) + 1
+          }
+        }
+      const points = c.lecture.points.filter((p) => !c.controles.includes(p.nom))
+      return decrireEchantillons(points, {}, {}, depasse, {}, { prefixe: `${k + 1}|`, libelle: libelleCourt(c, k + 1), date: c.date })
+    })
+    // One well across the campaigns, as the comparison matches them ("Pz 01" and "PZ1"): named as in the latest file that has it.
+    const groupe = new Map<string, string>()
+    for (const o of ouvrages) {
+      const nom = ouvrageDuNom(o.echantillons.find((n) => n !== null) ?? o.nom)
+      o.echantillons.forEach((n, i) => n !== null && groupe.set(cleSortie(i, n), nom))
+    }
+    return [...principal, ...autresListe].map((e) => (groupe.has(e.cle) ? { ...e, ouvrage: groupe.get(e.cle)!, type: typeOuvrage(groupe.get(e.cle)!) } : e))
+  }, [campagnes, ouvrages, retenus, qualifications, matrice, positions, depassementsParEchantillon, profondeursFiches, infoPrincipale.date, sansReference, metaux, repere])
 
   // ---- Kept in the open dossier: the files read and every entry made on them ----
   const sauve = useMemo(
@@ -687,6 +777,7 @@ export default function ResultatsLabo() {
       notesFusion,
       saisies,
       exclus,
+      horsSortie,
       unite,
       metaux,
       repere,
@@ -712,7 +803,7 @@ export default function ResultatsLabo() {
       fichiersNappe,
       etatNappe,
     }),
-    [matrice, milieu, lecture, fichier, fichiers, notesFusion, saisies, exclus, unite, metaux, repere, sansReference, surcharges, parFamille, qualifications, seuilDoublon, positions, positionsDetectees, facteurAmontAval, infoPrincipale, autres, ouvragesManuels, facteurEvolution, titre, sousTitre, fichesGaz, assocManuelle, sourceDuree, sourceDebit, coucheApercu, fichiersNappe, etatNappe],
+    [matrice, milieu, lecture, fichier, fichiers, notesFusion, saisies, exclus, horsSortie, unite, metaux, repere, sansReference, surcharges, parFamille, qualifications, seuilDoublon, positions, positionsDetectees, facteurAmontAval, infoPrincipale, autres, ouvragesManuels, facteurEvolution, titre, sousTitre, fichesGaz, assocManuelle, sourceDuree, sourceDebit, coucheApercu, fichiersNappe, etatNappe],
   )
   useSynchroDossier({
     outil: 'resultats-labo',
@@ -728,6 +819,7 @@ export default function ResultatsLabo() {
       setNotesFusion(d.notesFusion)
       setSaisies(d.saisies)
       setExclus(d.exclus)
+      setHorsSortie(d.horsSortie ?? {})
       setUnite(d.unite)
       setMetaux(d.metaux)
       setRepere(d.repere)
@@ -1372,6 +1464,8 @@ export default function ResultatsLabo() {
                 onAjouter={ajouterCampagne}
                 onRetirer={(i) => {
                   setAutres((a) => a.filter((_, k) => k !== i - 1))
+                  // The other campaigns' ticks are by rank: they no longer match.
+                  setHorsSortie((h) => Object.fromEntries(Object.entries(h).filter(([k]) => !k.includes('|'))))
                   setOuvragesManuels(null)
                 }}
                 onOuvrages={setOuvragesManuels}
@@ -1641,6 +1735,15 @@ export default function ResultatsLabo() {
                 <input value={sousTitre} onChange={(e) => setSousTitre(e.target.value)} />
               </label>
             </div>
+            {echantillonsSortie.length > 1 && (
+              <SelectionSortie
+                echantillons={echantillonsSortie}
+                horsSortie={horsSortie}
+                onHorsSortie={setHorsSortie}
+                avecPositions={matrice === 'eau'}
+                avecDepassements={!conversion && !sansReference}
+              />
+            )}
             <div className="exports-liste">
               <FichierExport
                 teinte="bleu"
@@ -1648,7 +1751,7 @@ export default function ResultatsLabo() {
                 nom={`Tableau X - Résultats ${libelle}.xlsx`}
                 description={`Mis en forme${sansReference ? '' : ', comparé aux valeurs de comparaison'}, analyse par composé, contrôle qualité${matrice === 'eau' && rapportNappe ? ', conditions physico-chimiques et qualité des purges' : ''}${qualiteGaz ? ', qualité des gaz du sol captés' : ''}.`}
                 enCours={export_ === 'standard'}
-                desactive={!!export_ || !retenus.length}
+                desactive={!!export_ || !retenusSortie.length}
                 onTelecharger={() => exporter(false)}
               />
               <FichierExport
@@ -1657,7 +1760,7 @@ export default function ResultatsLabo() {
                 nom={`Tableau X - Résultats ${libelle} - expert.xlsx`}
                 description={`Le tableau des résultats, plus : dégradation des COHV, HAP, hydrocarbures et BTEX, signatures${matrice === 'eau' ? ', amont / aval' : ''}${matrice === 'eau' && rapportNappe ? ', atténuation naturelle (synthèse par ouvrage, criblage USEPA 1998)' : ''}${matrice === 'sol' ? ', admissibilité ISDI' : ''}, références des méthodes.`}
                 enCours={export_ === 'expert'}
-                desactive={!!export_ || !retenus.length}
+                desactive={!!export_ || !retenusSortie.length}
                 onTelecharger={() => exporter(true)}
               />
               {matrice === 'eau' && rapportNappe && (

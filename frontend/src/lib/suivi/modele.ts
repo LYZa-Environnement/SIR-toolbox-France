@@ -89,6 +89,17 @@ export interface Releve {
   repere?: number | null
   /** Depth of the pump (sampling depth) below the measuring point (m), when the sheet gives it. */
   profondeurPompage?: number | null
+  /** Sampled interval and screen written on the sampling sheet, below the measuring point (m). */
+  prelevement?: { haut: number; bas: number } | null
+  crepine?: { haut: number; bas: number } | null
+  /** Pump placed from the bottom ("fond - 1 m") with no well depth on the sheet: the offset (m). */
+  pompeSousFond?: number | null
+  /** Well depth written on the sheet, below the measuring point (m). */
+  profondeurOuvrage?: number | null
+  /** How the sampling depth was read ("fond - 1 m : ouvrage de 9,5 m − 1 m"). */
+  notePrelevement?: string
+  /** Read from a sampling sheet (not a history table). */
+  fiche?: boolean
   source: string
 }
 

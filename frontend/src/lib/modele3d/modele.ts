@@ -788,10 +788,12 @@ export function niveauxIsolignes(g: Grille): number[] {
   if (!v.length) return []
   const min = Math.min(...v)
   const max = Math.max(...v)
-  if (!(max > min)) return []
+  // A flat table (one well, or equal heads): no contour. Below a millimetre, the step would be
+  // smaller than the precision of the numbers and the loop would never end.
+  if (!(max - min >= 0.001)) return []
   const pas = pasRond((max - min) / 8)
   const out: number[] = []
-  for (let n = Math.ceil(min / pas) * pas; n <= max; n += pas) out.push(Number(n.toFixed(6)))
+  for (let n = Math.ceil(min / pas) * pas; n <= max && out.length < 100; n += pas) out.push(Number(n.toFixed(6)))
   return out
 }
 

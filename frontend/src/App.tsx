@@ -16,6 +16,7 @@ const Modele3D = lazy(() => import('./pages/Modele3D'))
 const Localisations = lazy(() => import('./pages/Localisations'))
 const Dossier = lazy(() => import('./pages/Dossier'))
 const PageIntegree = lazy(() => import('./pages/PageIntegree'))
+const Diagnostic = lazy(() => import('./pages/Diagnostic'))
 
 export default function App() {
   return (
@@ -33,6 +34,7 @@ export default function App() {
         <Route path="/modele-3d" element={<Modele3D />} />
         <Route path="/points" element={<Localisations />} />
         <Route path="/dossier" element={<Dossier />} />
+        <Route path="/diagnostic" element={<Diagnostic />} />
         <Route path="/logs-forage" element={<PageIntegree page="logs-forage.html" titre="Logs de forage" />} />
         <Route path="/creation-maillage" element={<PageIntegree page="creation-maillage.html" titre="Création maillage" />} />
         <Route path="/donnees-environnementales" element={<PageIntegree page="donnees-environnementales.html" titre="Données environnementales publiques" />} />

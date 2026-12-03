@@ -56,7 +56,7 @@ const variance = (vs: number[]) => {
   return vs.reduce((a, b) => a + (b - m) ** 2, 0) / Math.max(1, vs.length - 1)
 }
 
-/** Distance between two points: horizontal by default; anisotropic in three dimensions for the plume in volume. */
+/** Distance between two points: horizontal by default; anisotropic in three dimensions for a plume in depth. */
 export type Distance<P> = (a: P, b: P) => number
 const plane = (a: PointValeur, b: PointValeur) => Math.hypot(a.x - b.x, a.y - b.y)
 
@@ -66,7 +66,7 @@ export function variogrammeExperimental<P extends PointValeur>(points: P[], clas
     for (let j = i + 1; j < points.length; j++) paires.push({ h: distance(points[i], points[j]), g: 0.5 * (points[i].v - points[j].v) ** 2 })
   if (!paires.length) return []
   // Half the largest distance: beyond, too few pairs and edge effects.
-  const hMax = paires.reduce((m, p) => Math.max(m, p.h), 0) / 2
+  const hMax = Math.max(...paires.map((p) => p.h)) / 2
   const pas = hMax / classes
   const out: Variogramme['experimental'] = []
   for (let k = 0; k < classes; k++) {
@@ -80,9 +80,7 @@ export function variogrammeExperimental<P extends PointValeur>(points: P[], clas
 export function ajusterVariogramme<P extends PointValeur>(points: P[], distance: Distance<P> = plane): Variogramme {
   const vs = points.map((p) => p.v)
   const s2 = Math.max(variance(vs), 1e-12)
-  // A loop, not a spread: thousands of pairs in three dimensions.
-  let dMax = 1
-  for (let i = 0; i < points.length; i++) for (let j = i + 1; j < points.length; j++) dMax = Math.max(dMax, distance(points[i], points[j]))
+  const dMax = Math.max(1, ...points.flatMap((p, i) => points.slice(i + 1).map((q) => distance(p, q))))
   const experimental = variogrammeExperimental(points, 8, distance)
   const defaut: Variogramme = { modele: 'spherique', pepite: 0, palier: s2, portee: dMax / 2, ajuste: false, experimental }
   if (points.length < 6 || experimental.length < 3) return defaut
@@ -155,19 +153,20 @@ export interface Interpolateur {
   validation: Validation | null
 }
 
-/** Ordinary kriging of the points with a variogram: the system inverted once, then any number of estimates. */
-function krigeur(points: PointValeur[], v: Variogramme): ((x: number, y: number) => Estimation) | null {
+/**
+ * Ordinary kriging of the points with a variogram, at any position: the
+ * system inverted once, then any number of estimates.
+ */
+export function krigeurAvec<P extends PointValeur>(points: P[], v: Variogramme, distance: Distance<P>): ((cible: P) => Estimation) | null {
   const n = points.length
   // Ordinary kriging system in semivariances, with the Lagrange multiplier row.
-  const K = Array.from({ length: n + 1 }, (_, i) =>
-    Array.from({ length: n + 1 }, (_, j) => (i === n || j === n ? (i === n && j === n ? 0 : 1) : gamma(v, Math.hypot(points[i].x - points[j].x, points[i].y - points[j].y)))),
-  )
+  const K = Array.from({ length: n + 1 }, (_, i) => Array.from({ length: n + 1 }, (_, j) => (i === n || j === n ? (i === n && j === n ? 0 : 1) : gamma(v, distance(points[i], points[j])))))
   const Ki = inverser(K)
   if (!Ki) return null
   const k = new Float64Array(n + 1)
-  return (x, y) => {
+  return (cible) => {
     for (let i = 0; i < n; i++) {
-      const d = Math.hypot(points[i].x - x, points[i].y - y)
+      const d = distance(points[i], cible)
       if (d < 1e-6) return { v: points[i].v, ecart: 0 }
       k[i] = gamma(v, d)
     }
@@ -184,6 +183,12 @@ function krigeur(points: PointValeur[], v: Variogramme): ((x: number, y: number)
     }
     return { v: est, ecart: Math.sqrt(Math.max(0, s2)) }
   }
+}
+
+/** Ordinary kriging on the plane. */
+function krigeur(points: PointValeur[], v: Variogramme): ((x: number, y: number) => Estimation) | null {
+  const k = krigeurAvec(points, v, plane)
+  return k ? (x, y) => k({ x, y, v: 0 }) : null
 }
 
 /**

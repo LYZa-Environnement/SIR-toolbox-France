@@ -55,6 +55,8 @@ export interface Point {
   nom: string
   /** Sample names as the lab wrote them, per layer. */
   libelles: Partial<Record<Couche, string>>
+  /** Sampling date (ISO) the report gives for the sample, when it gives one. */
+  date?: string
 }
 
 export interface Lecture {
@@ -192,7 +194,9 @@ function normaliserFamille(titre: string): string {
     .trim()
 }
 
-export class LectureImpossible extends Error {}
+export class LectureImpossible extends Error {
+  override name = 'LectureImpossible'
+}
 
 function colonneParEnTete(grille: Cell[][], motif: RegExp, limite: number): number {
   for (let i = 0; i < Math.min(grille.length, limite); i++) {

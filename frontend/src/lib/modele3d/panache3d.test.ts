@@ -1,28 +1,15 @@
 import { describe, expect, test } from 'vitest'
-import { cleOuvrage } from '../resultats/campagnes.ts'
-import type { Base } from '../suivi/modele.ts'
 import { assembler } from './assemblage.ts'
 import { exemple } from './exemple.ts'
-import { construireModele, indexBloc } from './modele.ts'
-import { calculerPanache3D, DIX_FOIS, EXTRAPOLE, HORS, MARGE, panache3d, pointsEau3D, profondeurDuNom, SEUIL, type PointEau3D } from './panache3d.ts'
+import { construireModele } from './modele.ts'
+import { calculerPanache3D, pointsEau3D } from './panache3d.ts'
 
-describe('profondeur dans le nom de l’échantillon', () => {
-  test('intervalle, profondeur seule, sans parenthèses', () => {
-    expect(profondeurDuNom('MW1 (15-18 m)')).toEqual({ base: 'MW1', haut: 15, bas: 18 })
-    expect(profondeurDuNom('TPz2 (15)')).toEqual({ base: 'TPz2', haut: 15, bas: 15 })
-    expect(profondeurDuNom('Pz3 12 à 18 m')).toEqual({ base: 'Pz3', haut: 12, bas: 18 })
-    expect(profondeurDuNom('Pz3')).toBeNull()
-  })
-})
-
-describe('panache en volume', () => {
+describe('panache en profondeur', () => {
   const d = assembler([exemple()])
   const m = construireModele(d, { sansGeologie: true })
   const base = d.base!
-  const derniere = base.campagnes[base.campagnes.length - 1]
-  const campagne = derniere.id
+  const campagne = base.campagnes[base.campagnes.length - 1].id
   const pce = base.composes.find((c) => /t[ée]trachloro/i.test(c.nom))!.cle
-  const analyses = m.points.filter((p) => p.place && base.resultats.some((r) => r.ouvrage === p.cle && r.compose === pce && r.campagne === campagne))
 
   test('sans autre indication, chaque résultat à la crépine de son ouvrage, sous la nappe', () => {
     const { points } = pointsEau3D(m, base, [], pce, campagne)
@@ -30,81 +17,137 @@ describe('panache en volume', () => {
     expect(points.every((p) => p.origine === 'crepine' && p.zHaut > p.zBas)).toBe(true)
   })
 
-  test('la profondeur gardée du nom l’emporte, puis la pompe de la fiche', () => {
-    const [a, b] = analyses
+  test('la profondeur du nom de l’échantillon l’emporte, puis la pompe de la fiche', () => {
+    const fichier = base.campagnes[base.campagnes.length - 1].fichiers[0]
+    const [a, b] = m.points.filter((p) => base.resultats.some((r) => r.ouvrage === p.cle && r.compose === pce && r.campagne === campagne))
+    const date = base.campagnes[base.campagnes.length - 1].date
     const { points } = pointsEau3D(
       m,
       base,
       [
-        { ouvrage: a.cle, fichier: derniere.fichiers[0], date: derniere.date, origine: 'nom', haut: 6, bas: 7 },
-        { ouvrage: b.cle, fichier: 'fiche.xlsx', date: derniere.date, origine: 'pompe', haut: 5, bas: 5, repere: null },
+        { ouvrage: a.cle, fichier, date, origine: 'nom', haut: 6, bas: 7 },
+        { ouvrage: a.cle, fichier, date, origine: 'nom', haut: 9, bas: 10, valeurs: { [pce]: { valeur: 3, inferieur: false } }, nom: `${a.nom} (9-10)` },
       ],
       pce,
       campagne,
+      [],
+      [{ ouvrage: b.cle, fichier: 'fiche.xlsx', date, repere: null, pompe: { haut: 5, bas: 5 }, crepine: null }],
     )
-    expect(points.filter((p) => p.cle === a.cle).map((p) => [p.origine, p.profHaut, p.profBas])).toEqual([['nom', 6, 7]])
+    const pa = points.filter((p) => p.cle === a.cle)
+    expect(pa.map((p) => [p.origine, p.profHaut, p.profBas])).toEqual([
+      ['nom', 6, 7],
+      ['nom', 9, 10],
+    ])
     const pb = points.find((p) => p.cle === b.cle)!
     expect(pb.origine).toBe('pompe')
     expect(pb.zHaut - pb.zBas).toBeCloseTo(1)
   })
 
-  test('un autre niveau d’un ouvrage, nommé avec sa profondeur, est placé sur l’ouvrage', () => {
-    const a = analyses[0]
-    const nom = `${a.nom} (12-14 m)`
-    const cle = cleOuvrage(nom)
-    const r0 = base.resultats.find((r) => r.ouvrage === a.cle && r.compose === pce && r.campagne === campagne)!
-    const b2: Base = {
-      ...base,
-      ouvrages: [...base.ouvrages, { ...base.ouvrages.find((o) => o.cle === a.cle)!, cle, nom }],
-      resultats: [...base.resultats, { ...r0, id: `${cle}|${pce}|${campagne}`, ouvrage: cle, valeur: 3 }],
-    }
-    const { points } = pointsEau3D(m, b2, [], pce, campagne)
-    const niveau = points.find((p) => p.nom === nom)!
-    expect(niveau.cle).toBe(a.cle)
-    expect([niveau.origine, niveau.profHaut, niveau.profBas]).toEqual(['nom', 12, 14])
-  })
-
-  test('estimé sur toute l’épaisseur saturée, l’au-delà des prélèvements à part', () => {
+  test('le panache occupe des blocs de la zone saturée, à la profondeur des prélèvements', () => {
+    const p = calculerPanache3D(m, base, [], pce, campagne, 10, null)
+    expect(p.blocs).toBeGreaterThan(0)
+    expect(p.volume).toBeGreaterThan(0)
     const g = m.blocs
-    // Every well sampled shallow (clean) and deep (contaminated): the plume lies at depth.
-    const pts: PointEau3D[] = analyses.flatMap((p) => {
-      const haut = p.zSol - 2
-      const bas = Math.max(g.z0 + 2 * g.dz, p.zSol - 8)
-      const mk = (z: number, valeur: number): PointEau3D => ({ cle: p.cle, nom: p.nom, x: p.x, y: p.y, zHaut: z + 0.25, zBas: z - 0.25, profHaut: p.zSol - z - 0.25, profBas: p.zSol - z + 0.25, valeur, inferieur: false, v: Math.log10(valeur), origine: 'nom' })
-      return [mk(haut, 1), mk(bas, 500)]
-    })
-    const x = panache3d(m, pts, 10, null)
-    expect(x.blocs).toBeGreaterThan(0)
-    const hautMax = Math.max(...pts.map((p) => p.zHaut))
-    const basMin = Math.min(...pts.map((p) => p.zBas))
-    const hautMin = Math.min(...pts.map((p) => p.zHaut))
-    const basMax = Math.max(...pts.map((p) => p.zBas))
-    let profond = 0
-    for (let k = 0; k < g.nz; k++)
-      for (let j = 0; j < g.ny; j++)
-        for (let i = 0; i < g.nx; i++) {
-          const c = x.valeurs[indexBloc(g, i, j, k)]
-          if (c === HORS) continue
-          const z = g.z0 + (k + 0.5) * g.dz
-          // Interpolated blocks stay between the sampled depths (with the margin).
-          if (c === SEUIL || c === DIX_FOIS) expect(z).toBeLessThanOrEqual(hautMax + MARGE + 1e-9)
-          if (c === SEUIL || c === DIX_FOIS) expect(z).toBeGreaterThanOrEqual(basMin - MARGE - 1e-9)
-          // Extrapolated: beyond the sampled depths of the wells around, hence outside what every well sampled.
-          if (c === EXTRAPOLE) expect(z > hautMin + MARGE || z < basMax - MARGE).toBe(true)
-          if (z < basMin) profond++
-        }
-    // The deep plume is drawn, and the estimate goes below the deepest sample when the model does.
-    expect(profond + x.profil.reduce((s, t) => s + t.volume10, 0)).toBeGreaterThan(0)
-    expect(x.fond).not.toBeNull()
-    // The profile adds up to the volumes.
-    expect(x.profil.reduce((s, t) => s + t.volume, 0)).toBeCloseTo(x.volume, 6)
-    expect(x.profil.reduce((s, t) => s + t.extrapole, 0)).toBeCloseTo(x.volumeExtrapole, 6)
-    expect(x.profil.reduce((s, t) => s + t.prelevements, 0)).toBe(pts.length)
+    const hauts = p.points.map((x) => x.zHaut)
+    let zMax = -Infinity
+    for (let k = 0; k < g.nz; k++) for (let j = 0; j < g.ny; j++) for (let i = 0; i < g.nx; i++) if (p.valeurs[(k * g.ny + j) * g.nx + i]) zMax = Math.max(zMax, g.z0 + (k + 0.5) * g.dz)
+    // Never above the highest sampled depth plus the vertical reach.
+    expect(zMax).toBeLessThanOrEqual(Math.max(...hauts) + 3 + g.dz)
+  })
+})
+
+describe('bilan des échantillons du panache en volume', () => {
+  const d = assembler([exemple()])
+  const m = construireModele(d, { sansGeologie: true })
+  const base = d.base!
+  const c = base.campagnes[base.campagnes.length - 1]
+  const pce = base.composes.find((x) => /t[ée]trachloro/i.test(x.nom))!.cle
+
+  test('chaque résultat : utilisé, ou pourquoi pas', () => {
+    const [a, b] = m.points.filter((p) => base.resultats.some((r) => r.ouvrage === p.cle && r.compose === pce && r.campagne === c.id))
+    const m2 = { ...m, points: m.points.filter((p) => p.cle !== a.cle).map((p) => (p.cle === b.cle ? { ...p, place: false } : p)) }
+    const placements = [{ fichier: c.fichiers[0], matrice: 'eau' as const, echantillon: 'PZ3 bis', ouvrage: 'PZ3', statut: 'doublon' as const, motif: 'même ouvrage' }]
+    const { bilan, points } = pointsEau3D(m2, base, [], pce, c.id, placements)
+    const statut = (o: string) => bilan.find((l) => l.ouvrage === o)?.statut
+    expect(statut(a.nom)).toBe('hors-modele')
+    expect(statut(b.nom)).toBe('sans-coordonnees')
+    expect(bilan.filter((l) => l.statut === 'utilise').length).toBe(points.length)
+    expect(bilan.find((l) => l.echantillon === 'PZ3 bis')?.statut).toBe('doublon')
   })
 
-  test('le calcul complet de l’exemple aboutit', () => {
-    const x = calculerPanache3D(m, base, d.profondeursEaux, pce, campagne, 10, null)
-    expect(x.points.length).toBeGreaterThan(2)
-    expect(x.profil.length).toBeGreaterThan(0)
+  test('les campagnes où le composé est analysé sont données', () => {
+    const p = calculerPanache3D(m, base, [], pce, c.id, 10, null)
+    expect(p.campagnesAnalysees).toContain(c.id)
+    expect(p.bilan?.length).toBeGreaterThan(2)
+  })
+})
+
+describe('profondeur tirée des fiches de prélèvement', () => {
+  const d = assembler([exemple()])
+  const m = construireModele(d, { sansGeologie: true })
+  const base = d.base!
+  const c = base.campagnes[base.campagnes.length - 1]
+  const pce = base.composes.find((x) => /t[ée]trachloro/i.test(x.nom))!.cle
+  const [a] = m.points.filter((p) => p.crepine && base.resultats.some((r) => r.ouvrage === p.cle && r.compose === pce && r.campagne === c.id))
+  const ligneDe = (b: ReturnType<typeof pointsEau3D>['bilan']) => b.find((l) => l.ouvrage === a.nom)!
+
+  test('la crépine de la fiche passe avant celle du log', () => {
+    const { points } = pointsEau3D(m, base, [], pce, c.id, [], [{ ouvrage: a.cle, fichier: 'f.xlsx', date: c.date, repere: a.zSol, pompe: null, crepine: { haut: 4, bas: 6 } }])
+    const p = points.find((x) => x.cle === a.cle)!
+    expect(p.origine).toBe('crepine-fiche')
+    expect(p.profBas).toBeCloseTo(6)
+  })
+
+  test('la fiche lue est décrite ; une pompe hors de la crépine est signalée', () => {
+    const { bilan } = pointsEau3D(m, base, [], pce, c.id, [], [{ ouvrage: a.cle, fichier: 'f.xlsx', date: c.date, repere: a.zSol, pompe: { haut: 30, bas: 30 }, crepine: null }])
+    const l = ligneDe(bilan)
+    expect(l.detail).toMatch(/profondeur de prélèvement de la fiche/)
+    expect(l.fiche).toMatch(/prélèvement à 30 m/)
+    expect(l.alerte).toMatch(/hors de la crépine/)
+  })
+
+  test('sans fiche, le bilan le dit', () => {
+    expect(ligneDe(pointsEau3D(m, base, [], pce, c.id).bilan).fiche).toMatch(/aucune fiche/)
+  })
+
+  test('« fond - 1 m » sans profondeur d’ouvrage sur la fiche : la profondeur du log moins 1 m', () => {
+    const b = m.points.find((p) => p.forage?.profondeur && base.resultats.some((r) => r.ouvrage === p.cle && r.compose === pce && r.campagne === c.id))!
+    const { points } = pointsEau3D(m, base, [], pce, c.id, [], [{ ouvrage: b.cle, fichier: 'f.xlsx', date: c.date, repere: null, pompe: null, crepine: null, sousFond: 1, note: 'fond -1m' }])
+    const p = points.find((x) => x.cle === b.cle)!
+    expect(p.origine).toBe('pompe')
+    expect((p.profHaut + p.profBas) / 2).toBeCloseTo(b.forage!.profondeur - 1)
+  })
+
+  test('le nom et la fiche en désaccord sont signalés', () => {
+    const { bilan } = pointsEau3D(m, base, [{ ouvrage: a.cle, fichier: c.fichiers[0], date: c.date, origine: 'nom', haut: 3, bas: 4 }], pce, c.id, [], [
+      { ouvrage: a.cle, fichier: 'f.xlsx', date: c.date, repere: a.zSol, pompe: { haut: 8, bas: 8 }, crepine: null },
+    ])
+    expect(ligneDe(bilan).alerte).toMatch(/le nom donne de 3 à 4 m, la fiche/)
+  })
+})
+
+describe('krigeage dual', () => {
+  test('même estimation que le krigeage classique', async () => {
+    const { ajusterVariogramme, krigeurAvec } = await import('./krigeage.ts')
+    const pts = [
+      { x: 0, y: 0, z: 0, v: 1 },
+      { x: 30, y: 5, z: -2, v: 2.5 },
+      { x: 12, y: 40, z: -4, v: 0.3 },
+      { x: 50, y: 50, z: -1, v: 1.7 },
+      { x: 25, y: 20, z: -6, v: 2.1 },
+    ]
+    const dist = (a: { x: number; y: number; z: number }, b: { x: number; y: number; z: number }) => Math.hypot(a.x - b.x, a.y - b.y, 10 * (a.z - b.z))
+    const vg = ajusterVariogramme(pts, dist)
+    const k = krigeurAvec(pts, vg, dist)!
+    // Estimate at a point through the classic system, compared with the dual form used by the plume.
+    const classique = k({ x: 20, y: 25, z: -3, v: 0 }).v
+    const { inverser, gamma } = await import('./krigeage.ts')
+    const n = pts.length
+    const K = Array.from({ length: n + 1 }, (_, i) => Array.from({ length: n + 1 }, (_, j) => (i === n || j === n ? (i === n && j === n ? 0 : 1) : gamma(vg, dist(pts[i], pts[j])))))
+    const Ki = inverser(K)!
+    const b = [...pts.map((p) => p.v), 0]
+    const w = Ki.map((l) => l.reduce((a, x, j) => a + x * b[j], 0))
+    const duale = w[n] + pts.reduce((a, p, i) => a + w[i] * gamma(vg, dist(p, { x: 20, y: 25, z: -3 })), 0)
+    expect(duale).toBeCloseTo(classique, 9)
   })
 })

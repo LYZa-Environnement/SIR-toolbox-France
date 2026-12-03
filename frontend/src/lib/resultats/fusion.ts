@@ -45,9 +45,10 @@ export function fusionnerLectures(fichiers: { lecture: Lecture; nom: string }[])
         communs++
         noms.set(p.nom, vu.nom)
         for (const [c, lib] of Object.entries(p.libelles) as [Couche, string][]) vu.libelles[c] ??= lib
+        if (p.date) vu.date ??= p.date
         continue
       }
-      const point = { nom: p.nom, libelles: { ...p.libelles } }
+      const point: Point = { nom: p.nom, libelles: { ...p.libelles }, ...(p.date ? { date: p.date } : {}) }
       points.push(point)
       parPoint.set(cleNom(p.nom), point)
       noms.set(p.nom, p.nom)

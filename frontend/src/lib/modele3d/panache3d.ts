@@ -1,15 +1,12 @@
 /**
- * The groundwater plume in volume, over the whole saturated thickness: each
- * result placed where the water was sampled, then kriged in three
- * dimensions from the water table of the date down to the base of the
- * model.
+ * The groundwater plume in depth: each result placed where the water was
+ * sampled, then kriged in three dimensions within the saturated zone.
  *
  * Sampling depth of a result, in this order:
- * 1. the depth written in the sample's name ("MW1 (15-18 m)", another level
- *    of a well sampled at several depths), or the one its name gave before
- *    it was renamed after its well (assemblage.ts), below ground;
- * 2. the pump's depth of the sampling sheet of that campaign (within 20
- *    days), below the measuring point;
+ * 1. the depth written in the sample's name ("MW1 (5-9 m)", association.ts),
+ *    below ground — and the other levels of a well sampled at several depths;
+ * 2. the pump's depth of the sampling sheet of that campaign (within
+ *    20 days), below the measuring point;
  * 3. the well's screen, below the water table of that campaign;
  * 4. else the top of the saturated zone at the well (2 m under the water
  *    level): said as such.
@@ -19,51 +16,34 @@
  * weighs `anisotropie` horizontal ones, as layered aquifers vary far more
  * downwards than sideways (Goovaerts 1997, § 2.5; Chilès & Delfiner 2012,
  * § 2.5.2) — its variogram fitted on those distances; inverse distance in
- * the same metric when the system cannot be solved or the data are too
- * many. Dual form: the weights solved once, each block a single sum.
- *
- * Every block of the saturated zone within the horizontal reach of a
- * sampled well is estimated, whatever its depth — beyond the site's
- * parcels too: a plume does not stop at the cadastre. A block between the
- * shallowest and the deepest sampled depths of the wells around it (with a
- * margin of `MARGE` m) is interpolated; above or below, nothing was sampled:
- * the estimate is an extrapolation, drawn apart and counted apart. The
- * depth profile (volume above the threshold slice by slice below ground)
- * tells where the plume is and where the data stop.
+ * the same metric when the system cannot be solved. A block is estimated
+ * within the site, within the horizontal reach of a sampled well, in the
+ * saturated zone (below the water table, above the base of the model) and
+ * within a few metres of the sampled depths: a sample speaks for its
+ * surroundings, not for the whole aquifer.
  *
  * Pure.
  */
 
+import { cleOuvrage } from '../resultats/campagnes.ts'
 import type { Base } from '../suivi/modele.ts'
-import type { ProfondeurEau } from './assemblage.ts'
+import type { Placement } from './types.ts'
+import type { FicheEau, ProfondeurEau } from './assemblage.ts'
 import { ajusterVariogramme, gamma, inverser, type Variogramme } from './krigeage.ts'
 import { espacementMedian, valeurEn, type Grille } from './interpolation.ts'
-import { indexBloc, type Modele } from './modele.ts'
-import { cleOuvrage } from '../resultats/campagnes.ts'
+import { indexBloc, predicatEmprise, type Modele } from './modele.ts'
 
-export type OrigineProfondeur = 'nom' | 'pompe' | 'crepine' | 'nappe'
+export type OrigineProfondeur = 'nom' | 'pompe' | 'crepine-fiche' | 'crepine' | 'nappe'
 
 export const LIBELLES_ORIGINE_PROFONDEUR: Record<OrigineProfondeur, string> = {
   nom: "nom de l'échantillon",
-  pompe: 'fiche de prélèvement (pompe)',
-  crepine: "crépine de l'ouvrage",
+  pompe: 'profondeur de prélèvement de la fiche',
+  'crepine-fiche': 'crépine notée sur la fiche de prélèvement',
+  crepine: "crépine de l'ouvrage d'après le log",
   nappe: 'haut de la nappe (profondeur inconnue)',
 }
 
-/** Block classes: none, at or above the threshold, at or above ten times it, at or above it but extrapolated. */
-export const HORS = 0
-export const SEUIL = 1
-export const DIX_FOIS = 2
-export const EXTRAPOLE = 3
-
-/** Vertical margin (m) around the sampled depths within which a block is said interpolated. */
-export const MARGE = 2
-
-/** Above this many data, inverse distance (the kriging system would be too long to solve). */
-const MAX_KRIGEAGE = 250
-
 export interface PointEau3D {
-  /** Well key. */
   cle: string
   nom: string
   x: number
@@ -81,28 +61,208 @@ export interface PointEau3D {
   origine: OrigineProfondeur
 }
 
-export interface TranchePanache {
-  /** Depth below ground (m). */
-  de: number
-  a: number
-  /** Aquifer estimated in the slice (m³). */
-  estime: number
-  /** At or above the threshold (m³), interpolated; of which at or above ten times it. */
-  volume: number
-  volume10: number
-  /** At or above the threshold beyond the sampled depths (m³). */
-  extrapole: number
-  /** Results sampled in the slice. */
-  prelevements: number
+/** What became of a sample of the campaign, for the plume in depth: the report shown under it. */
+export type StatutEchantillon3D = 'utilise' | 'exclu' | 'hors-modele' | 'sans-coordonnees' | 'sans-profondeur' | 'doublon' | 'ecarte'
+
+export interface LigneBilan3D {
+  /** The lab's sample name when known, else the well's. */
+  echantillon: string
+  ouvrage: string | null
+  fichier: string
+  /** Concentration as the lab gave it, or null (sample set aside before the monitoring). */
+  valeur: string | null
+  statut: StatutEchantillon3D
+  detail: string
+  /** What the sampling sheet of the campaign gave for the well, or that there is none. */
+  fiche?: string
+  /** An inconsistency to check (pump outside the screen, name and sheet disagreeing). */
+  alerte?: string
+}
+
+export const LIBELLES_STATUT_3D: Record<StatutEchantillon3D, string> = {
+  utilise: 'utilisé',
+  exclu: 'exclu par vous',
+  'hors-modele': 'ouvrage absent du modèle',
+  'sans-coordonnees': 'ouvrage sans coordonnées',
+  'sans-profondeur': 'profondeur inconnue',
+  doublon: 'doublon écarté',
+  ecarte: 'écarté',
+}
+
+const JOURS = 86_400_000
+const ecartJours = (a: string, b: string) => Math.abs(Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`)) / JOURS
+const log = (valeur: number, inferieur: boolean) => Math.log10(Math.max(1e-9, inferieur ? valeur / 2 : valeur))
+
+/** The results of a compound at a campaign, each at its sampling depth. */
+export function pointsEau3D(
+  m: Modele,
+  base: Base,
+  profondeurs: ProfondeurEau[],
+  compose: string,
+  campagne: string,
+  placements: Placement[] = [],
+  fiches: FicheEau[] = [],
+): { points: PointEau3D[]; ignores: string[]; bilan: LigneBilan3D[] } {
+  const c = base.campagnes.find((x) => x.id === campagne)
+  const points: PointEau3D[] = []
+  const ignores: string[] = []
+  const bilan: LigneBilan3D[] = []
+  if (!c) return { points, ignores, bilan }
+  const nomOuvrage = new Map(base.ouvrages.map((o) => [o.cle, o.nom]))
+  // The lab's name of the sample put on a well, by file and well.
+  const echantillonDe = new Map(placements.filter((x) => x.matrice === 'eau' && x.statut === 'place' && x.ouvrage).map((x) => [`${x.fichier}|${cleOuvrage(x.ouvrage!)}`, x.echantillon]))
+  const ligne = (r: { ouvrage: string; fichier: string; brut: string }, statut: StatutEchantillon3D, detail: string, plus: { fiche?: string; alerte?: string } = {}) =>
+    bilan.push({ echantillon: echantillonDe.get(`${r.fichier}|${r.ouvrage}`) ?? nomOuvrage.get(r.ouvrage) ?? r.ouvrage, ouvrage: nomOuvrage.get(r.ouvrage) ?? r.ouvrage, fichier: r.fichier, valeur: r.brut, statut, detail, ...plus })
+  const nb = (v: number) => v.toLocaleString('fr-FR', { maximumFractionDigits: 1 })
+  const prof = (h: number, b: number) => (Math.abs(h - b) < 0.01 ? `à ${nb(h)} m` : `de ${nb(h)} à ${nb(b)} m`)
+  // The sheet of the well closest to the campaign, within 20 days.
+  const ficheDe = (cle: string) =>
+    fiches
+      .filter((f) => f.ouvrage === cle && f.date && c.date && ecartJours(f.date, c.date) <= 20)
+      .sort((a, b) => ecartJours(a.date, c.date) - ecartJours(b.date, c.date))[0] ?? null
+  const decrireFiche = (f: FicheEau | null) => {
+    if (!f) return 'aucune fiche de prélèvement de cet ouvrage à moins de 20 jours'
+    const pompe = f.pompe
+      ? `prélèvement ${prof(f.pompe.haut, f.pompe.bas)}${f.note ? ` (${f.note})` : ''}`
+      : typeof f.sousFond === 'number'
+        ? `pompe à ${nb(f.sousFond)} m du fond (« ${f.note ?? 'fond'} »), profondeur prise sur le log`
+        : 'pas de profondeur de prélèvement lisible'
+    const lu = [pompe, f.crepine ? `crépine ${prof(f.crepine.haut, f.crepine.bas)}` : null].filter(Boolean)
+    return `fiche du ${f.date.split('-').reverse().join('/')} : ${lu.join(', ')} sous le repère`
+  }
+  const fichiers = new Set(c.fichiers)
+  const deLaCampagne = (p: ProfondeurEau) => fichiers.has(p.fichier) || (p.date && c.date ? ecartJours(p.date, c.date) <= 20 : false)
+  const charges = new Map(base.niveaux.filter((n) => n.campagne === campagne && n.charge !== null).map((n) => [n.ouvrage, n.charge!]))
+  for (const r of base.resultats) {
+    if (r.compose !== compose || r.campagne !== campagne) continue
+    if (r.exclu) {
+      ligne(r, 'exclu', 'résultat écarté dans le suivi')
+      continue
+    }
+    const p = m.points.find((x) => x.cle === r.ouvrage)
+    if (!p) {
+      ligne(r, 'hors-modele', 'aucun point du dossier ni log de ce nom : associez l’échantillon à un ouvrage dans les contrôles du dossier, ou ajoutez l’ouvrage aux points')
+      continue
+    }
+    if (!p.place) {
+      ligne(r, 'sans-coordonnees', 'ouvrage sans coordonnées : complétez-les dans les points du dossier')
+      continue
+    }
+    const sol = p.zSol
+    const nappe = charges.get(p.cle) ?? null
+    let haut: number | null = null
+    let bas: number | null = null
+    let origine: OrigineProfondeur = 'nappe'
+    const parNom = profondeurs.find((d) => d.origine === 'nom' && !d.valeurs && d.ouvrage === p.cle && deLaCampagne(d))
+    const fiche = ficheDe(p.cle)
+    // Depths of the sheet are below its measuring point: as elevations.
+    const repere = fiche?.repere ?? p.ouvrage?.repere ?? sol
+    // "fond - 1 m" with no well depth on the sheet: the log's depth (below ground) less the offset.
+    const fondLog = typeof fiche?.sousFond === 'number' && p.forage?.profondeur ? sol - p.forage.profondeur + fiche.sousFond : null
+    const pompeZ = fiche?.pompe ? { haut: repere - fiche.pompe.haut, bas: repere - fiche.pompe.bas } : fondLog !== null ? { haut: fondLog, bas: fondLog } : null
+    const crepineZ = fiche?.crepine ? { haut: repere - fiche.crepine.haut, bas: repere - fiche.crepine.bas } : p.crepine ? { haut: sol - p.crepine.de, bas: sol - p.crepine.a } : null
+    const alertes: string[] = []
+    if (pompeZ && crepineZ) {
+      const milieu = (pompeZ.haut + pompeZ.bas) / 2
+      if (milieu > crepineZ.haut + 0.5 || milieu < crepineZ.bas - 0.5)
+        alertes.push(`prélèvement à ${nb(sol - milieu)} m sous le sol, hors de la crépine (${prof(sol - crepineZ.haut, sol - crepineZ.bas)}${fiche?.crepine ? ', fiche' : ', log'})`)
+    }
+    if (parNom && pompeZ) {
+      const ecart = Math.abs((parNom.haut + parNom.bas) / 2 - (sol - (pompeZ.haut + pompeZ.bas) / 2))
+      if (ecart > 1) alertes.push(`le nom donne ${prof(parNom.haut, parNom.bas)}, la fiche ${prof(sol - pompeZ.haut, sol - pompeZ.bas)} sous le sol`)
+    }
+    if (parNom) {
+      ;[haut, bas, origine] = [sol - parNom.haut, sol - parNom.bas, 'nom']
+    } else if (pompeZ) {
+      // One depth: half a metre either side of the pump.
+      const un = Math.abs(pompeZ.haut - pompeZ.bas) < 0.01
+      ;[haut, bas, origine] = [pompeZ.haut + (un ? 0.5 : 0), pompeZ.bas - (un ? 0.5 : 0), 'pompe']
+    } else if (fiche?.crepine && crepineZ) {
+      haut = nappe !== null ? Math.min(crepineZ.haut, nappe) : crepineZ.haut
+      bas = crepineZ.bas
+      origine = 'crepine-fiche'
+      if (bas >= haut) haut = bas + 0.5
+    } else if (p.crepine) {
+      haut = sol - p.crepine.de
+      bas = sol - p.crepine.a
+      if (nappe !== null) haut = Math.min(haut, nappe)
+      origine = 'crepine'
+      if (bas >= haut) haut = bas + 0.5
+    } else if (nappe !== null) {
+      ;[haut, bas] = [nappe, nappe - 2]
+    } else if (p.forage?.niveauEau !== null && p.forage?.niveauEau !== undefined) {
+      ;[haut, bas] = [sol - p.forage.niveauEau, sol - p.forage.niveauEau - 2]
+    }
+    if (haut === null || bas === null) {
+      ignores.push(p.nom)
+      ligne(r, 'sans-profondeur', 'ni profondeur dans le nom, ni fiche de prélèvement, ni crépine, ni niveau d’eau', { fiche: decrireFiche(fiche) })
+      continue
+    }
+    points.push({ cle: p.cle, nom: p.nom, x: p.x, y: p.y, zHaut: haut, zBas: bas, profHaut: sol - haut, profBas: sol - bas, valeur: r.valeur, inferieur: r.inferieur, v: log(r.valeur, r.inferieur), origine })
+    ligne(r, 'utilise', `${prof(sol - haut, sol - bas)} sous le sol (${LIBELLES_ORIGINE_PROFONDEUR[origine]})`, { fiche: decrireFiche(fiche), ...(alertes.length ? { alerte: alertes.join(' ; ') } : {}) })
+  }
+  // The other levels of the wells sampled at several depths.
+  for (const d of profondeurs) {
+    if (!d.valeurs || !deLaCampagne(d)) continue
+    const val = d.valeurs[compose]
+    const p = m.points.find((x) => x.cle === d.ouvrage)
+    if (!val) continue
+    const r = { ouvrage: d.ouvrage, fichier: d.fichier, brut: `${val.inferieur ? '< ' : ''}${val.valeur}` }
+    if (!p?.place) {
+      bilan.push({ echantillon: d.nom ?? d.ouvrage, ouvrage: nomOuvrage.get(d.ouvrage) ?? d.ouvrage, fichier: d.fichier, valeur: r.brut, statut: p ? 'sans-coordonnees' : 'hors-modele', detail: p ? 'ouvrage sans coordonnées' : 'ouvrage absent du modèle' })
+      continue
+    }
+    bilan.push({ echantillon: d.nom ?? p.nom, ouvrage: p.nom, fichier: d.fichier, valeur: r.brut, statut: 'utilise', detail: `${prof(d.haut, d.bas)} sous le sol (autre profondeur de l’ouvrage, ${LIBELLES_ORIGINE_PROFONDEUR.nom})` })
+    points.push({ cle: p.cle, nom: d.nom ?? p.nom, x: p.x, y: p.y, zHaut: p.zSol - d.haut, zBas: p.zSol - d.bas, profHaut: d.haut, profBas: d.bas, valeur: val.valeur, inferieur: val.inferieur, v: log(val.valeur, val.inferieur), origine: 'nom' })
+  }
+  // Samples set aside when put on the wells, in the campaign's files.
+  const fichiers2 = new Set(c.fichiers)
+  for (const x of placements) {
+    if (x.matrice !== 'eau' || !fichiers2.has(x.fichier) || (x.statut !== 'doublon' && x.statut !== 'ecarte')) continue
+    bilan.push({ echantillon: x.echantillon, ouvrage: x.ouvrage, fichier: x.fichier, valeur: null, statut: x.statut, detail: x.motif ?? '' })
+  }
+  return { points, ignores, bilan }
+}
+
+/**
+ * Classes of the plume in depth, from the widest extent to the potential source: a tenth of the
+ * comparison value (where the contamination still shows), the value, ten and a hundred times it,
+ * then the potential source — the plume's core, within a third of the highest estimate.
+ */
+export const CLASSES_PANACHE3D = [
+  { niveau: 1, facteur: 0.1, couleur: '#efd98a', opacite: 0.16, nom: 'étendue élargie' },
+  { niveau: 2, facteur: 1, couleur: '#f4a259', opacite: 0.3, nom: 'au-dessus de la valeur' },
+  { niveau: 3, facteur: 10, couleur: '#e2672f', opacite: 0.42, nom: 'au-dessus de 10 fois la valeur' },
+  { niveau: 4, facteur: 100, couleur: '#b8302a', opacite: 0.58, nom: 'au-dessus de 100 fois la valeur' },
+  { niveau: 5, facteur: null, couleur: '#5c1230', opacite: 0.82, nom: 'source potentielle' },
+] as const
+
+/** The lower bound of a class (in the compound's unit), or null. */
+export function seuilClasse(p: Pick<Panache3D, 'seuil' | 'source'>, niveau: number): number | null {
+  const c = CLASSES_PANACHE3D.find((x) => x.niveau === niveau)
+  if (!c || !p.seuil) return null
+  return c.facteur === null ? (p.source?.seuil ?? null) : p.seuil * c.facteur
+}
+
+/** The class of a concentration (0: below the widest extent). */
+export function classeConcentration3D(p: Pick<Panache3D, 'seuil' | 'source'>, valeur: number): number {
+  if (!p.seuil) return 0
+  if (p.source && valeur >= p.source.seuil && valeur >= p.seuil) return 5
+  for (const c of [...CLASSES_PANACHE3D].reverse()) if (c.facteur !== null && valeur >= p.seuil * c.facteur) return c.niveau
+  return 0
 }
 
 export interface Panache3D {
-  /** By block: HORS, SEUIL, DIX_FOIS or EXTRAPOLE. */
+  /** By block: its class (CLASSES_PANACHE3D), 0 below the widest extent or not estimated. */
   valeurs: Uint8Array
+  /** Blocks at or above the threshold (class 2 and up). */
   blocs: number
-  /** Aquifer at or above the threshold (m³), interpolated, and beyond the sampled depths. */
+  /** Volume of aquifer at or above the threshold (m³). */
   volume: number
-  volumeExtrapole: number
+  /** Volume of each class (m³), by class number. */
+  volumes?: number[]
+  /** The potential source: blocks within a third of the highest estimate (`seuil`), and the highest result measured. */
+  source?: { seuil: number; max: number; ouvrage: string; profondeur: string } | null
   seuil: number | null
   points: PointEau3D[]
   /** Wells sampled whose depth cannot be told (no name depth, sheet, screen or water level). */
@@ -110,163 +270,32 @@ export interface Panache3D {
   methode: 'krigeage' | 'idw'
   variogramme: Variogramme | null
   anisotropie: number
-  profil: TranchePanache[]
-  /** Shallowest and deepest sampled depths below ground (m). */
-  prelevements: { de: number; a: number } | null
-  /** Depth reached by the estimate below ground (m). */
-  fond: number | null
-}
-
-const JOURS = 86_400_000
-const ecartJours = (a: string, b: string) => Math.abs(Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`)) / JOURS
-const log = (valeur: number, inferieur: boolean) => Math.log10(Math.max(1e-9, inferieur ? valeur / 2 : valeur))
-
-/** "MW1 (15-18 m)", "Pz3 12 à 18 m", "TPz2 (15)" → the well's name and the depths. */
-export function profondeurDuNom(nom: string): { base: string; haut: number; bas: number } | null {
-  const NB = String.raw`(\d+(?:[.,]\d+)?)`
-  const m =
-    new RegExp(String.raw`^(.*?)\s*\(\s*${NB}\s*(?:m\s*)?(?:[-–/à]|a)?\s*${NB}?\s*m?\s*\)`, 'i').exec(nom) ??
-    new RegExp(String.raw`^(.*?\S)[\s_-]+${NB}\s*(?:m\s*)?[-–à]\s*${NB}\s*m\b`, 'i').exec(nom)
-  if (!m || !m[1].trim()) return null
-  const haut = Number(m[2].replace(',', '.'))
-  const bas = m[3] ? Number(m[3].replace(',', '.')) : haut
-  return bas >= haut && bas <= 300 ? { base: m[1].trim(), haut, bas } : null
-}
-
-/** The results of a compound at a campaign, each at its sampling depth. */
-export function pointsEau3D(m: Modele, base: Base, profondeurs: ProfondeurEau[], compose: string, campagne: string): { points: PointEau3D[]; ignores: string[] } {
-  const c = base.campagnes.find((x) => x.id === campagne)
-  const points: PointEau3D[] = []
-  const ignores: string[] = []
-  if (!c) return { points, ignores }
-  const fichiers = new Set(c.fichiers.flatMap((f) => f.split(' + ')))
-  const deLaCampagne = (p: ProfondeurEau) => fichiers.has(p.fichier) || (p.date && c.date ? ecartJours(p.date, c.date) <= 20 : false)
-  const charges = new Map(base.niveaux.filter((n) => n.campagne === campagne && n.charge !== null).map((n) => [n.ouvrage, n.charge!]))
-  const parCle = new Map(m.points.filter((p) => p.place).map((p) => [p.cle, p]))
-  const noms = new Map(base.ouvrages.map((o) => [o.cle, o.nom]))
-  for (const r of base.resultats) {
-    if (r.compose !== compose || r.campagne !== campagne || r.exclu) continue
-    let p = parCle.get(r.ouvrage)
-    let haut: number | null = null
-    let bas: number | null = null
-    let origine: OrigineProfondeur = 'nappe'
-    let nom = p?.nom ?? noms.get(r.ouvrage) ?? r.ouvrage
-    // Another level of a well: its own name carries the depth.
-    const duNom = profondeurDuNom(noms.get(r.ouvrage) ?? '')
-    if (!p && duNom && parCle.get(cleOuvrage(duNom.base))) {
-      p = parCle.get(cleOuvrage(duNom.base))!
-      nom = noms.get(r.ouvrage) ?? nom
-      ;[haut, bas, origine] = [p.zSol - duNom.haut, p.zSol - duNom.bas, 'nom']
-    }
-    if (!p) continue
-    if (haut === null) {
-      const sol = p.zSol
-      const nappe = charges.get(p.cle) ?? null
-      const parNom = profondeurs.find((d) => d.origine === 'nom' && d.ouvrage === p.cle && deLaCampagne(d))
-      const pompe = profondeurs.find((d) => d.origine === 'pompe' && d.ouvrage === p.cle && d.date && c.date && ecartJours(d.date, c.date) <= 20)
-      if (parNom) {
-        ;[haut, bas, origine] = [sol - parNom.haut, sol - parNom.bas, 'nom']
-      } else if (pompe) {
-        const repere = pompe.repere ?? p.ouvrage?.repere ?? sol
-        ;[haut, bas, origine] = [repere - pompe.haut + 0.5, repere - pompe.haut - 0.5, 'pompe']
-      } else if (p.crepine) {
-        haut = sol - p.crepine.de
-        bas = sol - p.crepine.a
-        if (nappe !== null) haut = Math.min(haut, nappe)
-        origine = 'crepine'
-        if (bas >= haut) haut = bas + 0.5
-      } else if (nappe !== null) {
-        ;[haut, bas] = [nappe, nappe - 2]
-      } else if (p.forage?.niveauEau !== null && p.forage?.niveauEau !== undefined) {
-        ;[haut, bas] = [sol - p.forage.niveauEau, sol - p.forage.niveauEau - 2]
-      }
-    }
-    if (haut === null || bas === null) {
-      ignores.push(nom)
-      continue
-    }
-    points.push({ cle: p.cle, nom, x: p.x, y: p.y, zHaut: haut, zBas: bas, profHaut: p.zSol - haut, profBas: p.zSol - bas, valeur: r.valeur, inferieur: r.inferieur, v: log(r.valeur, r.inferieur), origine })
-  }
-  points.sort((a, b) => a.nom.localeCompare(b.nom, 'fr', { numeric: true }) || a.profHaut - b.profHaut)
-  return { points, ignores }
-}
-
-type P3 = { x: number; y: number; z: number; v: number }
-
-/** An estimator by vertical column: the horizontal distances to the data computed once per column. */
-type Colonne = (x: number, y: number) => (z: number) => number
-
-/**
- * Ordinary kriging in its dual form: the weights of the data solved once,
- * then each estimate a single sum over the data (Σ λi vi = kᵀ K⁻¹ [v; 0],
- * K symmetric).
- */
-function krigeageDual(donnees: P3[], v: Variogramme, anisotropie: number): Colonne | null {
-  const n = donnees.length
-  const distance = (a: P3, b: P3) => Math.hypot(a.x - b.x, a.y - b.y, anisotropie * (a.z - b.z))
-  const K = Array.from({ length: n + 1 }, (_, i) => Array.from({ length: n + 1 }, (_, j) => (i === n || j === n ? (i === n && j === n ? 0 : 1) : gamma(v, distance(donnees[i], donnees[j])))))
-  const Ki = inverser(K)
-  if (!Ki) return null
-  const b = [...donnees.map((d) => d.v), 0]
-  const w = Float64Array.from(Ki.map((ligne) => ligne.reduce((a, x, j) => a + x * b[j], 0)))
-  if (w.some((x) => !Number.isFinite(x))) return null
-  const zs = Float64Array.from(donnees, (d) => d.z)
-  const h2 = new Float64Array(n)
-  const { pepite, palier, portee } = v
-  const c = palier - pepite
-  const spherique = v.modele === 'spherique'
-  return (x, y) => {
-    for (let i = 0; i < n; i++) h2[i] = (donnees[i].x - x) ** 2 + (donnees[i].y - y) ** 2
-    return (z) => {
-      let est = w[n]
-      for (let i = 0; i < n; i++) {
-        const dz = anisotropie * (zs[i] - z)
-        const h = Math.sqrt(h2[i] + dz * dz)
-        if (h < 1e-6) return donnees[i].v
-        // gamma(), inlined: millions of calls.
-        const r = h / portee
-        est += w[i] * (spherique ? (r >= 1 ? palier : pepite + c * (1.5 * r - 0.5 * r * r * r)) : pepite + c * (1 - Math.exp(-3 * r)))
-      }
-      return est
-    }
-  }
-}
-
-/** Inverse distance (power 2) in the same anisotropic metric. */
-function idwColonne(donnees: P3[], anisotropie: number): Colonne {
-  const n = donnees.length
-  const h2 = new Float64Array(n)
-  return (x, y) => {
-    for (let i = 0; i < n; i++) h2[i] = (donnees[i].x - x) ** 2 + (donnees[i].y - y) ** 2
-    return (z) => {
-      let sw = 0
-      let sv = 0
-      for (let i = 0; i < n; i++) {
-        const dz = anisotropie * (donnees[i].z - z)
-        const d2 = h2[i] + dz * dz
-        if (d2 < 1e-12) return donnees[i].v
-        sw += 1 / d2
-        sv += donnees[i].v / d2
-      }
-      return sv / sw
-    }
-  }
+  /** Every sample of the compound at the campaign, used or not and why (calculerPanache3D). */
+  bilan?: LigneBilan3D[]
+  /** Campaigns where the compound has results (ids), to point to another when this one has none. */
+  campagnesAnalysees?: string[]
 }
 
 /**
- * The plume in the blocks of the saturated zone. `seuil`: the comparison
- * value (else the lowest quantified result: the extent of what was found);
- * `nappe`: the water table of the campaign on the ground grid, else the
- * highest sampled depth around bounds the saturated zone.
+ * The plume in the aquifer's blocks. `seuil`: the comparison value (else the
+ * lowest quantified result: the extent of what was found); `nappe`: the water
+ * table of the campaign on the ground grid, else the sampled depths bound
+ * the saturated zone.
  */
 export function panache3d(m: Modele, pts: PointEau3D[], seuil: number | null, nappe: Grille | null, anisotropie = 10, ignores: string[] = []): Panache3D {
   const g = m.blocs
   const valeurs = new Uint8Array(g.nx * g.ny * g.nz)
   const quantifies = pts.filter((p) => !p.inferieur)
   const s = seuil && seuil > 0 ? seuil : quantifies.length ? Math.min(...quantifies.map((p) => p.valeur)) : null
-  const prelevements = pts.length ? { de: Math.min(...pts.map((p) => p.profHaut)), a: Math.max(...pts.map((p) => p.profBas)) } : null
-  const vide: Panache3D = { valeurs, blocs: 0, volume: 0, volumeExtrapole: 0, seuil: s, points: pts, ignores, methode: 'idw', variogramme: null, anisotropie, profil: [], prelevements, fond: null }
-  if (!pts.length || !s) return vide
+  // The highest result: the potential source, when above the threshold.
+  const plusFort = quantifies.reduce<PointEau3D | null>((a, p) => (!a || p.valeur > a.valeur ? p : a), null)
+  const nbFr = (v: number) => v.toLocaleString('fr-FR', { maximumFractionDigits: 1 })
+  const source =
+    s && plusFort && plusFort.valeur >= s
+      ? { seuil: plusFort.valeur, max: plusFort.valeur, ouvrage: m.points.find((x) => x.cle === plusFort.cle)?.nom ?? plusFort.nom, profondeur: plusFort.profHaut === plusFort.profBas ? `${nbFr(plusFort.profHaut)} m` : `${nbFr(plusFort.profHaut)}–${nbFr(plusFort.profBas)} m` }
+      : null
+  const vide: Panache3D = { valeurs, blocs: 0, volume: 0, volumes: [0, 0, 0, 0, 0, 0], source, seuil: s, points: pts, ignores, methode: 'idw', variogramme: null, anisotropie }
+  if (!pts.length || !s || !quantifies.some((p) => p.valeur >= s / 10)) return vide
 
   // One datum per well and depth (the mean of duplicates): a singular system otherwise.
   const parPosition = new Map<string, { x: number; y: number; z: number; v: number[] }>()
@@ -276,89 +305,120 @@ export function panache3d(m: Modele, pts: PointEau3D[], seuil: number | null, na
     if (!parPosition.has(k)) parPosition.set(k, { x: p.x, y: p.y, z, v: [] })
     parPosition.get(k)!.v.push(p.v)
   }
-  const donnees: P3[] = [...parPosition.values()].map((d) => ({ x: d.x, y: d.y, z: d.z, v: d.v.reduce((a, b) => a + b, 0) / d.v.length }))
-  const distance = (a: P3, b: P3) => Math.hypot(a.x - b.x, a.y - b.y, anisotropie * (a.z - b.z))
+  const donnees = [...parPosition.values()].map((d) => ({ x: d.x, y: d.y, z: d.z, v: d.v.reduce((a, b) => a + b, 0) / d.v.length }))
+  const distance = (a: { x: number; y: number; z: number }, b: { x: number; y: number; z: number }) => Math.hypot(a.x - b.x, a.y - b.y, anisotropie * (a.z - b.z))
 
-  let colonne = idwColonne(donnees, anisotropie)
+  let estimer: (x: number, y: number, z: number) => number
   let methode: Panache3D['methode'] = 'idw'
   let variogramme: Variogramme | null = null
-  if (donnees.length >= 3 && donnees.length <= MAX_KRIGEAGE) {
-    variogramme = ajusterVariogramme(donnees, distance)
-    const duale = krigeageDual(donnees, variogramme, anisotropie)
-    if (duale) {
-      colonne = duale
-      methode = 'krigeage'
+  const idw3 = (x: number, y: number, z: number) => {
+    let sw = 0
+    let sv = 0
+    for (const d of donnees) {
+      const h = distance(d, { x, y, z })
+      if (h < 1e-6) return d.v
+      const w = 1 / (h * h)
+      sw += w
+      sv += w * d.v
     }
+    return sv / sw
   }
+  if (donnees.length >= 3) {
+    variogramme = ajusterVariogramme(donnees, distance)
+    const duale = krigeageDual(donnees, variogramme, distance)
+    if (duale) {
+      estimer = duale
+      methode = 'krigeage'
+    } else estimer = idw3
+  } else estimer = idw3
 
-  // Wells sampled, with the range of their sampled elevations.
-  const puits = [...pts.reduce((acc, p) => {
-    const w = acc.get(p.cle) ?? { x: p.x, y: p.y, haut: -Infinity, bas: Infinity }
-    w.haut = Math.max(w.haut, p.zHaut)
-    w.bas = Math.min(w.bas, p.zBas)
-    return acc.set(p.cle, w)
-  }, new Map<string, { x: number; y: number; haut: number; bas: number }>()).values()]
+  const puits = [...new Map(pts.map((p) => [p.cle, { x: p.x, y: p.y }])).values()]
   const portee = Math.max(20, m.portee, 0.75 * (espacementMedian(puits) || 0))
+  // Vertical reach around the sampled depths.
+  const marge = 3
+  const dedans = predicatEmprise(m)
   const ls = Math.log10(s)
-  const ls10 = ls + 1
-  const vol = g.dx * g.dy * g.dz
-  const pas = Math.max(1, Math.ceil(g.dz))
-  const tranches = new Map<number, TranchePanache>()
-  const tranche = (prof: number) => {
-    const k = Math.max(0, Math.floor(prof / pas))
-    let t = tranches.get(k)
-    if (!t) tranches.set(k, (t = { de: k * pas, a: (k + 1) * pas, estime: 0, volume: 0, volume10: 0, extrapole: 0, prelevements: 0 }))
-    return t
-  }
-  for (const p of pts) tranche((p.profHaut + p.profBas) / 2).prelevements++
-
+  // First the estimates (log10), then the classes: the source is read on the estimated field.
+  const estimes = new Float32Array(valeurs.length).fill(Number.NaN)
+  let vMax = -Infinity
+  const compte = [0, 0, 0, 0, 0, 0]
   let n = 0
-  let nExtrapole = 0
-  let fond: number | null = null
   for (let j = 0; j < g.ny; j++) {
     const y = g.y0 + (j + 0.5) * g.dy
     for (let i = 0; i < g.nx; i++) {
       const x = g.x0 + (i + 0.5) * g.dx
-      const proches = puits.filter((w) => Math.hypot(w.x - x, w.y - y) <= portee)
+      if (!dedans(x, y)) continue
+      const proches = pts.filter((p) => Math.hypot(p.x - x, p.y - y) <= portee)
       if (!proches.length) continue
       const sol = valeurEn(m.sol, x, y)
-      const base = valeurEn(m.base, x, y)
+      const fond = valeurEn(m.base, x, y)
       const toit = nappe ? valeurEn(nappe, x, y) : Number.NaN
-      // The whole saturated zone: from the water table (else the highest sampled depth around) to the base of the model.
-      const haut = Math.min(Number.isFinite(toit) ? toit : Math.max(...proches.map((w) => w.haut)), Number.isFinite(sol) ? sol : Infinity)
-      const bas = Number.isFinite(base) ? base : g.z0
-      // Interpolated between the shallowest and deepest sampled depths around.
-      const hautPreleve = Math.max(...proches.map((w) => w.haut)) + MARGE
-      const basPreleve = Math.min(...proches.map((w) => w.bas)) - MARGE
-      const surface = Number.isFinite(sol) ? sol : haut
-      const estimer = colonne(x, y)
+      const haut = Math.min(Number.isFinite(toit) ? toit : Math.max(...proches.map((p) => p.zHaut)), Number.isFinite(sol) ? sol : Infinity, Math.max(...proches.map((p) => p.zHaut)) + marge)
+      const bas = Math.max(Number.isFinite(fond) ? fond : -Infinity, Math.min(...proches.map((p) => p.zBas)) - marge)
       for (let k = 0; k < g.nz; k++) {
         const z = g.z0 + (k + 0.5) * g.dz
         if (z > haut || z < bas) continue
-        const t = tranche(surface - z)
-        t.estime += vol
-        fond = Math.max(fond ?? 0, surface - z + g.dz / 2)
-        const v = estimer(z)
-        if (v < ls) continue
-        const extrapole = z > hautPreleve || z < basPreleve
-        valeurs[indexBloc(g, i, j, k)] = extrapole ? EXTRAPOLE : v >= ls10 ? DIX_FOIS : SEUIL
-        if (extrapole) {
-          nExtrapole++
-          t.extrapole += vol
-        } else {
-          n++
-          t.volume += vol
-          if (v >= ls10) t.volume10 += vol
-        }
+        const v = estimer(x, y, z)
+        if (v < ls - 1) continue
+        estimes[indexBloc(g, i, j, k)] = v
+        if (v > vMax) vMax = v
       }
     }
   }
-  const profil = [...tranches.values()].sort((a, b) => a.de - b.de)
-  return { valeurs, blocs: n + nExtrapole, volume: n * vol, volumeExtrapole: nExtrapole * vol, seuil: s, points: pts, ignores, methode, variogramme, anisotropie, profil, prelevements, fond }
+  // The potential source: within half an order of magnitude of the highest estimate (a third of
+  // it), when that is above the threshold — the hottest part of the plume, around the highest result.
+  const lsSource = source && vMax >= ls ? Math.max(ls, vMax - 0.5) : Infinity
+  if (source) source.seuil = Number.isFinite(lsSource) ? Number((10 ** lsSource).toPrecision(3)) : source.seuil
+  for (let q = 0; q < estimes.length; q++) {
+    const v = estimes[q]
+    if (Number.isNaN(v)) continue
+    const niveau = v >= lsSource ? 5 : v >= ls + 2 ? 4 : v >= ls + 1 ? 3 : v >= ls ? 2 : 1
+    valeurs[q] = niveau
+    compte[niveau]++
+    if (niveau >= 2) n++
+  }
+  const v1 = g.dx * g.dy * g.dz
+  return { valeurs, blocs: n, volume: n * v1, volumes: compte.map((c) => c * v1), source, seuil: s, points: pts, ignores, methode, variogramme, anisotropie }
+}
+
+/**
+ * Ordinary kriging in its dual form: the weights of the data solved once,
+ * then each estimate a single sum over the data — the plume's thousands of
+ * blocks would otherwise each cost a matrix product (the estimate is the
+ * same: Σ λi vi = kᵀ K⁻¹ [v; 0], K symmetric).
+ */
+function krigeageDual(donnees: { x: number; y: number; z: number; v: number }[], v: Variogramme, distance: (a: { x: number; y: number; z: number }, b: { x: number; y: number; z: number }) => number): ((x: number, y: number, z: number) => number) | null {
+  const n = donnees.length
+  const K = Array.from({ length: n + 1 }, (_, i) => Array.from({ length: n + 1 }, (_, j) => (i === n || j === n ? (i === n && j === n ? 0 : 1) : gamma(v, distance(donnees[i], donnees[j])))))
+  const Ki = inverser(K)
+  if (!Ki) return null
+  const b = [...donnees.map((d) => d.v), 0]
+  const w = Ki.map((ligne) => ligne.reduce((a, x, j) => a + x * b[j], 0))
+  return (x, y, z) => {
+    let est = w[n]
+    for (let i = 0; i < n; i++) {
+      const h = distance(donnees[i], { x, y, z })
+      if (h < 1e-6) return donnees[i].v
+      est += w[i] * gamma(v, h)
+    }
+    return est
+  }
 }
 
 /** Both steps, for the worker: the points of a compound at a campaign, then their plume. */
-export function calculerPanache3D(m: Modele, base: Base, profondeurs: ProfondeurEau[], compose: string, campagne: string, seuil: number | null, nappe: Grille | null, anisotropie = 10): Panache3D {
-  const { points, ignores } = pointsEau3D(m, base, profondeurs, compose, campagne)
-  return panache3d(m, points, seuil, nappe, anisotropie, ignores)
+export function calculerPanache3D(
+  m: Modele,
+  base: Base,
+  profondeurs: ProfondeurEau[],
+  compose: string,
+  campagne: string,
+  seuil: number | null,
+  nappe: Grille | null,
+  anisotropie = 10,
+  placements: Placement[] = [],
+  fiches: FicheEau[] = [],
+): Panache3D {
+  const { points, ignores, bilan } = pointsEau3D(m, base, profondeurs, compose, campagne, placements, fiches)
+  const campagnesAnalysees = [...new Set(base.resultats.filter((r) => r.compose === compose && !r.exclu).map((r) => r.campagne))]
+  return { ...panache3d(m, points, seuil, nappe, anisotropie, ignores), bilan, campagnesAnalysees }
 }

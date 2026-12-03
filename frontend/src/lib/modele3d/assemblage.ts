@@ -11,7 +11,7 @@ import { lireProfondeur } from '../resultats/expert/profondeur.ts'
 import { facteurUnite } from '../resultats/guides.ts'
 import { CORRECTIONS_VIDES, construireBase, placerLots, type Base, type CampagneSaisie, type Corrections, type Lot, type Releve } from '../suivi/modele.ts'
 import { cleSol } from './logs.ts'
-import type { EchantillonSol, Forage, LectureSol, OuvrageDecrit, ParametreSol, Source, ValeurSol } from './types.ts'
+import type { EchantillonSol, Forage, LectureSol, OuvrageDecrit, ParametreSol, Placement, Source, ValeurSol } from './types.ts'
 
 /** A soil gas result set at a probe, matched with a borehole by name. */
 export interface MesureGaz {
@@ -46,28 +46,52 @@ export interface Donnees {
   pointsDossier: (PointRepere & { cle: string })[]
   base: Base | null
   corrections: Corrections
-  /** Groundwater samples' depths, for the plume in volume (panache3d.ts). */
+  /** Groundwater samples' depths, for the plume in depth (panache3d.ts). */
   profondeursEaux: ProfondeurEau[]
+  /** What each groundwater sampling sheet gives of the sampling depth (panache3d.ts). */
+  fichesEaux: FicheEau[]
+  /** What became of each lab sample when put on the wells (diagnostics). */
+  placements: Placement[]
   avertissements: string[]
 }
 
+/** A groundwater sampling sheet's depths, below its measuring point (m). */
+export interface FicheEau {
+  /** Well key (cleOuvrage). */
+  ouvrage: string
+  fichier: string
+  date: string
+  /** Elevation of the measuring point written on the sheet, or null. */
+  repere: number | null
+  /** Sampled interval (the pump's depth twice when the sheet gives one depth), or null. */
+  pompe: { haut: number; bas: number } | null
+  crepine: { haut: number; bas: number } | null
+  /** Pump placed from the bottom with no well depth on the sheet: the offset (m), for the log's depth. */
+  sousFond?: number | null
+  /** How the sheet gave the sampling depth ("fond - 1 m : ouvrage de 9,5 m − 1 m"). */
+  note?: string
+}
+
 /**
- * Where a groundwater sample was taken, when its name no longer says it:
- * the depth its name gave before it was renamed after its well (below
+ * Where a groundwater sample was taken: the depth read in its name (below
  * ground), or the pump's depth of the sampling sheet (below the measuring
- * point).
+ * point); another depth of a well sampled at several levels carries its
+ * results.
  */
 export interface ProfondeurEau {
   /** Well key (cleOuvrage). */
   ouvrage: string
-  /** Lab file (the campaign lists its files), or the sheet's. */
+  /** Lab file (the campaign's files list it), or the sheet's. */
   fichier: string
   date: string
-  origine: 'nom' | 'pompe'
+  origine: 'nom'
   /** Below ground (nom) or below the measuring point (pompe), m. */
   haut: number
   bas: number
   repere?: number | null
+  /** Another level of the well: its results by compound key, and its sample name. */
+  valeurs?: Record<string, { valeur: number; inferieur: boolean }>
+  nom?: string
 }
 
 const normUnite = (u: string) => u.toLowerCase().replace(/\s+/g, '').replace('μ', 'µ').replace(/^ug/, 'µg')
@@ -280,13 +304,24 @@ export function assembler(sources: Source[], pointsDossier: PointRepere[] = []):
     base,
     corrections,
     profondeursEaux: [
-      ...lots.flatMap((l) => Object.entries(l.profondeurs ?? {}).map(([nom, p]): ProfondeurEau => ({ ouvrage: cleOuvrage(nom), fichier: l.fichier, date: l.date, origine: 'nom', haut: p.haut, bas: p.bas }))),
-      ...releves.flatMap((r): ProfondeurEau[] =>
-        typeof r.profondeurPompage === 'number' && r.profondeurPompage > 0
-          ? [{ ouvrage: cleOuvrage(r.ouvrage), fichier: r.source, date: r.date, origine: 'pompe', haut: r.profondeurPompage, bas: r.profondeurPompage, repere: r.repere ?? null }]
-          : [],
-      ),
+      ...lots.flatMap((l) => [
+        ...Object.entries(l.profondeurs ?? {}).map(([nom, p]): ProfondeurEau => ({ ouvrage: cleOuvrage(nom), fichier: l.fichier, date: l.date, origine: 'nom', haut: p.haut, bas: p.bas })),
+        ...(l.niveaux ?? []).map((n): ProfondeurEau => ({ ouvrage: cleOuvrage(n.ouvrage), fichier: l.fichier, date: l.date, origine: 'nom', haut: n.haut, bas: n.bas, valeurs: n.valeurs, nom: n.nom })),
+      ]),
     ],
+    fichesEaux: releves
+      .filter((r) => r.fiche || (typeof r.profondeurPompage === 'number' && r.profondeurPompage > 0))
+      .map((r) => ({
+        ouvrage: cleOuvrage(r.ouvrage),
+        fichier: r.source,
+        date: r.date,
+        repere: r.repere ?? null,
+        pompe: r.prelevement ?? (typeof r.profondeurPompage === 'number' && r.profondeurPompage > 0 ? { haut: r.profondeurPompage, bas: r.profondeurPompage } : null),
+        crepine: r.crepine ?? null,
+        ...(typeof r.pompeSousFond === 'number' && !r.prelevement ? { sousFond: r.pompeSousFond } : {}),
+        ...(r.notePrelevement ? { note: r.notePrelevement } : {}),
+      })),
+    placements: sources.flatMap((s) => s.placements ?? []),
     avertissements: [...avertissements, ...sources.flatMap((s) => s.avertissements.map((a) => `${s.nom} : ${a}`))],
   }
 }

@@ -87,6 +87,15 @@ export interface FicheTerrain {
   coteNiveau: number | null
   flottant: string
   profondeurPompage: number | null
+  /** Sampled interval below the measuring point (m), when the sheet gives one ("8 - 9 m"); else the pump's depth twice. */
+  prelevement?: { haut: number; bas: number } | null
+  /**
+   * Pump placed from the bottom of the well ("fond - 1 m"): how far above it (m). Turned into a depth
+   * with the well's depth of the sheet; kept when the sheet does not give it (the log's may).
+   */
+  pompeSousFond?: number | null
+  /** How the sampling depth was read, for the reader ("fond - 1 m, ouvrage de 9,5 m"). */
+  notePrelevement?: string
   /** Screened interval, depth below the measuring point (m). Missing on sheets read by older versions. */
   crepine?: { haut: number; bas: number } | null
   /** Depth of the well (m). Missing on sheets read by older versions. */
@@ -311,6 +320,16 @@ export function lireFiche(grille: Cell[][], onglet: string): FicheTerrain | null
     apres(grille, /(altitude|altim[ée]trie|cote)\b.*\b(rep[èe]re|t[êe]te|haut du tube|margelle)|rep[èe]re.*\b(ngf|altitude)/i),
   )
   const coteNiveau = nombre(apres(grille, /^(altim[ée]trie|cote|altitude) (du |de la )?(ns|niveau|nappe|pi[ée]zom[ée]trique)/i))
+  const cellulePompe = apres(grille, MOTIF_PRELEVEMENT)
+  const profondeurOuvrage = profondeurSimple(apres(grille, /^prof(\.|ondeur)\s*(totale|(de l'|de l’|du )?(ouvrage|pi[ée]zom[èe]tre|forage|puits)|fond)/i))
+  // "fond - 1 m": the well's depth minus the offset (the sheet's well depth, below the same measuring point).
+  const sousFond = depuisLeFond(cellulePompe)
+  const depuisFond = sousFond !== null && profondeurOuvrage !== null && profondeurOuvrage - sousFond > 0 ? profondeurOuvrage - sousFond : null
+  const prelevement = sousFond !== null ? (depuisFond !== null ? { haut: depuisFond, bas: depuisFond } : null) : profondeurPrelevement(cellulePompe)
+  const notePrelevement =
+    sousFond !== null
+      ? `${texte(cellulePompe)}${profondeurOuvrage !== null ? ` : ouvrage de ${String(profondeurOuvrage).replace('.', ',')} m − ${String(sousFond).replace('.', ',')} m` : ' (profondeur de l’ouvrage absente de la fiche)'}`
+      : undefined
   return {
     onglet,
     ouvrage: nomCellule || onglet.trim(),
@@ -321,9 +340,11 @@ export function lireFiche(grille: Cell[][], onglet: string): FicheTerrain | null
     charge: coteNiveau ?? (altitudeRepere !== null && niveauStatique !== null ? Math.round((altitudeRepere - niveauStatique) * 1000) / 1000 : null),
     coteNiveau,
     flottant: texte(apres(grille, /flottant/i, 2)),
-    profondeurPompage: nombre(apres(grille, /prof\.?\s*(de\s*)?pompage/i)),
+    profondeurPompage: prelevement ? (prelevement.haut + prelevement.bas) / 2 : null,
+    prelevement,
+    ...(sousFond !== null ? { pompeSousFond: sousFond, notePrelevement } : {}),
     crepine: lireCrepine(grille),
-    profondeurOuvrage: nombre(apres(grille, /^prof(\.|ondeur)\s*(totale|(de l'|de l’|du )?(ouvrage|pi[ée]zom[èe]tre|forage|puits)|fond)/i)),
+    profondeurOuvrage,
     debitPurge: nombre(apres(grille, /d[ée]bit de purge/i)),
     typePompe: texte(apres(grille, /type de pompe/i)),
     substances: texte(apres(grille, /substances analys/i)),
@@ -342,6 +363,45 @@ export function lireFiche(grille: Cell[][], onglet: string): FicheTerrain | null
 }
 
 /** "5 - 9", "de 5 à 9 m", "5,5/9" → { haut: 5, bas: 9 }. */
+/**
+ * The sampling depth's box, however it is worded: "Prof. de pompage", "Profondeur de prélèvement",
+ * "Prof. pompe", "Profondeur d'aspiration", "Position de la pompe", "Pompe placée à", "Niveau de
+ * prélèvement"… — never the well's depth or the pump's type or flow.
+ */
+const MOTIF_PRELEVEMENT =
+  /^(prof(?:\.|ondeur)?\s*(?:de\s+(?:la\s+)?|d['’]\s*|du\s+)?(?:pompage|pr[ée]l[èe]vement|aspiration|pompe|point\s+de\s+pr[ée]l[èe]vement)|position\s+(?:de\s+la\s+)?pompe|pompe\s+(?:plac[ée]e|install[ée]e|descendue|positionn[ée]e)|niveau\s+(?:de\s+)?(?:pompage|pr[ée]l[èe]vement)|cote\s+(?:de\s+)?pompage)/i
+
+/**
+ * A pump placed from the bottom: "fond", "fond -1m", "Fond - 1 m", "fond de l'ouvrage - 0,5 m",
+ * "1 m au-dessus du fond", "fond - 50 cm" → how far above the bottom (m); null when not so written.
+ */
+export function depuisLeFond(c: Cell): number | null {
+  const t = texte(c)
+  if (!/\bfond\b/i.test(t)) return null
+  const m = t.match(/(\d+(?:[.,]\d+)?)\s*(cm|m)?/i)
+  if (!m) return 0
+  const v = Number(m[1].replace(',', '.'))
+  return m[2]?.toLowerCase() === 'cm' ? v / 100 : v
+}
+
+/** A depth with or without its unit ("8,5", "8.5 m", "à 8,5 m/repère"), or an interval ("8 - 9 m"). */
+function profondeurPrelevement(c: Cell): { haut: number; bas: number } | null {
+  const i = intervalle(c)
+  if (i) return i
+  const n = nombre(c)
+  if (n !== null) return n > 0 ? { haut: n, bas: n } : null
+  const m = texte(c).match(/(\d+(?:[.,]\d+)?)\s*m(?![a-z])/i) ?? texte(c).match(/^\D{0,4}(\d+(?:[.,]\d+)?)\s*$/)
+  const v = m ? Number(m[1].replace(',', '.')) : null
+  return v !== null && v > 0 ? { haut: v, bas: v } : null
+}
+
+/** One depth, with or without its unit ("9,5", "9.5 m"). */
+function profondeurSimple(c: Cell): number | null {
+  if (depuisLeFond(c) !== null) return null
+  const p = profondeurPrelevement(c)
+  return p && p.haut === p.bas ? p.haut : null
+}
+
 function intervalle(c: Cell): { haut: number; bas: number } | null {
   const m = texte(c).match(/(\d+(?:[.,]\d+)?)\s*m?\s*(?:-|–|à|a|\/)\s*(\d+(?:[.,]\d+)?)/i)
   if (!m) return null
