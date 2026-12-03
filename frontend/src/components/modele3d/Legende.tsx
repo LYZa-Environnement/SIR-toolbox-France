@@ -183,7 +183,7 @@ export default function Legende(p: {
                 </span>
               )}
               <span className="st-note" style={{ display: 'block' }}>
-                {fr(p.panache3d.panache.volume)} m³ d’aquifère au-dessus de la valeur, à la profondeur des prélèvements. Boules : les prélèvements, dans la couleur de leur classe.
+                {fr(p.panache3d.panache.volume)} m³ d’aquifère au-dessus de la valeur entre les profondeurs prélevées, le violet pâle au-delà (extrapolé). Boules : les prélèvements, dans la couleur de leur classe.
               </span>
             </div>
           )}

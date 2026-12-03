@@ -17,10 +17,12 @@
  * downwards than sideways (Goovaerts 1997, § 2.5; Chilès & Delfiner 2012,
  * § 2.5.2) — its variogram fitted on those distances; inverse distance in
  * the same metric when the system cannot be solved. A block is estimated
- * within the site, within the horizontal reach of a sampled well, in the
- * saturated zone (below the water table, above the base of the model) and
- * within a few metres of the sampled depths: a sample speaks for its
- * surroundings, not for the whole aquifer.
+ * within the site, within the horizontal reach of a sampled well, over the
+ * whole saturated zone (below the water table, above the base of the model).
+ * Within a few metres of the depths sampled by the wells around, it is
+ * interpolated and classed; above or below them no measure constrains it:
+ * a block still at or above the value there is shown apart, as extrapolated
+ * (class 6), and counted on its own.
  *
  * Pure.
  */
@@ -224,6 +226,9 @@ export function pointsEau3D(
   return { points, ignores, bilan }
 }
 
+/** Class of the blocks at or above the value, above or below the depths sampled around. */
+export const EXTRAPOLE = 6
+
 /**
  * Classes of the plume in depth, from the widest extent to the potential source: a tenth of the
  * comparison value (where the contamination still shows), the value, ten and a hundred times it,
@@ -235,7 +240,11 @@ export const CLASSES_PANACHE3D = [
   { niveau: 3, facteur: 10, couleur: '#e2672f', opacite: 0.42, nom: 'au-dessus de 10 fois la valeur' },
   { niveau: 4, facteur: 100, couleur: '#b8302a', opacite: 0.58, nom: 'au-dessus de 100 fois la valeur' },
   { niveau: 5, facteur: null, couleur: '#5c1230', opacite: 0.82, nom: 'source potentielle' },
+  { niveau: EXTRAPOLE, facteur: 1, couleur: '#b9a7c9', opacite: 0.18, nom: 'extrapolé, au-delà des profondeurs prélevées' },
 ] as const
+
+/** Vertical reach (m) of the sampled depths: beyond, the estimate is extrapolated. */
+export const MARGE_VERTICALE = 3
 
 /** The lower bound of a class (in the compound's unit), or null. */
 export function seuilClasse(p: Pick<Panache3D, 'seuil' | 'source'>, niveau: number): number | null {
@@ -248,7 +257,7 @@ export function seuilClasse(p: Pick<Panache3D, 'seuil' | 'source'>, niveau: numb
 export function classeConcentration3D(p: Pick<Panache3D, 'seuil' | 'source'>, valeur: number): number {
   if (!p.seuil) return 0
   if (p.source && valeur >= p.source.seuil && valeur >= p.seuil) return 5
-  for (const c of [...CLASSES_PANACHE3D].reverse()) if (c.facteur !== null && valeur >= p.seuil * c.facteur) return c.niveau
+  for (const c of [...CLASSES_PANACHE3D].reverse()) if (c.niveau !== EXTRAPOLE && c.facteur !== null && valeur >= p.seuil * c.facteur) return c.niveau
   return 0
 }
 
@@ -259,8 +268,10 @@ export interface Panache3D {
   blocs: number
   /** Volume of aquifer at or above the threshold (m³). */
   volume: number
-  /** Volume of each class (m³), by class number. */
+  /** Volume of each class (m³), by class number (EXTRAPOLE: at or above the value, beyond the sampled depths). */
   volumes?: number[]
+  /** Depths below ground (m) sampled, and the deepest estimated (the base of the model). */
+  profondeurs?: { de: number; a: number; fond: number } | null
   /** The potential source: blocks within a third of the highest estimate (`seuil`), and the highest result measured. */
   source?: { seuil: number; max: number; ouvrage: string; profondeur: string } | null
   seuil: number | null
@@ -294,7 +305,7 @@ export function panache3d(m: Modele, pts: PointEau3D[], seuil: number | null, na
     s && plusFort && plusFort.valeur >= s
       ? { seuil: plusFort.valeur, max: plusFort.valeur, ouvrage: m.points.find((x) => x.cle === plusFort.cle)?.nom ?? plusFort.nom, profondeur: plusFort.profHaut === plusFort.profBas ? `${nbFr(plusFort.profHaut)} m` : `${nbFr(plusFort.profHaut)}–${nbFr(plusFort.profBas)} m` }
       : null
-  const vide: Panache3D = { valeurs, blocs: 0, volume: 0, volumes: [0, 0, 0, 0, 0, 0], source, seuil: s, points: pts, ignores, methode: 'idw', variogramme: null, anisotropie }
+  const vide: Panache3D = { valeurs, blocs: 0, volume: 0, volumes: [0, 0, 0, 0, 0, 0, 0], source, seuil: s, points: pts, ignores, methode: 'idw', variogramme: null, anisotropie }
   if (!pts.length || !s || !quantifies.some((p) => p.valeur >= s / 10)) return vide
 
   // One datum per well and depth (the mean of duplicates): a singular system otherwise.
@@ -334,14 +345,15 @@ export function panache3d(m: Modele, pts: PointEau3D[], seuil: number | null, na
 
   const puits = [...new Map(pts.map((p) => [p.cle, { x: p.x, y: p.y }])).values()]
   const portee = Math.max(20, m.portee, 0.75 * (espacementMedian(puits) || 0))
-  // Vertical reach around the sampled depths.
-  const marge = 3
+  const marge = MARGE_VERTICALE
   const dedans = predicatEmprise(m)
   const ls = Math.log10(s)
   // First the estimates (log10), then the classes: the source is read on the estimated field.
   const estimes = new Float32Array(valeurs.length).fill(Number.NaN)
+  const extrapoles = new Uint8Array(valeurs.length)
   let vMax = -Infinity
-  const compte = [0, 0, 0, 0, 0, 0]
+  let fondProf = 0
+  const compte = [0, 0, 0, 0, 0, 0, 0]
   let n = 0
   for (let j = 0; j < g.ny; j++) {
     const y = g.y0 + (j + 0.5) * g.dy
@@ -353,14 +365,25 @@ export function panache3d(m: Modele, pts: PointEau3D[], seuil: number | null, na
       const sol = valeurEn(m.sol, x, y)
       const fond = valeurEn(m.base, x, y)
       const toit = nappe ? valeurEn(nappe, x, y) : Number.NaN
-      const haut = Math.min(Number.isFinite(toit) ? toit : Math.max(...proches.map((p) => p.zHaut)), Number.isFinite(sol) ? sol : Infinity, Math.max(...proches.map((p) => p.zHaut)) + marge)
-      const bas = Math.max(Number.isFinite(fond) ? fond : -Infinity, Math.min(...proches.map((p) => p.zBas)) - marge)
+      // Interpolated between the sampled depths of the wells around (with the margin)...
+      const hautPreleve = Math.max(...proches.map((p) => p.zHaut)) + marge
+      const basPreleve = Math.min(...proches.map((p) => p.zBas)) - marge
+      // ...estimated over the whole saturated zone: water table (else the sampled depths) to the base.
+      const haut = Math.min(Number.isFinite(toit) ? toit : hautPreleve, Number.isFinite(sol) ? sol : Infinity)
+      const bas = Number.isFinite(fond) ? fond : basPreleve
+      if (Number.isFinite(sol) && Number.isFinite(bas)) fondProf = Math.max(fondProf, sol - bas)
       for (let k = 0; k < g.nz; k++) {
         const z = g.z0 + (k + 0.5) * g.dz
         if (z > haut || z < bas) continue
         const v = estimer(x, y, z)
+        const q = indexBloc(g, i, j, k)
+        if (z > hautPreleve || z < basPreleve) {
+          // No measure constrains it: only what still reaches the value, apart.
+          if (v >= ls) extrapoles[q] = 1
+          continue
+        }
         if (v < ls - 1) continue
-        estimes[indexBloc(g, i, j, k)] = v
+        estimes[q] = v
         if (v > vMax) vMax = v
       }
     }
@@ -377,8 +400,15 @@ export function panache3d(m: Modele, pts: PointEau3D[], seuil: number | null, na
     compte[niveau]++
     if (niveau >= 2) n++
   }
+  for (let q = 0; q < extrapoles.length; q++) {
+    if (!extrapoles[q]) continue
+    valeurs[q] = EXTRAPOLE
+    compte[EXTRAPOLE]++
+  }
+  // Depths below ground: the sampled ones, and the deepest estimated.
+  const profondeurs = { de: Math.min(...pts.map((p) => p.profHaut)), a: Math.max(...pts.map((p) => p.profBas)), fond: Math.max(fondProf, ...pts.map((p) => p.profBas)) }
   const v1 = g.dx * g.dy * g.dz
-  return { valeurs, blocs: n, volume: n * v1, volumes: compte.map((c) => c * v1), source, seuil: s, points: pts, ignores, methode, variogramme, anisotropie }
+  return { valeurs, blocs: n, volume: n * v1, volumes: compte.map((c) => c * v1), profondeurs, source, seuil: s, points: pts, ignores, methode, variogramme, anisotropie }
 }
 
 /**
