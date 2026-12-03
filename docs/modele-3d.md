@@ -86,6 +86,18 @@ IGN (RGE ALTI®) recalé sur les forages, sinon la cote du repère.
 Représentation **en blocs** en option (lithologie dominante des forages
 voisins à la même cote) : elle montre les lentilles.
 
+**Couches géologiques saisies** (onglet Géologie) : une coupe simple du
+site, quelques lignes nature / de / à en mètres sous le sol (`modele.ts`,
+`couchesValides`, `avecCoupeSaisie`). Elle est donnée à chaque point
+placé **sans log**, à partir de son propre sol ; un forage avec son log
+garde le sien. La nature est classée comme dans les logs (« Argile
+sableuse » : argile). Sans aucun log, chaque couche saisie est une
+formation (`configCoupe`, une argile entre deux sables reste une
+formation continue) ; avec des logs, couches saisies et logs sont
+regroupés par nature. Un regroupement des formations modifié à la main
+l'emporte. Les couches servent aussi à la détection de l'aquifère capté
+et au panache en volume.
+
 ## Interpolation
 
 `krigeage.ts` : tendance plane des moindres carrés, puis **krigeage

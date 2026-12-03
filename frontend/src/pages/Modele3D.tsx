@@ -9,6 +9,7 @@ import Formations from '../components/modele3d/Formations'
 import Frise, { type Etape } from '../components/modele3d/Frise'
 import Legende from '../components/modele3d/Legende'
 import PanacheVolume from '../components/modele3d/PanacheVolume'
+import CoupeSaisie from '../components/modele3d/CoupeSaisie'
 import MethodeLimites from '../components/modele3d/Methode'
 import { dansRampe, divergente, RAMPE_INCERTITUDE, RAMPE_PID } from '../components/modele3d/palettes'
 import Points from '../components/modele3d/Points'
@@ -42,6 +43,8 @@ import { LIBELLES_METHODE, type Methode } from '../lib/modele3d/krigeage'
 import { CLASSES_LITHO } from '../lib/modele3d/lithologie'
 import {
   construireModele,
+  couchesDuTexte,
+  type CoucheTexte,
   isolignes,
   limitesCoursDEau,
   nappeCampagne,
@@ -96,6 +99,8 @@ interface Reglages {
   incertitude: boolean
   /** Water table coloured by the probability of exceeding the comparison value. */
   probabilite: boolean
+  /** Site's geological section typed in the tool (depths below ground, as typed): for the points without a log. */
+  couchesGeol: CoucheTexte[]
   /** Groundwater plume in volume, over the whole saturated thickness (opt-in: a heavier calculation). */
   panacheVolume: boolean
   /** A vertical metre weighs this many horizontal ones in the plume in volume. */
@@ -164,6 +169,7 @@ const REGLAGES_DEFAUT: Reglages = {
   parametreGaz: null,
   incertitude: false,
   probabilite: false,
+  couchesGeol: [],
   panacheVolume: false,
   anisotropieVerticale: 10,
   propositions: 3,
@@ -375,9 +381,11 @@ export default function Modele3D() {
     [siteDossier],
   )
   const { etendre, systeme, saisies, methode, representation, formations: configFormations } = reglages
+  // Memoised: a new array at each render would rebuild the model endlessly.
+  const couchesSaisies = useMemo(() => couchesDuTexte(reglages.couchesGeol ?? []), [reglages.couchesGeol])
   const optionsBase = useMemo(
-    () => ({ etendre, systeme, saisies, methode, representation, formations: configFormations, ...(parcellesSite ? { parcelles: parcellesSite } : {}) }),
-    [etendre, systeme, saisies, methode, representation, configFormations, parcellesSite],
+    () => ({ etendre, systeme, saisies, methode, representation, formations: configFormations, couches: couchesSaisies, ...(parcellesSite ? { parcelles: parcellesSite } : {}) }),
+    [etendre, systeme, saisies, methode, representation, configFormations, couchesSaisies, parcellesSite],
   )
   const presente = !!donnees && (donnees.forages.length > 0 || (donnees.base?.ouvrages.length ?? 0) > 0)
   // Extent and system first, without the geology (fast, in place): the relief to fetch depends on them.
@@ -996,7 +1004,8 @@ export default function Modele3D() {
       : []),
     ...(ciblesCourantes?.erreurs ?? []),
   ]
-  const nbForages = modele?.points.filter((p) => p.forage?.lithologie.length).length ?? 0
+  const nbForages = modele?.points.filter((p) => p.forage?.lithologie.length && !p.forage.coupeSaisie).length ?? 0
+  const sansLog = modele?.points.filter((p) => p.place && p.forage?.coupeSaisie).length ?? 0
   const lienLog = useCallback((nom: string) => `${import.meta.env.BASE_URL}logs-forage.html#forage=${encodeURIComponent(nom)}`, [])
   const motsClesLogs = useMemo(() => motsCles(donnees?.forages ?? []), [donnees])
 
@@ -1393,6 +1402,7 @@ export default function Modele3D() {
                     {onglet === 'geologie' && (
                       <fieldset role="tabpanel">
                         <legend>Géologie</legend>
+                        <CoupeSaisie couches={reglages.couchesGeol ?? []} surCouches={(c) => regler('couchesGeol', c)} appliquee={sansLog} logs={nbForages} />
                         <label className="champ">
                           <span>Représentation</span>
                           <select value={reglages.representation} onChange={(e) => regler('representation', e.target.value as Representation)}>

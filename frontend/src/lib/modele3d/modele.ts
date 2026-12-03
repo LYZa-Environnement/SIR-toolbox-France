@@ -50,7 +50,7 @@ import {
   type Plan,
   type PointValeur,
 } from './interpolation.ts'
-import { ORDRE_CLASSES } from './lithologie.ts'
+import { CLASSES_LITHO, classeLitho, ORDRE_CLASSES } from './lithologie.ts'
 import { detecterSysteme, LIBELLES_SYSTEME, versLambert93, type Systeme } from './coordonnees.ts'
 import { completerConfig, construireFormations, proposerFormations, type ConfigFormations, type ResultatFormations } from './formations.ts'
 import { interpoler, interpolerDans, validationCroisee, type Interpolateur, type Methode, type Validation, type Variogramme } from './krigeage.ts'
@@ -214,6 +214,68 @@ export interface OptionsModele {
   formations?: ConfigFormations | null
   /** Points, extent and surfaces only (to know where to fetch the relief): no geology. */
   sansGeologie?: boolean
+  /** Site's geological section typed in the tool, depths below ground: given to the points without a logged lithology. */
+  couches?: CoucheSaisie[]
+}
+
+/** A layer of the site's section, as typed: its nature ("Sable", "Argile", "Alluvions"…) and its depths below ground (m). */
+export interface CoucheSaisie {
+  nature: string
+  de: number
+  a: number
+}
+
+/** The layers that can be used: named, top above bottom, from the top down. */
+export function couchesValides(couches: CoucheSaisie[] = []): CoucheSaisie[] {
+  return couches
+    .filter((c) => c.nature.trim() && Number.isFinite(c.de) && Number.isFinite(c.a) && c.de >= 0 && c.a > c.de)
+    .sort((a, b) => a.de - b.de)
+}
+
+/** A typed layer, as entered (depths kept as text: "2,5"). */
+export interface CoucheTexte {
+  nature: string
+  de: string
+  a: string
+}
+
+export const nombreSaisi = (t: string) => (t.trim() ? Number(t.replace(',', '.').replace(/\s/g, '')) : Number.NaN)
+
+/** The typed layers in metres, those that can be used. */
+export function couchesDuTexte(couches: CoucheTexte[]): CoucheSaisie[] {
+  return couchesValides(couches.map((c) => ({ nature: c.nature, de: nombreSaisi(c.de), a: nombreSaisi(c.a) })))
+}
+
+const majusculesSansAccents = (s: string) => s.trim().normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/\s+/g, ' ')
+
+/** Keyword of a typed layer: its nature, numbered when it comes back ("SABLE", "ARGILE", "SABLE (2)"): each layer is a layer of its own. */
+export function motCleCouche(couches: CoucheSaisie[], i: number): string {
+  const k = majusculesSansAccents(couches[i].nature)
+  const rang = couches.slice(0, i).filter((c) => majusculesSansAccents(c.nature) === k).length
+  return rang ? `${k} (${rang + 1})` : k
+}
+
+/** One formation per typed layer, in the typed order: a clay between two sands stays a continuous layer (not a lens). */
+export function configCoupe(couches: CoucheSaisie[]): ConfigFormations {
+  const formations = couches.map((c, i) => ({ id: `saisie:${i}`, nom: c.nature.trim(), couleur: CLASSES_LITHO[classeLitho(motCleCouche(couches, i))]?.couleur ?? '#cccccc' }))
+  const affectation: Record<string, string> = {}
+  couches.forEach((_, i) => (affectation[motCleCouche(couches, i)] = `saisie:${i}`))
+  return { formations, affectation }
+}
+
+/**
+ * A point with no lithology in its log takes the site's typed section, from
+ * its ground level: the formations, the aquifer and the plume use it as a
+ * log. A logged point keeps its own log.
+ */
+export function avecCoupeSaisie(f: Forage | null, cle: string, nom: string, couches: CoucheSaisie[]): Forage | null {
+  if (!couches.length || f?.lithologie.length) return f
+  const lithologie = couches.map((c, i) => {
+    const motCle = motCleCouche(couches, i)
+    return { de: c.de, a: c.a, cle: motCle, description: '', classe: classeLitho(motCle) }
+  })
+  const base: Forage = f ?? { nom, cle, x: null, y: null, z: null, profondeur: 0, lithologie: [], equipement: [], pid: [], observations: [], niveauEau: null, echantillons: [], date: '' }
+  return { ...base, lithologie, profondeur: Math.max(base.profondeur, ...couches.map((c) => c.a)), coupeSaisie: true }
 }
 
 export function construireModele(d: Donnees, o: OptionsModele = {}): Modele {
@@ -339,6 +401,7 @@ export function construireModele(d: Donnees, o: OptionsModele = {}): Modele {
   const nys = ymax - ymin > xmax - xmin ? nGrand : Math.max(15, Math.round((nGrand * (ymax - ymin)) / (xmax - xmin)))
   const sol = remplir(nouvelleGrille(xmin, ymin, xmax, ymax, nxs, nys), surface)
 
+  const coupe = couchesValides(o.couches)
   const points: PointModele[] = bruts.map((p) => {
     const place = p.xa !== null && p.ya !== null
     const x = place ? p.xa! - ox : xmin + pasRangee * (sansPlace.indexOf(p) + 1)
@@ -352,7 +415,8 @@ export function construireModele(d: Donnees, o: OptionsModele = {}): Modele {
     else if (place && mnt && Number.isFinite(zMnt(x, y))) [zSol, origineZ] = [surface(x, y), 'mnt']
     else if (p.ouvrage?.repere != null) [zSol, origineZ] = [p.ouvrage.repere, 'repere']
     else [zSol, origineZ] = [place ? surface(x, y) : valeurMoyenne(sol), 'interpole']
-    return { cle: p.cle, nom: p.nom, x, y, xa: p.xa, ya: p.ya, source: p.source, saisi: p.saisi, zSol, origineZ, forage: p.forage, ouvrage: p.ouvrage, place, crepine: crepineDe(p.forage) }
+    const forage = avecCoupeSaisie(p.forage, p.cle, p.nom, coupe)
+    return { cle: p.cle, nom: p.nom, x, y, xa: p.xa, ya: p.ya, source: p.source, saisi: p.saisi, zSol, origineZ, forage, ouvrage: p.ouvrage, place, crepine: crepineDe(forage) }
   })
 
   // ---- Base of the model -----------------------------------------------------------------------
@@ -428,7 +492,12 @@ export function construireModele(d: Donnees, o: OptionsModele = {}): Modele {
     }
     geologie = { valeurs, classes, volumes }
   } else if (logs.length) {
-    configFormations = o.formations?.formations.length ? completerConfig(o.formations, logs.map((p) => p.forage!)) : proposerFormations(logs.map((p) => p.forage!))
+    // Only the typed section: its layers as typed. Logs too: the grouping proposed from all of them.
+    configFormations = o.formations?.formations.length
+      ? completerConfig(o.formations, logs.map((p) => p.forage!))
+      : logs.every((p) => p.forage!.coupeSaisie)
+        ? configCoupe(coupe)
+        : proposerFormations(logs.map((p) => p.forage!))
     formations = construireFormations(
       logs.map((p) => ({ cle: p.cle, nom: p.nom, x: p.x, y: p.y, zSol: p.zSol, forage: p.forage! })),
       sol,
