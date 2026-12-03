@@ -105,6 +105,34 @@ quadratique moyen). Inverse distance en option. Références : Matheron
   d'eau moins une valeur à régler — une approximation).
 - **Panache** du composé choisi, coloré sur la nappe contre la valeur de
   comparaison de Suivi temporel ; validation croisée affichée.
+- **Panache en volume** (`panache3d.ts`, case de l'onglet Eaux, calcul à la
+  demande dans le Web Worker) : le panache sur **toute l'épaisseur de la
+  nappe**, de la surface de la nappe de la date jusqu'à la base du modèle.
+  - Chaque résultat est placé à sa profondeur de prélèvement : celle du nom
+    de l'échantillon (« MW1 (15-18 m) » : un autre niveau d'un ouvrage
+    prélevé à plusieurs profondeurs ; la profondeur du nom est gardée quand
+    l'échantillon est renommé d'après son ouvrage), sinon la profondeur de
+    pompage de la fiche de prélèvement de la campagne (à 20 jours près),
+    sinon la crépine sous la nappe, sinon le haut de la nappe (signalé).
+  - Krigeage ordinaire en 3D du logarithme des concentrations (moitié de la
+    LQ pour un non quantifié), distance anisotrope : un mètre vertical compte
+    pour 10 m horizontaux par défaut (1 à 50, réglable), les nappes variant
+    bien plus vers le bas que latéralement (Goovaerts, 1997, § 2.5 ; Chilès
+    et Delfiner, 2012, § 2.5.2) ; variogramme ajusté sur ces distances ;
+    forme duale (une somme par bloc). Inverse distance au-delà de 250
+    données ou si le système ne se résout pas.
+  - Chaque bloc de la zone saturée à portée horizontale d'un ouvrage prélevé
+    est estimé, au-delà des parcelles du site aussi (un panache ne s'arrête
+    pas au cadastre). Entre la plus haute et la plus basse profondeur prélevée des
+    ouvrages voisins (à 2 m près), l'estimation est une interpolation : orange
+    au-dessus de la valeur de comparaison, rouge au-dessus de dix fois. Au-dessus
+    et au-dessous, aucune mesure ne la contraint : extrapolation, en violet
+    pâle, comptée à part.
+  - **Panache selon la profondeur** : volume d'aquifère au-dessus de la
+    valeur, dont dix fois, et extrapolé, tranche par tranche sous le sol, avec
+    la part de la tranche et le nombre de prélèvements qui y tombent.
+  - Limites : une couche peu perméable entre deux niveaux n'arrête pas
+    l'interpolation ; ordre de grandeur, pas une cubature.
 - **Tendances** de Suivi temporel sur chaque ouvrage (classes MAROS,
   pente de Sen) : étiquettes, fiches, tableau.
 - **Évolution du panache** (`evolutionPanache`) : à chaque campagne, surface

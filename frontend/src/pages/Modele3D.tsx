@@ -8,6 +8,7 @@ import Filieres from '../components/modele3d/Filieres'
 import Formations from '../components/modele3d/Formations'
 import Frise, { type Etape } from '../components/modele3d/Frise'
 import Legende from '../components/modele3d/Legende'
+import PanacheVolume from '../components/modele3d/PanacheVolume'
 import MethodeLimites from '../components/modele3d/Methode'
 import { dansRampe, divergente, RAMPE_INCERTITUDE, RAMPE_PID } from '../components/modele3d/palettes'
 import Points from '../components/modele3d/Points'
@@ -95,6 +96,10 @@ interface Reglages {
   incertitude: boolean
   /** Water table coloured by the probability of exceeding the comparison value. */
   probabilite: boolean
+  /** Groundwater plume in volume, over the whole saturated thickness (opt-in: a heavier calculation). */
+  panacheVolume: boolean
+  /** A vertical metre weighs this many horizontal ones in the plume in volume. */
+  anisotropieVerticale: number
   /** Number of wells proposed to delineate the plume. */
   propositions: number
   /** Hydrogeology and behaviour of the compound for the plume and its delineation. */
@@ -123,6 +128,7 @@ const COUCHES_DEFAUT: Couches = {
   eaux: true,
   echantillons: true,
   enveloppe: true,
+  panache3d: true,
   filieres: false,
   gaz: true,
   delimitation: true,
@@ -158,6 +164,8 @@ const REGLAGES_DEFAUT: Reglages = {
   parametreGaz: null,
   incertitude: false,
   probabilite: false,
+  panacheVolume: false,
+  anisotropieVerticale: 10,
   propositions: 3,
   hydro: HYDRO_DEFAUT,
   limitesCoursEau: false,
@@ -180,6 +188,7 @@ const LIBELLES_COUCHES: [NomCouche, string][] = [
   ['nappe', 'Surface de la nappe'],
   ['isopiezes', 'Isopièzes'],
   ['eaux', 'Ouvrages : niveau et concentration'],
+  ['panache3d', 'Panache en volume (eaux, toutes profondeurs)'],
   ['echantillons', 'Échantillons de sol'],
   ['gaz', 'Gaz du sol'],
   ['filieres', 'Terres par filière'],
@@ -565,6 +574,18 @@ export default function Modele3D() {
     [modele, base, compose, campagne, refEaux, avalDelimitation, ecoulement, nappe, chargesDate, reglages.propositions, hydro],
   )
   const delimitation = useCalcul('delimiterPanache', argsDelimitation).resultat
+
+  // ---- Plume in volume ---------------------------------------------------------------------
+  const argsPanache3d = useMemo(
+    () =>
+      reglages.panacheVolume && modele && base && donnees && compose && !compose.terrain && campagne
+        ? ([modele, base, donnees.profondeursEaux, compose.cle, campagne, refEaux?.valeur ?? null, nappe?.grille ?? null, reglages.anisotropieVerticale] as const)
+        : null,
+    [reglages.panacheVolume, modele, base, donnees, compose, campagne, refEaux, nappe, reglages.anisotropieVerticale],
+  )
+  const calculPanache3d = useCalcul('calculerPanache3D', argsPanache3d)
+  const panache3d = argsPanache3d ? calculPanache3d.resultat : null
+  const panache3dVisible = reglages.couches.panache3d && panache3d && !calculPanache3d.enCours ? panache3d : null
   // The verdict at every campaign, each with its own flow: when the plume opened or closed.
   const argsVerdicts = useMemo(
     () =>
@@ -899,13 +920,19 @@ export default function Modele3D() {
         return b ? [USAGES[b.categorie].libelle, b.secondaire ? `et ${USAGES[b.secondaire].libelle.toLowerCase()}` : '', b.logements ? `${b.logements} logement${b.logements > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ') : 'Bâtiment'
       }
       if (s.type === 'enveloppe') return parametreSol && seuil ? `${parametreSol.nom} ≥ ${fr(seuil)} ${parametreSol.unite} (interpolé)` : ''
+      if (s.type === 'panache3d') {
+        if (!compose || !panache3d?.seuil) return ''
+        const sol = modele ? valeurEn(modele.sol, s.x, s.y) : Number.NaN
+        const prof = Number.isFinite(sol) ? ` · ${fr(sol - s.z)} m sous le sol` : ''
+        return `${compose.nom} ≥ ${fr(s.niveau === 2 ? panache3d.seuil * 10 : panache3d.seuil)} ${compose.unite}${prof}${s.niveau === 3 ? ' · au-delà des profondeurs prélevées (extrapolé)' : ''}`
+      }
       if (s.type === 'proposition') {
         const x = delimitation?.propositions.find((p) => p.rang === s.rang)
         return x ? `N${x.rang} · emplacement proposé${x.probabilite !== null ? ` · dépassement probable à ${Math.round(x.probabilite * 100)} %` : ''}` : ''
       }
       return ''
     },
-    [modele, pan, nappe, compose, sols, parametreSol, seuil, donnees, parametreGaz, ciblesCourantes, delimitation],
+    [modele, pan, nappe, compose, sols, parametreSol, seuil, donnees, parametreGaz, ciblesCourantes, delimitation, panache3d],
   )
 
   // ---- Files -------------------------------------------------------------------------------
@@ -1203,6 +1230,7 @@ export default function Modele3D() {
                       isolignes={lignesIso}
                       echantillons={marqueursSol}
                       enveloppe={reglages.enveloppe ? (enveloppe ?? null) : null}
+                      panache3d={panache3dVisible}
                       filieres={reglages.couches.filieres ? (filieres ?? null) : null}
                       pid={pid}
                       observations={observations}
@@ -1236,6 +1264,7 @@ export default function Modele3D() {
                         echelleSol={echelleSol}
                         gaz={reglages.couches.gaz ? parametreGaz : null}
                         echelleGaz={echelleGaz}
+                        panache3d={panache3dVisible && compose ? { seuil: panache3dVisible.seuil, volume: panache3dVisible.volume, extrapole: panache3dVisible.volumeExtrapole, unite: compose.unite } : null}
                         filieres={reglages.couches.filieres && !!filieres}
                         pid={reglages.couches.pid && pid.length > 0}
                         enveloppe={reglages.enveloppe ? (enveloppe ?? null) : null}
@@ -1461,6 +1490,19 @@ export default function Modele3D() {
                                       : 'Pas de valeur de comparaison : échelle des concentrations mesurées (logarithmique).'}
                                   {pan?.validation && !compose.terrain ? ` Validation croisée du panache : facteur ×/÷ ${fr(10 ** pan.validation.rmse, 2)} en moyenne.` : ''}
                                 </p>
+                                {!compose.terrain && (
+                                  <PanacheVolume
+                                    actif={reglages.panacheVolume}
+                                    surActif={(v) => regler('panacheVolume', v)}
+                                    anisotropie={reglages.anisotropieVerticale}
+                                    surAnisotropie={(v) => regler('anisotropieVerticale', v)}
+                                    panache={panache3d}
+                                    enCours={calculPanache3d.enCours}
+                                    erreur={calculPanache3d.erreur}
+                                    unite={compose.unite}
+                                    calqueMasque={!reglages.couches.panache3d}
+                                  />
+                                )}
                               </>
                             )}
                           </>

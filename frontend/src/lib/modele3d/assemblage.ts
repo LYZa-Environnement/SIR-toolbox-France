@@ -46,7 +46,28 @@ export interface Donnees {
   pointsDossier: (PointRepere & { cle: string })[]
   base: Base | null
   corrections: Corrections
+  /** Groundwater samples' depths, for the plume in volume (panache3d.ts). */
+  profondeursEaux: ProfondeurEau[]
   avertissements: string[]
+}
+
+/**
+ * Where a groundwater sample was taken, when its name no longer says it:
+ * the depth its name gave before it was renamed after its well (below
+ * ground), or the pump's depth of the sampling sheet (below the measuring
+ * point).
+ */
+export interface ProfondeurEau {
+  /** Well key (cleOuvrage). */
+  ouvrage: string
+  /** Lab file (the campaign lists its files), or the sheet's. */
+  fichier: string
+  date: string
+  origine: 'nom' | 'pompe'
+  /** Below ground (nom) or below the measuring point (pompe), m. */
+  haut: number
+  bas: number
+  repere?: number | null
 }
 
 const normUnite = (u: string) => u.toLowerCase().replace(/\s+/g, '').replace('μ', 'µ').replace(/^ug/, 'µg')
@@ -258,6 +279,14 @@ export function assembler(sources: Source[], pointsDossier: PointRepere[] = []):
     pointsDossier: pointsDossier.map((p) => ({ cle: cleOuvrage(p.nom), nom: p.nom, x93: p.x93, y93: p.y93, altitude: p.altitude, repere: p.repere })),
     base,
     corrections,
+    profondeursEaux: [
+      ...lots.flatMap((l) => Object.entries(l.profondeurs ?? {}).map(([nom, p]): ProfondeurEau => ({ ouvrage: cleOuvrage(nom), fichier: l.fichier, date: l.date, origine: 'nom', haut: p.haut, bas: p.bas }))),
+      ...releves.flatMap((r): ProfondeurEau[] =>
+        typeof r.profondeurPompage === 'number' && r.profondeurPompage > 0
+          ? [{ ouvrage: cleOuvrage(r.ouvrage), fichier: r.source, date: r.date, origine: 'pompe', haut: r.profondeurPompage, bas: r.profondeurPompage, repere: r.repere ?? null }]
+          : [],
+      ),
+    ],
     avertissements: [...avertissements, ...sources.flatMap((s) => s.avertissements.map((a) => `${s.nom} : ${a}`))],
   }
 }

@@ -71,6 +71,16 @@ export default function Fiche(p: Props) {
       {s.type === 'echantillon' && <FicheEchantillon {...p} cle={s.cle} echantillon={s.echantillon} />}
       {s.type === 'bloc' && <FicheBloc {...p} classe={s.classe} x={s.x} y={s.y} z={s.z} />}
       {s.type === 'formation' && <FicheFormation {...p} index={s.index} z={s.z} />}
+      {s.type === 'panache3d' && (
+        <>
+          <h3>Panache en volume</h3>
+          <p>
+            {p.compose?.nom ?? 'Concentration'} interpolée {s.niveau === 2 ? 'au-dessus de dix fois' : 'au-dessus de'} la valeur de comparaison à {fr(s.z)} m{p.modele.relatif ? '' : ' NGF'}.
+          </p>
+          {s.niveau === 3 && <p>Au-dessus ou au-dessous des profondeurs prélevées dans les ouvrages voisins : extrapolation, sans mesure à cette profondeur.</p>}
+          <p className="st-note">Krigeage en trois dimensions des résultats placés à leur profondeur de prélèvement : un ordre de grandeur, pas une cubature.</p>
+        </>
+      )}
       {s.type === 'enveloppe' && (
         <>
           <h3>Sols au-dessus du seuil</h3>

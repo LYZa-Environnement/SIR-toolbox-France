@@ -21,6 +21,7 @@ import { pasRond, valeurEn, type Grille } from '../../lib/modele3d/interpolation
 import { CLASSES_LITHO } from '../../lib/modele3d/lithologie.ts'
 import type { Proposition, SegmentBord } from '../../lib/modele3d/delimitation.ts'
 import type { Enveloppe, Modele, Nappe } from '../../lib/modele3d/modele.ts'
+import { DIX_FOIS, EXTRAPOLE, SEUIL, type Panache3D } from '../../lib/modele3d/panache3d.ts'
 import { USAGES } from '../../lib/modele3d/usages.ts'
 import { facesBlocs, geometrieFormation, grilleEnGeometrie, type Faces } from './geometries.ts'
 
@@ -30,6 +31,7 @@ export type Selection =
   | { type: 'bloc'; classe: string; x: number; y: number; z: number }
   | { type: 'formation'; index: number; x: number; y: number; z: number }
   | { type: 'enveloppe'; x: number; y: number; z: number }
+  | { type: 'panache3d'; niveau: number; x: number; y: number; z: number }
   | { type: 'filiere'; rang: number; x: number; y: number; z: number }
   | { type: 'pid'; cle: string; index: number }
   | { type: 'observation'; cle: string; index: number }
@@ -49,6 +51,7 @@ export type NomCouche =
   | 'eaux'
   | 'echantillons'
   | 'enveloppe'
+  | 'panache3d'
   | 'filieres'
   | 'gaz'
   | 'delimitation'
@@ -176,6 +179,7 @@ export class Rendu3D {
   private classesVisibles: Set<string> | null = null
   private pointsVisibles: Set<string> | null = null
   private enveloppeCourante: Enveloppe | null = null
+  private panache3dCourant: Panache3D | null = null
   private filieresCourantes: VolumesFilieres | null = null
   private ecart = 0
   private etiquettesParCle = new Map<string, HTMLDivElement>()
@@ -243,6 +247,7 @@ export class Rendu3D {
       eaux: g(),
       echantillons: g(),
       enveloppe: g(),
+      panache3d: g(),
       filieres: g(),
       gaz: g(),
       delimitation: g(),
@@ -251,7 +256,7 @@ export class Rendu3D {
       etiquettes: g(),
       cadre: g(),
     }
-    for (const k of ['sol', 'geologie', 'forages', 'equipement', 'pid', 'nappe', 'isopiezes', 'enveloppe', 'filieres', 'delimitation', 'coursdeau', 'cadre'] as NomCouche[]) this.monde.add(this.groupes[k])
+    for (const k of ['sol', 'geologie', 'forages', 'equipement', 'pid', 'nappe', 'isopiezes', 'enveloppe', 'panache3d', 'filieres', 'delimitation', 'coursdeau', 'cadre'] as NomCouche[]) this.monde.add(this.groupes[k])
     for (const k of ['echantillons', 'observations', 'eaux', 'gaz', 'batiments', 'etiquettes'] as NomCouche[]) this.reperes.add(this.groupes[k])
     this.reperes.add(this.graduations, this.outils)
 
@@ -421,6 +426,7 @@ export class Rendu3D {
     this.mesure = []
     this.listeReperes = []
     this.enveloppeCourante = null
+    this.panache3dCourant = null
     this.filieresCourantes = null
     this.etiquettesParCle.clear()
     if (this.halo) this.monde.remove(this.halo)
@@ -691,6 +697,7 @@ export class Rendu3D {
     this.appliquerCoupe()
     this.construireGeologie()
     this.construireEnveloppe()
+    this.construirePanache3d()
     this.construireFilieres()
     this.dessiner()
   }
@@ -991,6 +998,36 @@ export class Rendu3D {
     }
   }
 
+  /** The groundwater plume in volume: above the comparison value, above ten times it, and beyond the sampled depths. */
+  panache3d(p: Panache3D | null) {
+    this.panache3dCourant = p
+    this.construirePanache3d()
+    this.dessiner()
+  }
+
+  private construirePanache3d() {
+    this.vider(this.groupes.panache3d)
+    const m = this.modele
+    const p = this.panache3dCourant
+    if (!m || !p || !p.blocs || p.valeurs.length !== m.blocs.nx * m.blocs.ny * m.blocs.nz) return
+    // Each class its own closed surface: the core above ten times the value shows through the outer one.
+    const styles: [number, string, number, number][] = [
+      [EXTRAPOLE, '#b9a7c9', 0.18, 3],
+      [SEUIL, '#f6a46c', 0.35, 4],
+      [DIX_FOIS, '#c0461c', 0.65, 5],
+    ]
+    for (const [classe, couleur, opacite, ordre] of styles) {
+      // The outer surface of the plume wraps the core too.
+      const dans = (v: number) => v === classe || (classe === SEUIL && v === DIX_FOIS)
+      const faces = facesBlocs(m.blocs, (idx) => (dans(p.valeurs[idx]) ? p.valeurs[idx] : 0), () => true, this.gardeBloc())
+      for (const [niveau, f] of faces) {
+        const mat = new THREE.MeshLambertMaterial({ color: couleur, transparent: true, opacity: opacite, depthWrite: false, side: THREE.DoubleSide })
+        const mesh = this.ajouterFaces(this.groupes.panache3d, f, mat, { panache3d: niveau })
+        mesh.renderOrder = ordre
+      }
+    }
+  }
+
   filieres(v: VolumesFilieres | null) {
     this.filieresCourantes = v
     this.construireFilieres()
@@ -1161,7 +1198,7 @@ export class Rendu3D {
 
   private ciblesSelection() {
     const g = this.groupes
-    return [g.forages, g.equipement, g.pid, g.observations, g.echantillons, g.gaz, g.eaux, g.delimitation, g.geologie, g.enveloppe, g.filieres, g.batiments]
+    return [g.forages, g.equipement, g.pid, g.observations, g.echantillons, g.gaz, g.eaux, g.delimitation, g.geologie, g.enveloppe, g.panache3d, g.filieres, g.batiments]
   }
 
   private selectionDe(i: THREE.Intersection): Selection | null {
@@ -1178,6 +1215,7 @@ export class Rendu3D {
       const ii = idx - k * b.nx * b.ny - j * b.nx
       const centre = { x: b.x0 + (ii + 0.5) * b.dx, y: b.y0 + (j + 0.5) * b.dy, z: b.z0 + (k + 0.5) * b.dz }
       if (o.userData.enveloppe) return { type: 'enveloppe', ...centre }
+      if (o.userData.panache3d !== undefined) return { type: 'panache3d', niveau: o.userData.panache3d as number, ...centre }
       if (o.userData.filiere !== undefined) return { type: 'filiere', rang: o.userData.filiere as number, ...centre }
       return { type: 'bloc', classe: o.userData.classe as string, ...centre }
     }

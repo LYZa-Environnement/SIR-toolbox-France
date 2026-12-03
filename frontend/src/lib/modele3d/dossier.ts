@@ -118,7 +118,7 @@ export function relevesDesFiches(fiches: FicheTerrain[], dateCampagne: string, s
     if (!date) continue
     const terrain: Partial<Record<ParamTerrain, number>> = {}
     for (const [k, v] of Object.entries(x.finale ?? {}) as [ParamTerrain, { valeur: number } | undefined][]) if (v) terrain[k] = v.valeur
-    releves.push({ ouvrage: x.ouvrage || x.onglet, date, profondeur: x.niveauStatique, charge: x.charge, terrain, repere: x.altitudeRepere, source })
+    releves.push({ ouvrage: x.ouvrage || x.onglet, date, profondeur: x.niveauStatique, charge: x.charge, terrain, repere: x.altitudeRepere, profondeurPompage: x.profondeurPompage, source })
   }
   return releves
 }
@@ -216,7 +216,19 @@ function placerSurLesPoints(s: Source, point: (nom: string) => string | null): S
   const eaux = s.eaux
     ? {
         ...s.eaux,
-        lots: s.eaux.lots.map((l) => ({ ...l, lecture: renommer(l.lecture, point) })),
+        lots: s.eaux.lots.map((l) => {
+          const lecture = renommer(l.lecture, point)
+          // A sample renamed after its well loses the depth in its name ("MW1 (5-9 m)" → "MW1"): kept for the plume in volume.
+          const noms = new Set(lecture.points.map((p) => p.nom))
+          const profondeurs: Record<string, { haut: number; bas: number }> = {}
+          for (const p of l.lecture.points) {
+            const c = point(p.nom)
+            if (!c || c === p.nom || noms.has(p.nom) || !noms.has(c)) continue
+            const prof = profondeurDe(p.nom, c)
+            if (prof) profondeurs[c] = { haut: prof.haut, bas: prof.bas }
+          }
+          return { ...l, lecture, ...(Object.keys(profondeurs).length ? { profondeurs } : {}) }
+        }),
         releves: s.eaux.releves.map((r) => ({ ...r, ouvrage: point(r.ouvrage) ?? r.ouvrage })),
       }
     : s.eaux
