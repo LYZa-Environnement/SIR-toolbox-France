@@ -289,7 +289,7 @@ function FichePoint(p: Props & { cle: string }) {
       {serie.length > 1 && p.compose && <Chronique serie={serie} compose={p.compose} reference={p.echelleEaux?.reference ?? null} campagne={p.campagne} />}
       {f && f.lithologie.length > 0 && (
         <>
-          <h4>Lithologie</h4>
+          <h4>Lithologie{f.coupeSaisie ? ' (coupe du site saisie, pas de log)' : ''}</h4>
           <table className="m3d-fiche__table">
             <tbody>
               {f.lithologie.map((l) => (

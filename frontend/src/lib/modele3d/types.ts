@@ -84,6 +84,8 @@ export interface Forage {
   echantillons: EchantillonSol[]
   /** Drilling date (ISO), when the log gives it. */
   date: string
+  /** Lithology taken from the site's section typed in the 3D model (the point has no log of its own). */
+  coupeSaisie?: boolean
 }
 
 /** A well described in a history table: position, coordinates, elevation of its measuring point. */

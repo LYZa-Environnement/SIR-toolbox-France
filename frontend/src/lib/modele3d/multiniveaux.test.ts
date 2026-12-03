@@ -2,8 +2,8 @@ import { describe, expect, test } from 'vitest'
 import type { Lecture } from '../resultats/parse.ts'
 import { preparerDonnees } from './calcul.ts'
 import { exemple } from './exemple.ts'
-import { construireModele } from './modele.ts'
-import { calculerPanache3D, classeConcentration3D } from './panache3d.ts'
+import { construireModele, indexBloc } from './modele.ts'
+import { calculerPanache3D, classeConcentration3D, EXTRAPOLE, MARGE_VERTICALE, panache3d } from './panache3d.ts'
 import type { Source } from './types.ts'
 
 /** A lab report of one campaign: a well sampled at three depths, and two other wells. */
@@ -113,5 +113,40 @@ describe('classes de couleur du panache en volume', () => {
     const auDessus = v[2] + v[3] + v[4] + v[5]
     expect(auDessus).toBeCloseTo(p.volume)
     expect(v[5]).toBeLessThan(auDessus)
+  })
+
+  test('sur toute l’épaisseur de la nappe : au-delà des profondeurs prélevées, extrapolé et à part', () => {
+    const g = m.blocs
+    // Every well sampled only near the water table (2 to 3 m): the aquifer below is extrapolated.
+    const pts = p.points.map((x) => {
+      const sol = x.zHaut + x.profHaut
+      return { ...x, zHaut: sol - 2, zBas: sol - 3, profHaut: 2, profBas: 3 }
+    })
+    const q = panache3d(m, pts, 10, null)
+    const hautMax = Math.max(...pts.map((x) => x.zHaut)) + MARGE_VERTICALE
+    const basMin = Math.min(...pts.map((x) => x.zBas)) - MARGE_VERTICALE
+    const hautMin = Math.min(...pts.map((x) => x.zHaut)) + MARGE_VERTICALE
+    const basMax = Math.max(...pts.map((x) => x.zBas)) - MARGE_VERTICALE
+    let extrapoles = 0
+    for (let k = 0; k < g.nz; k++)
+      for (let j = 0; j < g.ny; j++)
+        for (let i = 0; i < g.nx; i++) {
+          const c = q.valeurs[indexBloc(g, i, j, k)]
+          const z = g.z0 + (k + 0.5) * g.dz
+          // The classes stay within the sampled depths (with the margin).
+          if (c >= 1 && c <= 5) expect(z <= hautMax + 1e-9 && z >= basMin - 1e-9).toBe(true)
+          if (c === EXTRAPOLE) {
+            // Beyond the depths sampled by the wells around: outside what every well sampled.
+            expect(z < basMax || z > hautMin).toBe(true)
+            extrapoles++
+          }
+        }
+    expect(extrapoles).toBeGreaterThan(0)
+    expect(q.volumes![EXTRAPOLE]).toBeCloseTo(extrapoles * g.dx * g.dy * g.dz)
+    // Not in the volume above the value, which is the interpolated one.
+    expect(q.volume).toBeCloseTo(q.volumes![2] + q.volumes![3] + q.volumes![4] + q.volumes![5])
+    expect(q.profondeurs).toMatchObject({ de: 2, a: 3 })
+    expect(q.profondeurs!.fond).toBeGreaterThan(9)
+    expect(classeConcentration3D(q, 1e6)).toBe(5)
   })
 })

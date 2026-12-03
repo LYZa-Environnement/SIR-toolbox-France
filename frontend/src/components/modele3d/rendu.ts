@@ -22,7 +22,7 @@ import { pasRond, valeurEn, type Grille } from '../../lib/modele3d/interpolation
 import { CLASSES_LITHO } from '../../lib/modele3d/lithologie.ts'
 import type { Proposition, SegmentBord } from '../../lib/modele3d/delimitation.ts'
 import type { Enveloppe, Modele, Nappe } from '../../lib/modele3d/modele.ts'
-import { CLASSES_PANACHE3D, classeConcentration3D, type Panache3D } from '../../lib/modele3d/panache3d.ts'
+import { CLASSES_PANACHE3D, classeConcentration3D, EXTRAPOLE, type Panache3D } from '../../lib/modele3d/panache3d.ts'
 import { USAGES } from '../../lib/modele3d/usages.ts'
 import { facesBlocs, geometrieFormation, grilleEnGeometrie, type Faces } from './geometries.ts'
 
@@ -1016,13 +1016,14 @@ export class Rendu3D {
     this.vider(this.prelevements3d)
     const m = this.modele
     const p = this.panache3dCourant
-    if (!m || !p || !p.blocs) return
+    if (!m || !p || (!p.blocs && !p.volumes?.[EXTRAPOLE])) return
     const faces = facesBlocs(m.blocs, (idx) => p.valeurs[idx], () => true, this.gardeBloc())
     for (const [niveau, f] of faces) {
       const c = CLASSES_PANACHE3D.find((x) => x.niveau === niveau) ?? CLASSES_PANACHE3D[0]
       const mat = new THREE.MeshLambertMaterial({ color: c.couleur, transparent: true, opacity: c.opacite, depthWrite: false, side: THREE.DoubleSide })
       const mesh = this.ajouterFaces(this.groupes.panache3d, f, mat, { panache3d: niveau })
-      mesh.renderOrder = 3 + niveau
+      // The extrapolated blocks first, under the classes.
+      mesh.renderOrder = niveau === EXTRAPOLE ? 3 : 3 + niveau
     }
     // The samples at their depth on their well (several for a well sampled at several levels),
     // in the colour of their class; grey below the widest extent or not quantified.

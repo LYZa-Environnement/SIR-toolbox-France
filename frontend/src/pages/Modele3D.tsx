@@ -8,6 +8,7 @@ import Filieres from '../components/modele3d/Filieres'
 import Formations from '../components/modele3d/Formations'
 import Frise, { type Etape } from '../components/modele3d/Frise'
 import Legende from '../components/modele3d/Legende'
+import CoupeSaisie from '../components/modele3d/CoupeSaisie'
 import MethodeLimites from '../components/modele3d/Methode'
 import { dansRampe, divergente, RAMPE_INCERTITUDE, RAMPE_PID } from '../components/modele3d/palettes'
 import Points from '../components/modele3d/Points'
@@ -30,7 +31,7 @@ import { lireSourcesDossier } from '../lib/modele3d/dossier'
 import { arreterDiagnostic, demarrerDiagnostic, etape as mesurer, etapeAsync, noter } from '../lib/diagnostic'
 import { lire as lireAuLoin } from '../lib/lecture/lire'
 import type { Base } from '../lib/suivi/modele'
-import { CLASSES_PANACHE3D, LIBELLES_ORIGINE_PROFONDEUR, LIBELLES_STATUT_3D, seuilClasse, type LigneBilan3D, type Panache3D } from '../lib/modele3d/panache3d'
+import { CLASSES_PANACHE3D, EXTRAPOLE, LIBELLES_ORIGINE_PROFONDEUR, MARGE_VERTICALE, LIBELLES_STATUT_3D, seuilClasse, type LigneBilan3D, type Panache3D } from '../lib/modele3d/panache3d'
 import type { Proposition } from '../lib/modele3d/delimitation'
 import { aquifereDe, HYDRO_DEFAUT, hypothesesDe, masqueAquifere, RAPPORT_ANISOTROPIE, type ReglagesHydro } from '../lib/modele3d/hydrogeologie'
 import { exemple } from '../lib/modele3d/exemple'
@@ -42,6 +43,8 @@ import { valeurEn, type Grille } from '../lib/modele3d/interpolation'
 import { LIBELLES_METHODE, type Methode } from '../lib/modele3d/krigeage'
 import { CLASSES_LITHO } from '../lib/modele3d/lithologie'
 import {
+  couchesDuTexte,
+  type CoucheTexte,
   isolignes,
   limitesCoursDEau,
   nappeCampagne,
@@ -96,7 +99,9 @@ interface Reglages {
   incertitude: boolean
   /** Water table coloured by the probability of exceeding the comparison value. */
   probabilite: boolean
-  /** Groundwater plume in depth (each result at its sampling depth, kriged in three dimensions): off until asked for. */
+  /** Site's geological section typed in the tool (depths below ground, as typed): for the points without a log. */
+  couchesGeol: CoucheTexte[]
+  /** Groundwater plume in depth (each result at its sampling depth, kriged in three dimensions). */
   panacheVolume: boolean
   /** A vertical metre weighs this many horizontal ones in the plume in depth. */
   anisotropieVerticale: number
@@ -164,7 +169,8 @@ const REGLAGES_DEFAUT: Reglages = {
   parametreGaz: null,
   incertitude: false,
   probabilite: false,
-  panacheVolume: false,
+  couchesGeol: [],
+  panacheVolume: true,
   anisotropieVerticale: 10,
   propositions: 3,
   hydro: HYDRO_DEFAUT,
@@ -394,9 +400,11 @@ export default function Modele3D() {
     [siteDossier],
   )
   const { etendre, systeme, saisies, methode, representation, formations: configFormations } = reglages
+  // Memoised: a new array at each render would rebuild the model endlessly.
+  const couchesSaisies = useMemo(() => couchesDuTexte(reglages.couchesGeol ?? []), [reglages.couchesGeol])
   const optionsBase = useMemo(
-    () => ({ etendre, systeme, saisies, methode, representation, formations: configFormations, ...(parcellesSite ? { parcelles: parcellesSite } : {}) }),
-    [etendre, systeme, saisies, methode, representation, configFormations, parcellesSite],
+    () => ({ etendre, systeme, saisies, methode, representation, formations: configFormations, couches: couchesSaisies, ...(parcellesSite ? { parcelles: parcellesSite } : {}) }),
+    [etendre, systeme, saisies, methode, representation, configFormations, couchesSaisies, parcellesSite],
   )
   const presente = !!donnees && (donnees.forages.length > 0 || (donnees.base?.ouvrages.length ?? 0) > 0)
   // Extent and system first, without the geology (fast, in place): the relief to fetch depends on them.
@@ -1031,7 +1039,8 @@ export default function Modele3D() {
       : []),
     ...(ciblesCourantes?.erreurs ?? []),
   ]
-  const nbForages = modele?.points.filter((p) => p.forage?.lithologie.length).length ?? 0
+  const nbForages = modele?.points.filter((p) => p.forage?.lithologie.length && !p.forage.coupeSaisie).length ?? 0
+  const sansLog = modele?.points.filter((p) => p.place && p.forage?.coupeSaisie).length ?? 0
   const lienLog = useCallback((nom: string) => `${import.meta.env.BASE_URL}logs-forage.html#forage=${encodeURIComponent(nom)}`, [])
   const motsClesLogs = useMemo(() => motsCles(donnees?.forages ?? []), [donnees])
 
@@ -1432,6 +1441,7 @@ export default function Modele3D() {
                     {onglet === 'geologie' && (
                       <fieldset role="tabpanel">
                         <legend>Géologie</legend>
+                        <CoupeSaisie couches={reglages.couchesGeol ?? []} surCouches={(c) => regler('couchesGeol', c)} appliquee={sansLog} logs={nbForages} />
                         <label className="champ">
                           <span>Représentation</span>
                           <select value={reglages.representation} onChange={(e) => regler('representation', e.target.value as Representation)}>
@@ -1532,7 +1542,7 @@ export default function Modele3D() {
                                 {!compose.terrain && (
                                   <div className="m3d-panache3d">
                                     <label className="st-coche">
-                                      <input type="checkbox" checked={reglages.panacheVolume} onChange={(e) => regler('panacheVolume', e.target.checked)} /> Panache en volume, à la profondeur des prélèvements
+                                      <input type="checkbox" checked={reglages.panacheVolume} onChange={(e) => regler('panacheVolume', e.target.checked)} /> Panache en volume, sur toute l’épaisseur de la nappe
                                     </label>
                                     {reglages.panacheVolume && (
                                       <>
@@ -1566,9 +1576,15 @@ export default function Modele3D() {
                                                     cent fois la valeur, puis la source potentielle en foncé
                                                     {panache3d.source ? ` (au moins ${fr(panache3d.source.seuil)} ${compose.unite}, autour du maximum mesuré : ${fr(panache3d.source.max)} ${compose.unite} à ${panache3d.source.ouvrage}, ${panache3d.source.profondeur})` : ''}.{' '}
                                                   </>
-                                                : `Aucun bloc au-dessus de ${panache3d.seuil ? `${fr(panache3d.seuil)} ${compose.unite}` : 'la valeur de comparaison'} à cette date. `}
-                                              {panache3d.methode === 'krigeage' ? 'Krigeage ordinaire en 3D' : 'Inverse distance en 3D'} du logarithme des concentrations, dans la zone saturée, à quelques mètres au plus des
-                                              profondeurs prélevées : un ordre de grandeur pour orienter les investigations, pas une cubature.
+                                                : `Aucun bloc au-dessus de ${panache3d.seuil ? `${fr(panache3d.seuil)} ${compose.unite}` : 'la valeur de comparaison'} entre les profondeurs prélevées à cette date. `}
+                                              {(panache3d.volumes?.[EXTRAPOLE] ?? 0) > 0 && (
+                                                <>
+                                                  Au-delà des profondeurs prélevées, {fr(panache3d.volumes![EXTRAPOLE])} m³ encore au-dessus de la valeur : extrapolé, en violet pâle, aucune mesure ne le contraint.{' '}
+                                                </>
+                                              )}
+                                              {panache3d.profondeurs && `Prélèvements de ${fr(panache3d.profondeurs.de)} à ${fr(panache3d.profondeurs.a)} m sous le sol ; nappe estimée jusqu’à ${fr(panache3d.profondeurs.fond)} m (base du modèle). `}
+                                              {panache3d.methode === 'krigeage' ? 'Krigeage ordinaire en 3D' : 'Inverse distance en 3D'} du logarithme des concentrations sur toute l’épaisseur de la zone saturée, interpolé à {MARGE_VERTICALE} m au plus
+                                              des profondeurs prélevées des ouvrages voisins : un ordre de grandeur pour orienter les investigations, pas une cubature.
                                             </p>
                                             <details className="sous-volet">
                                               <summary>Profondeur de prélèvement retenue pour chaque échantillon ({panache3d.points.length})</summary>

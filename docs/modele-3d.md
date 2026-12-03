@@ -86,6 +86,18 @@ IGN (RGE ALTI®) recalé sur les forages, sinon la cote du repère.
 Représentation **en blocs** en option (lithologie dominante des forages
 voisins à la même cote) : elle montre les lentilles.
 
+**Couches géologiques saisies** (onglet Géologie) : une coupe simple du
+site, quelques lignes nature / de / à en mètres sous le sol (`modele.ts`,
+`couchesValides`, `avecCoupeSaisie`). Elle est donnée à chaque point
+placé **sans log**, à partir de son propre sol ; un forage avec son log
+garde le sien. La nature est classée comme dans les logs (« Argile
+sableuse » : argile). Sans aucun log, chaque couche saisie est une
+formation (`configCoupe`, une argile entre deux sables reste une
+formation continue) ; avec des logs, couches saisies et logs sont
+regroupés par nature. Un regroupement des formations modifié à la main
+l'emporte. Les couches servent aussi à la détection de l'aquifère capté
+et au panache en volume.
+
 ## Interpolation
 
 `krigeage.ts` : tendance plane des moindres carrés, puis **krigeage
@@ -134,8 +146,8 @@ coordonnées, dans « Points, coordonnées et cotes ».
 
 ## Panache en volume
 
-`lib/modele3d/panache3d.ts`. Désactivé par défaut : à cocher dans l'onglet
-Eaux (« Panache en volume, à la profondeur des prélèvements »). Chaque
+`lib/modele3d/panache3d.ts`. Activé par défaut, à décocher dans l'onglet
+Eaux (« Panache en volume, sur toute l'épaisseur de la nappe »). Chaque
 résultat d'eau souterraine est alors placé à sa profondeur de prélèvement,
 dans cet ordre :
 
@@ -154,8 +166,13 @@ mètre vertical compte pour 10 mètres horizontaux par défaut (réglable : 1, 5
 1997, § 2.5 ; Chilès et Delfiner 2012, § 2.5.2) ; variogramme ajusté sur ces
 distances ; inverse distance dans la même métrique si le système ne se
 résout pas. Un bloc n'est estimé que dans le site, à portée horizontale d'un
-ouvrage prélevé, dans la zone saturée (sous la nappe de la campagne,
-au-dessus de la base du modèle) et à 3 m au plus des profondeurs prélevées.
+ouvrage prélevé, sur **toute l'épaisseur de la zone saturée** (de la nappe
+de la campagne à la base du modèle). À 3 m au plus des profondeurs prélevées
+par les ouvrages voisins, l'estimation est interpolée et classée ; au-dessus
+et au-dessous, aucune mesure ne la contraint : un bloc encore au-dessus de
+la valeur y est **extrapolé**, dessiné à part en violet pâle et compté à
+part (`EXTRAPOLE`, hors du « volume au-dessus de la valeur »). Le panneau
+donne les profondeurs prélevées et celle jusqu'où la nappe est estimée.
 Deux teintes : au-dessus de la valeur de comparaison, au-dessus de dix fois
 (sans valeur de comparaison : le plus faible résultat quantifié). Le volume
 d'aquifère concerné est donné, et le tableau des profondeurs retenues dit
@@ -413,4 +430,4 @@ La pompe est souvent notée depuis le fond de l’ouvrage (« fond - 1 m », « 
 
 ### Classes du panache en volume
 
-Cinq classes, du plus clair au plus foncé : étendue élargie (au moins le dixième de la valeur de comparaison, là où la contamination s’estompe), au-dessus de la valeur, de dix fois, de cent fois, puis la source potentielle — le cœur du panache, au moins un tiers de la plus forte concentration estimée, autour du maximum mesuré (ouvrage et profondeur dans la légende). Le volume de chaque classe est donné dans la légende ; « volume au-dessus de la valeur » compte les classes 2 à 5. Les prélèvements sont dessinés à leur profondeur sur leur ouvrage (une boule par niveau pour un ouvrage prélevé à plusieurs profondeurs), dans la couleur de leur classe ; masquer la géologie pour les voir dans le volume.
+Cinq classes, du plus clair au plus foncé : étendue élargie (au moins le dixième de la valeur de comparaison, là où la contamination s’estompe), au-dessus de la valeur, de dix fois, de cent fois, puis la source potentielle — le cœur du panache, au moins un tiers de la plus forte concentration estimée, autour du maximum mesuré (ouvrage et profondeur dans la légende). Le volume de chaque classe est donné dans la légende ; « volume au-dessus de la valeur » compte les classes 2 à 5 ; l'extrapolé (violet pâle, au-delà des profondeurs prélevées) a son propre volume. Les prélèvements sont dessinés à leur profondeur sur leur ouvrage (une boule par niveau pour un ouvrage prélevé à plusieurs profondeurs), dans la couleur de leur classe ; masquer la géologie pour les voir dans le volume.
