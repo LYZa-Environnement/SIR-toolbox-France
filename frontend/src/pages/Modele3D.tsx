@@ -493,7 +493,9 @@ export default function Modele3D() {
   }, [base, corrections])
   const cleCompose = reglages.compose === null ? composeAuto : reglages.compose || null
   const compose = base?.composes.find((c) => c.cle === cleCompose) ?? null
-  const refEaux = compose && corrections ? reference(compose, corrections) : null
+  // Memoised: a new object at each render would restart every calculation that takes it, endlessly
+  // (each result re-renders the page).
+  const refEaux = useMemo(() => (compose && corrections ? reference(compose, corrections) : null), [compose, corrections])
   const echelleEaux = useMemo<Echelle | null>(() => {
     if (!compose || !base) return null
     const lineaire = !!compose.terrain
