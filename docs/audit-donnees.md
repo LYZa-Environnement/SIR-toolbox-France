@@ -254,3 +254,69 @@ Ailleurs (`hydrogeologie.ts:372`), une cote de repère manquante donne
 4. **Transmission des corrections du dossier** aux outils (constat 6).
 5. CAS ↔ nom pour relier les séries (constat 3), et alerte sur le repère
    manquant (constat 10).
+
+---
+
+## 5. Campagnes (vérification complémentaire)
+
+### Deux définitions de la campagne
+
+| Où | Règle | Utilisée par |
+| --- | --- | --- |
+| `dossier/donnees.ts` → `campagneDe` | fichiers datés **enchaînés** tant que l'écart avec le précédent est ≤ 20 jours, **toutes matrices confondues** ; nommée d'après le mois de sa première date ; deux groupes du même mois fusionnent ; un choix manuel l'emporte | Dossier, Résultats labo (via « Analyser et exporter »), fiche ouvrage |
+| `suivi/modele.ts` → `placerLots` | chaque fichier rejoint la campagne la plus proche dont la **date de début** est à ≤ 20 jours, **eaux seules**, dans l'ordre où les fichiers arrivent | Suivi temporel, **modèle 3D** (même quand il lit le dossier) |
+
+Mêmes fichiers, regroupements obtenus (eaux souterraines) :
+
+| Calendrier | Dossier | Suivi et modèle 3D |
+| --- | --- | --- |
+| A. Suivi tous les 14 jours : 1/3, 15/3, 29/3, 12/4 | 1 campagne (mars) | 2 campagnes (1/3 et 29/3) |
+| B. Les mêmes fichiers déposés dans l'ordre 29/3, 15/3, 1/3, 12/4 | 1 campagne | 2 campagnes, **mais pas les mêmes** (1/3 et 12/4) : le résultat dépend de l'ordre de dépôt |
+| C. Deux tournées d'eaux dans le mois : 2/3 et 28/3 | 1 campagne (mars) | 2 campagnes |
+| D. Eaux 1/3, sols 18/3, eaux 5/4 | 1 campagne : les sols font le pont | 2 campagnes |
+| E. À cheval sur deux mois : 28/3 et 3/4 | 1 campagne (mars) | 1 campagne |
+
+Conséquences :
+
+- **Un même dossier n'a pas le même nombre de campagnes** selon l'outil. Le Suivi
+  et le modèle 3D peuvent compter 14 campagnes là où le dossier en montre 9.
+  Les tendances (Mann-Kendall), la frise du 3D et l'évolution du panache se
+  calculent alors sur d'autres regroupements que ceux du dossier.
+- **Un fichier déplacé à la main** vers une autre campagne dans le dossier est
+  respecté par Résultats labo et la fiche ouvrage, mais **ignoré par le modèle 3D
+  et le Suivi**. Dans le 3D, la campagne du dossier sert seulement d'étiquette
+  dans les messages (`modele3d/dossier.ts:265`, `prefixe`).
+- **Le résultat du Suivi dépend de l'ordre de dépôt des fichiers** (cas B).
+- **Côté dossier, l'enchaînement n'a pas de limite** : un suivi hebdomadaire
+  sur trois mois devient une seule campagne, nommée d'après le premier mois.
+
+### Régime hautes eaux / basses eaux
+
+| Où | Règle quand l'utilisateur ne l'a pas saisi |
+| --- | --- |
+| Dossier, Résultats labo, fiche ouvrage | d'après le mois (décembre à mai : hautes eaux) |
+| Suivi temporel, modèle 3D | d'après les **niveaux d'eau** quand il y en a au moins 4 par ouvrage, sinon d'après le mois |
+
+Une même campagne peut donc s'afficher « hautes eaux (proposé) » dans le
+dossier et « BE, d'après les niveaux » dans le Suivi et le modèle 3D.
+
+### Ce qui est cohérent
+
+- Résultats labo reçoit du dossier une campagne principale et les campagnes
+  antérieures selon le regroupement du dossier, avec leur date et leur régime.
+- La fiche ouvrage titre ses colonnes avec la campagne du dossier.
+- La date d'une campagne est partout la première date de prélèvement.
+
+### Correction proposée
+
+1. **Le dossier fait référence.** Quand il est ouvert, le modèle 3D et le Suivi
+   prennent les campagnes du dossier (identifiant, fichiers, régime) au lieu de
+   les recalculer : « Analyser et exporter » transmet la campagne de chaque
+   fichier, et le 3D crée une campagne par campagne du dossier.
+2. **Une seule règle de regroupement** pour les fichiers déposés hors dossier,
+   la même dans les deux modules, **triée par date** avant d'être appliquée,
+   pour que le résultat ne dépende plus de l'ordre de dépôt.
+3. **Une limite à l'enchaînement** (par exemple 31 jours entre la première et
+   la dernière date), au-delà de laquelle une nouvelle campagne commence.
+4. **Le régime déduit des niveaux** calculé en un seul endroit et repris par
+   le dossier, ou affiché partout comme une simple suggestion.
