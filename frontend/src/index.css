@@ -5432,3 +5432,18 @@ svg .halo {
   color: #9a4a00;
   font-weight: 500;
 }
+.m3d-conditions__choix {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
+  margin: 0.5rem 0;
+}
+.m3d-conditions__lecture {
+  margin: 0.5rem 0 0.75rem;
+  padding-left: 1.2rem;
+}
+.m3d-conditions table caption {
+  text-align: left;
+  font-weight: 600;
+  margin: 0.75rem 0 0.25rem;
+}
