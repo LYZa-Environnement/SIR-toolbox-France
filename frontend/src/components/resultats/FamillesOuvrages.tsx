@@ -1,7 +1,7 @@
-import { useMemo, useState, type ReactElement } from 'react'
+import { useMemo, useState } from 'react'
 import { acronyme } from '../../lib/resultats/acronymes'
 import { convertir, volumeLitres, type Prelevement, type UniteSortie } from '../../lib/resultats/calc'
-import { construireFamilles, type Mesure, type Noeud, type ResultatFamilles, type Trait, type Variable } from '../../lib/resultats/familles'
+import { construireFamilles, type Mesure, type ResultatFamilles, type Trait, type Variable } from '../../lib/resultats/familles'
 import type { Lecture } from '../../lib/resultats/parse'
 
 const COULEURS = ['#00756a', '#2f5f9e', '#c96a1c', '#6b4c9a', '#9c3d2e', '#4a5a6b']
@@ -28,8 +28,8 @@ function phrase(t: Trait[], haut: boolean): string {
 /**
  * Families of wells or sampling points, from every compound analysed and
  * the field parameters: a map of the samples (two first principal axes)
- * with the variables that shape it, a card per family, and the dendrogram
- * with each sample's profile. A click on a sample tells what sets it apart.
+ * with the variables that shape it, a card per family, and each sample's
+ * profile. A click on a sample tells what sets it apart.
  */
 export function FamillesOuvrages({
   lecture,
@@ -131,7 +131,7 @@ export function FamillesOuvrages({
       {iChoisi >= 0 && <DetailEchantillon r={r} i={iChoisi} onFermer={() => setChoisi(null)} />}
 
       <details className="sous-volet">
-        <summary>Dendrogramme et profil de chaque point</summary>
+        <summary>Profil de chaque point</summary>
         <Profils r={r} choisi={iChoisi} onChoisir={(i) => setChoisi(r.echantillons[i])} />
       </details>
       <p className="visuels__muet">
@@ -299,52 +299,37 @@ function DetailEchantillon({ r, i, onFermer }: { r: ResultatFamilles; i: number;
   )
 }
 
-/** Dendrogram (left) and each sample's profile as z-scores (right). */
+/** Each sample's profile as z-scores, samples grouped by family. */
 function Profils({ r, choisi, onChoisir }: { r: ResultatFamilles; choisi: number; onChoisir: (i: number) => void }) {
   const h = 16
   const larg = 13
-  const dendro = 120
   const nomL = 70
   const ordreVar = r.variables
     .map((v, j) => ({ v, j, s: r.familles.reduce((m, f) => Math.max(m, ...[...f.hauts, ...f.bas].filter((t) => t.variable.cle === v.cle).map((t) => Math.abs(t.z)), 0), 0) }))
     .sort((a, b) => (a.v.groupe === b.v.groupe ? b.s - a.s : a.v.groupe === 'terrain' ? -1 : 1))
-  const L = dendro + nomL + ordreVar.length * larg + 10
+  const L = nomL + ordreVar.length * larg + 10
   const H = 70 + r.ordre.length * h
   const haut = 70
-  const position = new Map(r.ordre.map((iEch, k) => [iEch, k]))
-  const hMax = r.arbre.hauteur || 1
-  const x = (hauteur: number) => dendro - 6 - (hauteur / hMax) * (dendro - 12)
-  const lignes: ReactElement[] = []
-  const tracer = (n: Noeud): { x: number; y: number } => {
-    if (n.feuille !== undefined) return { x: dendro - 6, y: haut + position.get(n.feuille)! * h + h / 2 }
-    const a = tracer(n.gauche!)
-    const b = tracer(n.droite!)
-    const xn = x(n.hauteur)
-    lignes.push(<path key={lignes.length} d={`M${a.x},${a.y} H${xn} V${b.y} H${b.x}`} fill="none" stroke={MUET} strokeWidth={1} />)
-    return { x: xn, y: (a.y + b.y) / 2 }
-  }
-  tracer(r.arbre)
   return (
     <div className="familles__profils">
-      <svg viewBox={`0 0 ${L} ${H}`} style={{ minWidth: `${Math.min(L, 900)}px` }} role="img" aria-label="Dendrogramme et profils des points">
-        {lignes}
+      <svg viewBox={`0 0 ${L} ${H}`} style={{ minWidth: `${Math.min(L, 900)}px` }} role="img" aria-label="Profils des points">
         {ordreVar.map(({ v }, k) => (
-          <text key={v.cle} x={dendro + nomL + k * larg + larg / 2} y={haut - 6} fontSize="9.5" fill={v.groupe === 'terrain' ? '#9c4f12' : MUET} transform={`rotate(-60 ${dendro + nomL + k * larg + larg / 2} ${haut - 6})`}>
+          <text key={v.cle} x={nomL + k * larg + larg / 2} y={haut - 6} fontSize="9.5" fill={v.groupe === 'terrain' ? '#9c4f12' : MUET} transform={`rotate(-60 ${nomL + k * larg + larg / 2} ${haut - 6})`}>
             {court(v)}
           </text>
         ))}
         {r.ordre.map((i, k) => (
           <g key={i} className="visuels__point" onClick={() => onChoisir(i)}>
-            <rect x={dendro} y={haut + k * h + 1} width={4} height={h - 2} fill={COULEURS[r.groupes[i] % COULEURS.length]} />
-            <text x={dendro + 8} y={haut + k * h + h / 2 + 4} fontSize="10.5" fontWeight={i === choisi ? 700 : 500} fill={ENCRE}>
+            <rect x={0} y={haut + k * h + 1} width={4} height={h - 2} fill={COULEURS[r.groupes[i] % COULEURS.length]} />
+            <text x={8} y={haut + k * h + h / 2 + 4} fontSize="10.5" fontWeight={i === choisi ? 700 : 500} fill={ENCRE}>
               {r.echantillons[i]}
             </text>
             {ordreVar.map(({ v, j }, c) => (
-              <rect key={v.cle} x={dendro + nomL + c * larg} y={haut + k * h + 1} width={larg - 1.5} height={h - 2} rx={2} fill={teinte(r.z[i][j])}>
+              <rect key={v.cle} x={nomL + c * larg} y={haut + k * h + 1} width={larg - 1.5} height={h - 2} rx={2} fill={teinte(r.z[i][j])}>
                 <title>{`${r.echantillons[i]} — ${v.libelle} : ${fr(r.z[i][j], 1)} écart-type par rapport à la moyenne`}</title>
               </rect>
             ))}
-            {i === choisi && <rect x={dendro + nomL - 2} y={haut + k * h} width={ordreVar.length * larg + 2} height={h} fill="none" stroke={ENCRE} strokeWidth={1.5} rx={2} />}
+            {i === choisi && <rect x={nomL - 2} y={haut + k * h} width={ordreVar.length * larg + 2} height={h} fill="none" stroke={ENCRE} strokeWidth={1.5} rx={2} />}
           </g>
         ))}
       </svg>

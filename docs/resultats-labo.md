@@ -22,8 +22,8 @@ volets colorés repliés par défaut (`src/components/resultats/Volet.tsx`) :
 - **familles de points** (`src/lib/resultats/familles.ts`,
   `FamillesOuvrages.tsx`) : tous les composés analysés et les paramètres de
   terrain, centrés-réduits, classification de Ward, nombre de familles par
-  la silhouette, carte des deux premiers axes d'une ACP, dendrogramme et
-  profils.
+  la silhouette, carte des deux premiers axes d’une ACP et profil de chaque
+  point.
 
 Les tableaux de la page se trient par leurs en-têtes de colonne
 (`src/lib/tri.ts`).
