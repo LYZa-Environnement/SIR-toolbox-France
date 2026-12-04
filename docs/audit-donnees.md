@@ -278,9 +278,8 @@ Mêmes fichiers, regroupements obtenus (eaux souterraines) :
 
 Conséquences :
 
-- **Un même dossier n'a pas le même nombre de campagnes** selon l'outil. Le Suivi
-  et le modèle 3D peuvent compter 14 campagnes là où le dossier en montre 9.
-  Les tendances (Mann-Kendall), la frise du 3D et l'évolution du panache se
+- **Un même dossier n'a pas le même nombre de campagnes** selon l'outil : le Suivi
+  et le modèle 3D peuvent en compter plus que le dossier (cas A, C, D). Les tendances (Mann-Kendall), la frise du 3D et l'évolution du panache se
   calculent alors sur d'autres regroupements que ceux du dossier.
 - **Un fichier déplacé à la main** vers une autre campagne dans le dossier est
   respecté par Résultats labo et la fiche ouvrage, mais **ignoré par le modèle 3D
