@@ -1,11 +1,9 @@
-import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type ReactNode } from 'react'
-import { convertir, debitMoyen, formatConcentration, lireNombre, volumeLitres, type Prelevement, type UniteSortie } from '../lib/resultats/calc'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { lireNombre, volumeLitres, type UniteSortie } from '../lib/resultats/calc'
 import { AnalyseApercu, ControleQualite, ExempleConversion } from '../components/ControleQualite'
 import { telechargerClasseur } from '../lib/resultats/export'
 import { estControle, qualifierAuto, type Qualification } from '../lib/resultats/qualite'
-import { ajouterSommesCalculees } from '../lib/resultats/sommes'
 import { fusionnerLectures } from '../lib/resultats/fusion'
-import { ordonnerCOHV } from '../lib/resultats/cohv'
 import { SignaturesApercu } from '../components/Signatures'
 import { FichesGaz } from '../components/FichesGaz'
 import { lireClasseurs, type EtatFichesGaz } from '../lib/resultats/lireFichesGaz'
@@ -16,15 +14,11 @@ import { FamillesOuvrages } from '../components/resultats/FamillesOuvrages'
 import { ProfilHydraulique } from '../components/resultats/ProfilHydraulique'
 import type { OuvrageHydro } from '../lib/resultats/hydraulique'
 import type { Mesure as MesureFamille, Variable as VariableFamille } from '../lib/resultats/familles'
-import { Tuile, Volet, type TeinteVolet } from '../components/resultats/Volet'
-import { EnTete } from '../components/Tri'
-import { useTri } from '../lib/tri'
-import { lireFeuilles } from '../lib/fichiers'
+import { Tuile, Volet } from '../components/resultats/Volet'
 import SelectionSortie from '../components/resultats/SelectionSortie'
 import { cleSortie, decrireEchantillons, ouvrageDuNom, typeOuvrage } from '../lib/resultats/selection'
 import { associationAuto } from '../lib/nappe/donnees'
 import { cleOuvrage as cleFiche } from '../lib/nappe/fiches'
-import { dateDepuisNom, datesPrelevement } from '../lib/suivi/dates'
 import ZoneDepot from '../components/ZoneDepot'
 import { acronyme } from '../lib/resultats/acronymes'
 import { resumer } from '../lib/resultats/resume'
@@ -41,13 +35,12 @@ import { lireEtatPoints } from '../lib/dossier/points'
 import { usePointsDossier } from '../lib/dossier/useSynchroDossier'
 import type { Transmission } from '../lib/dossier/transmission'
 import type { Rapport as RapportNappe } from '../lib/nappe/export'
-import { ficheDe, libelleDates, retenir, type FicheGaz, type SourceDebit, type SourceDuree } from '../lib/resultats/fichesGaz'
+import { ficheDe, libelleDates, type SourceDebit, type SourceDuree } from '../lib/resultats/fichesGaz'
 import { evaluerQualite, REFERENCES_QUALITE, syntheseQualite } from '../lib/resultats/qualiteGaz'
 import { PositionsHydrauliques } from '../components/PositionsHydrauliques'
 import { Campagnes, type AutreCampagne, type InfoCampagne } from '../components/Campagnes'
 import { associer, composes, libelleCourt, type Campagne, type Ouvrage } from '../lib/resultats/campagnes'
 import { positionsAuto, type Position } from '../lib/resultats/expert/amontAval'
-import { libelleProfondeur, lireProfondeur, ordonnerParProfondeur } from '../lib/resultats/expert/profondeur'
 import {
   legendeGuides,
   valeurGuideEn,
@@ -56,11 +49,15 @@ import {
   type OptionsGuides,
   type Repere,
 } from '../lib/resultats/guides'
-import { LectureImpossible, lireClasseur, type Cell, type Couche, type Lecture, type Parametre } from '../lib/resultats/parse'
+import { LectureImpossible, type Couche, type Lecture } from '../lib/resultats/parse'
 import Chapo from '../components/Chapo'
+import TableauPrelevements from '../components/resultats/TableauPrelevements'
+import ApercuResultats from '../components/resultats/ApercuResultats'
+import DepotFiches from '../components/resultats/DepotFiches'
+import FichierExport from '../components/resultats/FichierExport'
+import { avertissementMatrice, finaliser, lireBrut } from '../lib/resultats/lectureFichier'
+import { SAISIE_VIDE as vide, saisiesFiches, versPrelevement, type Saisie } from '../lib/resultats/saisiePrelevement'
 
-type Champ = 'duree' | 'debitDebut' | 'debitFin'
-type Saisie = Record<Champ, string>
 type MilieuAir = 'gaz du sol' | 'air ambiant' | 'air intérieur'
 
 const MATRICES: { id: Matrice; titre: string; detail: string }[] = [
@@ -74,53 +71,7 @@ const MATRICES: { id: Matrice; titre: string; detail: string }[] = [
   },
 ]
 
-
-const CHAMPS: { champ: Champ; libelle: string; aide: string }[] = [
-  { champ: 'duree', libelle: 'Durée (min)', aide: 'Temps de prélèvement' },
-  { champ: 'debitDebut', libelle: 'Débit début (L/min)', aide: 'Débit mesuré en début de prélèvement' },
-  { champ: 'debitFin', libelle: 'Débit fin (L/min)', aide: 'Optionnel : le débit retenu est alors la moyenne début / fin' },
-]
-
-const vide: Saisie = { duree: '', debitDebut: '', debitFin: '' }
-
 const SOUS_TITRE_DEFAUT = 'Echantillons prélevés par ERM le '
-
-const enTexte = (x: number | null) => (x === null ? '' : String(Math.round(x * 1e6) / 1e6).replace('.', ','))
-
-/** Duration and flows read on the sampling sheets, as entries of the
- *  sampling table — for the samples matched to a sheet. */
-function saisiesFiches(
-  noms: string[],
-  fiches: FicheGaz[],
-  manuelle: Record<string, number>,
-  sourceDuree: SourceDuree,
-  sourceDebit: SourceDebit,
-): Record<string, Saisie> {
-  const suite: Record<string, Saisie> = {}
-  for (const nom of noms) {
-    const i = manuelle[nom] ?? ficheDe(nom, fiches)
-    if (i < 0 || !fiches[i]) continue
-    const r = retenir(fiches[i], sourceDuree, sourceDebit)
-    suite[nom] = { duree: enTexte(r.duree), debitDebut: enTexte(r.debitDebut), debitFin: enTexte(r.debitFin) }
-  }
-  return suite
-}
-
-/** Usual values for soils, given as examples only (mg/kg MS). */
-function exempleFamille(famille: string): string | null {
-  if (/halog|cohv/i.test(famille)) return 'ex. 0,25 (usage sensible) / 1 (usage non sensible)'
-  if (/aromatiques volatils|\bcav\b|btex/i.test(famille)) return 'ex. benzène 0,25 (usage sensible) / 1 (usage non sensible)'
-  if (/polycycl|\bhap\b/i.test(famille)) return 'ex. naphtalène 5 (usage sensible) / 10 (usage non sensible)'
-  return null
-}
-const SANS_PRELEVEMENT: Prelevement = { duree: null, debitDebut: null, debitFin: null }
-
-function versPrelevement(s: Saisie | undefined): Prelevement {
-  return { duree: lireNombre(s?.duree ?? ''), debitDebut: lireNombre(s?.debitDebut ?? ''), debitFin: lireNombre(s?.debitFin ?? '') }
-}
-
-/** Lab values as French readers expect them: "0.69" → "0,69". */
-const virgule = (brut: string) => brut.replace('.', ',')
 
 const fr = (x: number, chiffres: number) => x.toLocaleString('fr-FR', { maximumFractionDigits: chiffres })
 
@@ -131,58 +82,6 @@ function libelleMatrice(m: Matrice, milieu: MilieuAir): string {
 function dansLa(libelle: string): string {
   return libelle.startsWith('air') ? `l'${libelle}` : `les ${libelle}`
 }
-
-/** A lab file as read, before the processing done on the whole campaign
- *  (computed sums, ordering) — so that two files can be merged first. */
-async function lireBrut(fichier: File, matrice: Matrice): Promise<Lecture> {
-  const feuilles = await lireFeuilles(fichier)
-  return dater(lireBrutFeuilles(feuilles, matrice), feuilles, fichier.name)
-}
-
-/** Each sample's sampling date, as the report gives it (else the date in the file's name): for the export's filters. */
-function dater(l: Lecture, feuilles: { nom: string; grille: Cell[][] }[], nomFichier: string): Lecture {
-  const { parEchantillon, toutes } = datesPrelevement(feuilles, l)
-  const parDefaut = toutes.length && new Set(toutes).size === 1 ? toutes[0] : (dateDepuisNom(nomFichier) ?? '')
-  if (!Object.keys(parEchantillon).length && !parDefaut) return l
-  return { ...l, points: l.points.map((p) => (parEchantillon[p.nom] || parDefaut ? { ...p, date: parEchantillon[p.nom] || parDefaut } : p)) }
-}
-
-function lireBrutFeuilles(feuilles: { nom: string; grille: Cell[][] }[], matrice: Matrice): Lecture {
-  if (matrice !== 'air') return lireClasseur(feuilles, 'tout')
-  const essayer = (mode: 'support' | 'concentration') => {
-    try {
-      return lireClasseur(feuilles, mode)
-    } catch (e) {
-      if (!(e instanceof LectureImpossible)) throw e
-      return null
-    }
-  }
-  // Concentrations the lab already gives (canisters, bags, passive samplers
-  // such as Radiello, where the lab applies the uptake rate) are taken as
-  // they are, with no conversion — even when the report also lists the
-  // mass on each tube. Masses per support are converted only when the lab
-  // gives no concentration for the compounds.
-  const support = essayer('support')
-  const concentration = essayer('concentration')
-  const lecture =
-    concentration && (!support || concentration.parametres.CM.length >= support.parametres.CM.length) ? concentration : support
-  return lecture ?? lireClasseur(feuilles, 'support')
-}
-
-function finaliser(brute: Lecture, matrice: Matrice): Lecture {
-  const lecture = ordonnerCOHV(brute)
-  if (matrice === 'eau') return ajouterSommesCalculees(lecture)
-  return matrice === 'sol' ? ordonnerParProfondeur(lecture) : lecture
-}
-
-/** A file whose units belong to another matrix is most likely a wrong pick. */
-function avertissementMatrice(matrice: Matrice, l: Lecture): string | null {
-  const u = l.unites.join(' ').toLowerCase()
-  if (matrice === 'eau' && /\/\s*kg/.test(u)) return 'Ce fichier contient des unités en /kg : il semble s’agir de résultats sur sols.'
-  if (matrice === 'sol' && /\/\s*l\b/.test(u) && !/\/\s*kg/.test(u)) return 'Ce fichier contient des unités en /l : il semble s’agir de résultats sur eaux.'
-  return null
-}
-
 export default function ResultatsLabo() {
   const [matrice, setMatrice] = useState<Matrice | null>(null)
   const [milieu, setMilieu] = useState<MilieuAir>('gaz du sol')
@@ -353,7 +252,6 @@ export default function ResultatsLabo() {
 
   const points = useMemo(() => lecture?.points ?? [], [lecture])
   const retenus = useMemo(() => points.filter((p) => !exclus[p.nom]), [points, exclus])
-  const selectionnes = points.filter((p) => selection[p.nom])
   const prelevements = useMemo(
     () => Object.fromEntries(points.map((p) => [p.nom, versPrelevement(saisies[p.nom])])),
     [points, saisies],
@@ -499,54 +397,6 @@ export default function ResultatsLabo() {
     } catch (e) {
       return `${lus.map((x) => x.nom).join(', ')} : ${(e as Error).message}`
     }
-  }
-
-  function modifier(nom: string, champ: Champ, valeur: string) {
-    setSaisies((s) => ({ ...s, [nom]: { ...vide, ...s[nom], [champ]: valeur } }))
-  }
-
-  // Pasting a column (or a block) copied from Excel fills the rows below.
-  // Sampling table, sortable; a pasted column fills the rows as displayed.
-  const triPrelevement = useTri(points, {
-    nom: (p) => p.nom,
-    duree: (p) => prelevements[p.nom]?.duree,
-    debitDebut: (p) => prelevements[p.nom]?.debitDebut,
-    debitFin: (p) => prelevements[p.nom]?.debitFin,
-    debit: (p) => debitMoyen(prelevements[p.nom]),
-    volume: (p) => volumeLitres(prelevements[p.nom]),
-    inclus: (p) => (exclus[p.nom] ? 0 : 1),
-  })
-
-  function coller(e: ClipboardEvent<HTMLInputElement>, ligne: number, champ: Champ) {
-    const texte = e.clipboardData.getData('text')
-    if (!/[\n\t]/.test(texte.trim())) return
-    e.preventDefault()
-    const lignes = texte.replace(/\r/g, '').replace(/\n$/, '').split('\n').map((l) => l.split('\t'))
-    const debut = CHAMPS.findIndex((c) => c.champ === champ)
-    setSaisies((s) => {
-      const suite = { ...s }
-      lignes.forEach((cols, i) => {
-        const p = triPrelevement.tries[ligne + i]
-        if (!p) return
-        cols.forEach((v, j) => {
-          const c = CHAMPS[debut + j]
-          if (c) suite[p.nom] = { ...vide, ...suite[p.nom], [c.champ]: v.trim() }
-        })
-      })
-      return suite
-    })
-  }
-
-  function appliquer(cibles: string[]) {
-    setSaisies((s) => {
-      const suite = { ...s }
-      for (const nom of cibles) {
-        const actuel = { ...vide, ...suite[nom] }
-        for (const { champ } of CHAMPS) if (aAppliquer[champ].trim()) actuel[champ] = aAppliquer[champ].trim()
-        suite[nom] = actuel
-      }
-      return suite
-    })
   }
 
   /** The soil gas quality sheet, when sampling sheets with readings are loaded. */
@@ -919,23 +769,6 @@ export default function ResultatsLabo() {
   }
 
   const avertissement = matrice && lecture ? avertissementMatrice(matrice, lecture) : null
-  const parametresApercu = lecture?.parametres[conversion ? coucheApercu : 'CM'] ?? []
-  const valeurApercu = (pa: Parametre, nom: string): number | null => {
-    const m = lecture?.valeurs[conversion ? coucheApercu : 'CM'][nom]?.[pa.cle]
-    if (!m || m.valeur === null) return null
-    if (!conversion) return m.inferieur ? -1 / (1 + m.valeur) : m.valeur
-    const c = convertir(m, pa, volumeLitres(prelevements[nom] ?? SANS_PRELEVEMENT), unite)
-    return c ? (c.inferieur ? -1 / (1 + c.valeur) : c.valeur) : null
-  }
-  // Sorting by a sample puts its quantified results first, the <LQ after.
-  const triApercu = useTri(parametresApercu, {
-    nom: (pa) => pa.nom,
-    unite: (pa) => pa.unite,
-    guide: (pa) => guides[pa.cle]?.valeur,
-    source: (pa) => guides[pa.cle]?.source,
-    ...Object.fromEntries(retenus.map((p) => [`e:${p.nom}`, (pa: Parametre) => valeurApercu(pa, p.nom)])),
-  })
-  const toutSelectionne = points.length > 0 && selectionnes.length === points.length
 
   // Files handed by the dossier ("Analyser et exporter"): the matrix is set
   // first, then the main campaign, the earlier ones and the sampling sheets.
@@ -1303,114 +1136,18 @@ export default function ResultatsLabo() {
 
               <ExempleConversion lecture={lecture} prelevements={prelevements} unite={unite} />
 
-              <div className="tableau-defile">
-                <table className="tableau">
-                  <thead>
-                    <tr>
-                      <th style={{ width: '2.5rem' }}>
-                        <input
-                          type="checkbox"
-                          checked={toutSelectionne}
-                          aria-label="Sélectionner tous les échantillons"
-                          onChange={(e) => setSelection(Object.fromEntries(points.map((p) => [p.nom, e.target.checked])))}
-                        />
-                      </th>
-                      <EnTete cle="nom" tri={triPrelevement.tri} onTrier={triPrelevement.trier}>
-                        Échantillon
-                      </EnTete>
-                      {CHAMPS.map((c) => (
-                        <EnTete key={c.champ} cle={c.champ} tri={triPrelevement.tri} onTrier={triPrelevement.trier} title={c.aide}>
-                          {c.libelle}
-                        </EnTete>
-                      ))}
-                      <EnTete cle="debit" tri={triPrelevement.tri} onTrier={triPrelevement.trier}>
-                        Débit retenu (L/min)
-                      </EnTete>
-                      <EnTete cle="volume" tri={triPrelevement.tri} onTrier={triPrelevement.trier}>
-                        Volume (L)
-                      </EnTete>
-                      <EnTete cle="volume" tri={triPrelevement.tri} onTrier={triPrelevement.trier}>
-                        Volume (m³)
-                      </EnTete>
-                      <EnTete cle="inclus" tri={triPrelevement.tri} onTrier={triPrelevement.trier}>
-                        Dans le tableau
-                      </EnTete>
-                    </tr>
-                    <tr className="tableau__tous">
-                      <td />
-                      <td>Valeurs à appliquer</td>
-                      {CHAMPS.map((c) => (
-                        <td key={c.champ}>
-                          <input
-                            inputMode="decimal"
-                            value={aAppliquer[c.champ]}
-                            aria-label={`${c.libelle} à appliquer`}
-                            onChange={(e) => setAAppliquer({ ...aAppliquer, [c.champ]: e.target.value })}
-                          />
-                        </td>
-                      ))}
-                      <td colSpan={4}>
-                        <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'nowrap' }}>
-                          <button
-                            type="button"
-                            className="btn btn--petit"
-                            disabled={!selectionnes.length}
-                            onClick={() => appliquer(selectionnes.map((p) => p.nom))}
-                          >
-                            Appliquer à la sélection ({selectionnes.length})
-                          </button>
-                          <button type="button" className="btn btn--petit btn--ghost" onClick={() => appliquer(points.map((p) => p.nom))}>
-                            Appliquer à tous
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {triPrelevement.tries.map((p, i) => {
-                      const pr = prelevements[p.nom]
-                      const debit = debitMoyen(pr)
-                      const vol = volumeLitres(pr)
-                      return (
-                        <tr key={p.nom} className={`${exclus[p.nom] ? 'tableau__exclu' : ''}${selection[p.nom] ? ' tableau__selection' : ''}`}>
-                          <td style={{ textAlign: 'center' }}>
-                            <input
-                              type="checkbox"
-                              checked={!!selection[p.nom]}
-                              aria-label={`Sélectionner ${p.nom}`}
-                              onChange={(e) => setSelection({ ...selection, [p.nom]: e.target.checked })}
-                            />
-                          </td>
-                          <th scope="row">{p.nom}</th>
-                          {CHAMPS.map((c) => (
-                            <td key={c.champ}>
-                              <input
-                                inputMode="decimal"
-                                value={saisies[p.nom]?.[c.champ] ?? ''}
-                                aria-label={`${c.libelle} — ${p.nom}`}
-                                aria-invalid={!!saisies[p.nom]?.[c.champ] && lireNombre(saisies[p.nom][c.champ]) === null}
-                                onChange={(e) => modifier(p.nom, c.champ, e.target.value)}
-                                onPaste={(e) => coller(e, i, c.champ)}
-                              />
-                            </td>
-                          ))}
-                          <td className="tableau__calcule">{debit === null ? '—' : fr(debit, 3)}</td>
-                          <td className="tableau__calcule">{vol === null ? '—' : fr(vol, 1)}</td>
-                          <td className="tableau__calcule">{vol === null ? '—' : fr(vol / 1000, 4)}</td>
-                          <td style={{ textAlign: 'center' }}>
-                            <input
-                              type="checkbox"
-                              checked={!exclus[p.nom]}
-                              aria-label={`Inclure ${p.nom} dans le tableau`}
-                              onChange={(e) => setExclus({ ...exclus, [p.nom]: !e.target.checked })}
-                            />
-                          </td>
-                        </tr>
-                      )
-                    })}
-                  </tbody>
-                </table>
-              </div>
+              <TableauPrelevements
+                points={points}
+                prelevements={prelevements}
+                saisies={saisies}
+                setSaisies={setSaisies}
+                exclus={exclus}
+                setExclus={setExclus}
+                selection={selection}
+                setSelection={setSelection}
+                aAppliquer={aAppliquer}
+                setAAppliquer={setAAppliquer}
+              />
               </Volet>
             )}
 
@@ -1544,172 +1281,24 @@ export default function ResultatsLabo() {
               ouvert={ouverts.has('tableau')}
               onBasculer={() => basculer('tableau')}
             >
-            {famillesSansValeur.length > 0 && (
-              <div className="card" style={{ margin: '1.25rem 0', maxWidth: '52rem' }}>
-                <strong>Valeurs à renseigner par famille</strong>
-                <p style={{ margin: '0.35rem 0 0.9rem', fontSize: '0.85rem', color: 'var(--color-muted)' }}>
-                  Ces composés n'ont pas de valeur guide ERM publiée ; pour les COHV, CAV et HAP, la valeur retenue dépend de
-                  l'usage du site (exemples indiqués à droite). Une valeur
-                  saisie ici s'applique à tous les composés de la famille sans valeur guide ; une saisie composé par composé dans le
-                  tableau reste prioritaire.
-                </p>
-                <div style={{ display: 'grid', gap: '0.6rem' }}>
-                  {famillesSansValeur.map((f) => (
-                    <label key={f.famille} className="famille-valeur">
-                      <span>
-                        <strong>{f.famille}</strong>
-                        <small>
-                          {f.manquants.length} composé{f.manquants.length > 1 ? 's' : ''} : {f.manquants.slice(0, 6).join(', ')}
-                          {f.manquants.length > 6 ? '…' : ''}
-                        </small>
-                      </span>
-                      <span className="famille-valeur__saisie">
-                        <input
-                          inputMode="decimal"
-                          value={parFamille[f.famille] ?? ''}
-                          placeholder="-"
-                          aria-label={`Valeur guide pour la famille ${f.famille}`}
-                          aria-invalid={!!parFamille[f.famille] && lireNombre(parFamille[f.famille]) === null}
-                          onChange={(e) => setParFamille({ ...parFamille, [f.famille]: e.target.value })}
-                        />
-                        <span>{f.unite}</span>
-                        {exempleFamille(f.famille) && <span className="famille-valeur__exemple">{exempleFamille(f.famille)}</span>}
-                      </span>
-                    </label>
-                  ))}
-                </div>
-              </div>
-            )}
-            {conversion && lecture.coucheControle && (
-              <div role="tablist" style={{ display: 'flex', gap: '0.5rem', marginBottom: '1rem' }}>
-                {(['CM', 'CC'] as const).map((c) => (
-                  <button
-                    key={c}
-                    role="tab"
-                    type="button"
-                    aria-selected={coucheApercu === c}
-                    className={`btn btn--petit${coucheApercu === c ? '' : ' btn--ghost'}`}
-                    onClick={() => setCoucheApercu(c)}
-                  >
-                    {c === 'CM' ? 'Couche de mesure' : 'Couche de contrôle'}
-                  </button>
-                ))}
-              </div>
-            )}
-
-            <div className="tableau-defile">
-              <table className="tableau tableau--resultats">
-                <thead>
-                  <tr>
-                    <EnTete cle="nom" tri={triApercu.tri} onTrier={triApercu.trier} rowSpan={conversion ? 2 : 1}>
-                      Composé
-                    </EnTete>
-                    {!conversion && (
-                      <EnTete cle="unite" tri={triApercu.tri} onTrier={triApercu.trier}>
-                        Unité
-                      </EnTete>
-                    )}
-                    {!sansReference && (
-                      <>
-                        <EnTete cle="guide" tri={triApercu.tri} onTrier={triApercu.trier} rowSpan={conversion ? 2 : 1}>
-                          {conversion ? `Valeur repère ${repere.toUpperCase()} (${unite})` : 'Valeur de comparaison'}
-                        </EnTete>
-                        <EnTete cle="source" tri={triApercu.tri} onTrier={triApercu.trier} rowSpan={conversion ? 2 : 1}>
-                          Source
-                        </EnTete>
-                      </>
-                    )}
-                    {retenus.map((p) => (
-                      <EnTete key={p.nom} cle={`e:${p.nom}`} tri={triApercu.tri} onTrier={triApercu.trier} colSpan={conversion ? 2 : 1}>
-                        {p.nom}
-                      </EnTete>
-                    ))}
-                  </tr>
-                  {matrice === 'sol' && retenus.some((p) => lireProfondeur(p.nom)) && (
-                    <tr>
-                      <th colSpan={sansReference ? 2 : 4}>Profondeur (m)</th>
-                      {retenus.map((p) => {
-                        const z = lireProfondeur(p.nom)
-                        return <th key={p.nom}>{z ? libelleProfondeur(z) : '-'}</th>
-                      })}
-                    </tr>
-                  )}
-                  {conversion && (
-                    <tr>
-                      {retenus.map((p) => (
-                        <UnitesPoint key={p.nom} unite={unite} uniteBrute={parametresApercu[0]?.unite ?? 'µg/support'} />
-                      ))}
-                    </tr>
-                  )}
-                </thead>
-                <tbody>
-                  {triApercu.tries.map((pa, i) => (
-                    <LigneFamille
-                      key={pa.cle}
-                      afficher={!triApercu.tri && (i === 0 || triApercu.tries[i - 1].famille !== pa.famille)}
-                      famille={pa.famille}
-                      colonnes={(conversion ? 1 : 2) + (sansReference ? 0 : 2) + (conversion ? 2 : 1) * retenus.length}
-                    >
-                      <tr>
-                        <th scope="row" style={{ fontStyle: pa.somme ? 'italic' : undefined, textAlign: pa.somme ? 'right' : undefined }}>
-                          {pa.nom}
-                        </th>
-                        {!conversion && <td>{pa.unite}</td>}
-                        {!sansReference && (
-                          <CelluleGuide
-                            parametre={pa}
-                            guide={guides[pa.cle]}
-                            saisie={surcharges[pa.cle]}
-                            onChange={(v) => setSurcharges({ ...surcharges, [pa.cle]: v })}
-                          />
-                        )}
-                        {retenus.map((p) => {
-                          const m = lecture.valeurs[conversion ? coucheApercu : 'CM'][p.nom]?.[pa.cle]
-                          const g = guides[pa.cle]
-                          if (!conversion) {
-                            const depasse = !!m && !m.inferieur && m.valeur !== null && !!g && m.valeur > g.valeur
-                            const lqSup = !!m && m.inferieur && m.valeur !== null && !!g && m.valeur > g.valeur
-                            return (
-                              <td
-                                key={p.nom}
-                                className={m?.inferieur ? `tableau__lq${lqSup ? ' tableau__lq-sup' : ''}` : depasse ? 'tableau__depasse' : undefined}
-                                title={lqSup ? 'Limite de quantification supérieure à la valeur de comparaison' : undefined}
-                              >
-                                {m ? virgule(m.brut) : '-'}
-                              </td>
-                            )
-                          }
-                          const c = convertir(m, pa, volumeLitres(prelevements[p.nom] ?? SANS_PRELEVEMENT), unite)
-                          const depasse = !!c && !c.inferieur && !!g && c.valeur > g.valeur
-                          const lqSup = !!c && c.inferieur && !!g && c.valeur > g.valeur
-                          return (
-                            <ValeursPoint
-                              key={p.nom}
-                              brut={m ? virgule(m.brut) : '-'}
-                              lq={!!m?.inferieur}
-                              conc={formatConcentration(c)}
-                              depasse={depasse}
-                              lqSup={lqSup}
-                            />
-                          )
-                        })}
-                      </tr>
-                    </LigneFamille>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-
-            <p className="legende-apercu">
-              <span className="tableau__lq">&lt;0,10</span> inférieur à la LQ
-              {!sansReference && (
-                <>
-                  {' '}
-                  · <span className="tableau__depasse">12</span> supérieur à la valeur de comparaison ·{' '}
-                  <span className="tableau__lq tableau__lq-sup">&lt;20</span> LQ supérieure à la valeur de comparaison
-                </>
-              )}
-            </p>
+            <ApercuResultats
+              lecture={lecture}
+              matrice={matrice}
+              retenus={retenus}
+              conversion={conversion}
+              prelevements={prelevements}
+              unite={unite}
+              repere={repere}
+              sansReference={sansReference}
+              guides={guides}
+              surcharges={surcharges}
+              setSurcharges={setSurcharges}
+              parFamille={parFamille}
+              setParFamille={setParFamille}
+              famillesSansValeur={famillesSansValeur}
+              coucheApercu={coucheApercu}
+              setCoucheApercu={setCoucheApercu}
+            />
             </Volet>
 
             <Volet
@@ -1824,177 +1413,4 @@ function resumeNappe(rp: RapportNappe): string {
     return st.length && st.every((x) => x === 'stable')
   }).length
   return `${[...n.entries()].map(([e, k]) => `${k} ${e}`).join(' · ')} — purges stabilisées : ${stables}/${fiches.length}`
-}
-
-/** Drop zone for the sampling sheets of the campaign (soil gas or groundwater). */
-function DepotFiches({
-  matrice,
-  chargement,
-  noms,
-  resume,
-  erreur,
-  onFichiers,
-  onRetirer,
-}: {
-  matrice: Matrice
-  chargement: boolean
-  noms: string[]
-  resume: string | null | undefined
-  erreur: string | null
-  onFichiers: (f: File[]) => void
-  onRetirer: () => void
-}) {
-  const input = useRef<HTMLInputElement>(null)
-  const [survol, setSurvol] = useState(false)
-  return (
-    <div
-      className={`depot depot--fiches${survol ? ' depot--survol' : ''}`}
-      onDragOver={(e) => {
-        e.preventDefault()
-        setSurvol(true)
-      }}
-      onDragLeave={() => setSurvol(false)}
-      onDrop={(e) => {
-        e.preventDefault()
-        setSurvol(false)
-        onFichiers([...e.dataTransfer.files])
-      }}
-    >
-      <input
-        ref={input}
-        type="file"
-        multiple
-        accept=".xlsx,.xlsm,.xls"
-        style={{ display: 'none' }}
-        onChange={(e) => {
-          onFichiers([...(e.target.files ?? [])])
-          e.target.value = ''
-        }}
-      />
-      <p style={{ margin: 0, fontWeight: 600 }}>{chargement ? 'Lecture des fiches…' : 'Fiches de prélèvement (facultatif)'}</p>
-      <p style={{ margin: '0.25rem 0 0.75rem', fontSize: '0.88rem', color: 'var(--color-muted)' }}>
-        {matrice === 'air'
-          ? 'Le classeur des fiches de gaz du sol (une fiche par onglet) : durées et débits de prélèvement, et qualité du gaz capté (O₂, CO₂, H₂S, LIE, PID).'
-          : 'Le classeur des fiches de prélèvement (une fiche par onglet) : conditions physico-chimiques de la nappe, qualité des purges, atténuation naturelle.'}
-      </p>
-      {noms.length > 0 && (
-        <p style={{ margin: '0 0 0.75rem', fontSize: '0.88rem' }}>
-          <strong>{noms.join(', ')}</strong>
-          {resume ? ` — ${resume}` : ''}
-        </p>
-      )}
-      <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-        <button type="button" className="btn btn--petit" onClick={() => input.current?.click()} disabled={chargement}>
-          {noms.length ? 'Ajouter des fiches' : 'Choisir les fiches'}
-        </button>
-        {noms.length > 0 && (
-          <button type="button" className="btn btn--petit btn--ghost" onClick={onRetirer}>
-            Retirer les fiches
-          </button>
-        )}
-      </div>
-      {erreur && (
-        <p role="alert" className="alerte">
-          {erreur}
-        </p>
-      )}
-    </div>
-  )
-}
-
-/** One Excel file of the export section. */
-function FichierExport({
-  teinte,
-  titre,
-  nom,
-  description,
-  enCours,
-  desactive,
-  onTelecharger,
-}: {
-  teinte: TeinteVolet
-  titre: string
-  nom: string
-  description: string
-  enCours: boolean
-  desactive: boolean
-  onTelecharger: () => void
-}) {
-  return (
-    <div className={`fichier-export volet--${teinte}`}>
-      <strong>{titre}</strong>
-      <span className="fichier-export__nom">{nom}</span>
-      <p>{description}</p>
-      <button type="button" className="btn btn--petit" onClick={onTelecharger} disabled={desactive}>
-        {enCours ? 'Préparation…' : 'Télécharger'}
-      </button>
-    </div>
-  )
-}
-
-function CelluleGuide({
-  parametre,
-  guide,
-  saisie,
-  onChange,
-}: {
-  parametre: Parametre
-  guide: { valeur: number; source: string } | null | undefined
-  saisie: string | undefined
-  onChange: (v: string) => void
-}) {
-  const auto = saisie === undefined || saisie.trim() === ''
-  return (
-    <>
-      <td>
-        <input
-          className="tableau__guide"
-          inputMode="decimal"
-          value={saisie ?? ''}
-          placeholder={guide ? fr(guide.valeur, 6) : '-'}
-          aria-label={`Valeur guide — ${parametre.nom}`}
-          onChange={(e) => onChange(e.target.value)}
-        />
-      </td>
-      <td className="tableau__calcule" style={{ textAlign: 'center' }}>
-        {auto ? (guide?.source ?? '-') : guide ? 'Saisie' : '-'}
-      </td>
-    </>
-  )
-}
-
-function UnitesPoint({ unite, uniteBrute }: { unite: UniteSortie; uniteBrute: string }) {
-  return (
-    <>
-      <th className="tableau__unite">{uniteBrute.replace(/\s+/g, '')}</th>
-      <th className="tableau__unite tableau__conc">{unite}</th>
-    </>
-  )
-}
-
-function ValeursPoint({ brut, lq, conc, depasse, lqSup }: { brut: string; lq: boolean; conc: string; depasse: boolean; lqSup: boolean }) {
-  return (
-    <>
-      <td className={lq ? 'tableau__lq' : undefined}>{brut}</td>
-      <td
-        className={`tableau__conc${lq ? ` tableau__lq${lqSup ? ' tableau__lq-sup' : ''}` : depasse ? ' tableau__depasse' : ''}`}
-        title={lqSup ? 'Limite de quantification supérieure à la valeur de comparaison' : undefined}
-      >
-        {conc}
-      </td>
-    </>
-  )
-}
-
-function LigneFamille({ afficher, famille, colonnes, children }: { afficher: boolean; famille: string; colonnes: number; children: ReactNode }) {
-  return (
-    <>
-      {afficher && famille && (
-        <tr className="tableau__famille">
-          <td colSpan={colonnes}>{famille}</td>
-        </tr>
-      )}
-      {children}
-    </>
-  )
 }
