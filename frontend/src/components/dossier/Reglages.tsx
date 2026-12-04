@@ -17,7 +17,7 @@ export default function Reglages({ reglages, ouvrages }: { reglages: ReglagesDos
   return (
     <div className="dos-reglages">
       <p className="dos-note">
-        Réglés une fois pour le dossier, repris par les livrables de campagne, la fiche des ouvrages et les outils ouverts depuis « Analyser et exporter ».
+        Réglés une fois pour le dossier, repris par les livrables de campagne, la fiche des ouvrages, Résultats labo et le modèle 3D ; un changement fait dans Résultats labo revient ici.
         {enregistre && <strong> Enregistré.</strong>}
       </p>
       <section className="dos-carte">

@@ -19,7 +19,11 @@ L'accueil propose deux entrées :
 
 - **Travailler dans un dossier** : toutes les données d'un site au même
   endroit, rangées par campagne, reprises par les analyses, les exports et
-  le modèle 3D (page `/dossier`, `frontend/src/pages/Dossier.tsx`).
+  le modèle 3D (page `/dossier`, `frontend/src/pages/Dossier.tsx`). Le
+  dossier ouvert y montre où en est l'étude, étape par étape (Préparer,
+  Investiguer, Interpréter, Synthétiser, Vérifier), d'après ce qu'il
+  contient, avec l'outil qui fait avancer chaque étape
+  (`lib/dossier/parcours.ts`, `components/dossier/Parcours.tsx`).
 - **Outil à la volée** : un fichier, un résultat, rien n'est enregistré,
   même si un dossier est ouvert dans l'onglet. Le bandeau l'indique
   (« À la volée ») et propose **Ajouter au dossier…** : les fichiers
@@ -126,8 +130,11 @@ L'accueil propose deux entrées :
   sont pas contrôlés.
 - **Réglages** (`reglages` de `dossier.json`) : métaux des sols sur / hors
   site, valeurs repères de l'air, début du titre et sous-titre des tableaux,
-  ouvrages de référence amont. Repris par les livrables, la fiche ouvrage et
-  Résultats labo ouvert depuis le dossier.
+  ouvrages de référence amont. Repris par les livrables, la fiche ouvrage,
+  Résultats labo et le modèle 3D (valeurs de comparaison des sols et des gaz
+  du sol) dès qu'un dossier est ouvert (`lib/dossier/reglages.ts`) ; le
+  choix des valeurs de comparaison fait dans Résultats labo est enregistré
+  dans les réglages. Un outil utilisé à la volée garde ses propres choix.
 - **Préparer les livrables** (détail d'une campagne, `lib/dossier/livrables.ts`) :
   le tableau de résultats de chaque matrice (eaux, sols, gaz du sol en
   µg/m³), mis en forme et comparé aux valeurs guides comme dans Résultats

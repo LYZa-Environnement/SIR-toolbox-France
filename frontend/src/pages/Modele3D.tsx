@@ -46,7 +46,8 @@ import { CLASSES_LITHO } from '../lib/modele3d/lithologie'
 import { couchesDuTexte, isolignes, limitesCoursDEau, nappeCampagne, nappeForation, nappeNiveaux, niveauxIsolignes, panache, pointsSol, predicatEmprise, relevesSansCampagne, type Representation } from '../lib/modele3d/modele'
 import type { Source } from '../lib/modele3d/types'
 import { compterUsages, ORDRE_USAGES, USAGES } from '../lib/modele3d/usages'
-import { valeurGuideEn } from '../lib/resultats/guides'
+import { valeurGuideEn, type OptionsGuides } from '../lib/resultats/guides'
+import { optionsGuidesDossier } from '../lib/dossier/reglages'
 import { LectureImpossible } from '../lib/resultats/parse'
 import { CLASSES, reference } from '../lib/suivi/analyse'
 import { formatDate } from '../lib/suivi/dates'
@@ -75,11 +76,11 @@ const lireNombre = (s: string) => {
 const AUCUN_POINT: PointDossier[] = []
 const pluriel = (n: number, mot: string) => `${n} ${mot}${n > 1 ? 's' : ''}`
 
-/** Soil guide values (ERM, sur site) by soil parameter key. */
-function guidesSol(parametres: { cle: string; nom: string; cas: string; unite: string; famille: string }[]) {
+/** Soil guide values (ERM, metals as the dossier's settings say) by soil parameter key. */
+function guidesSol(parametres: { cle: string; nom: string; cas: string; unite: string; famille: string }[], options: OptionsGuides) {
   const m = new Map<string, { valeur: number; source: string }>()
   for (const p of parametres) {
-    const g = valeurGuideEn('sol', { cle: p.cle, famille: p.famille, nom: p.nom, cas: p.cas, unite: p.unite, versMicrogrammes: 1, somme: false }, { metaux: 'sur site', repere: 'r1' }, p.unite)
+    const g = valeurGuideEn('sol', { cle: p.cle, famille: p.famille, nom: p.nom, cas: p.cas, unite: p.unite, versMicrogrammes: 1, somme: false }, options, p.unite)
     if (g) m.set(p.cle, g)
   }
   return m
@@ -534,7 +535,9 @@ export default function Modele3D() {
 
   // ---- Soils and gas -----------------------------------------------------------------------
   const parametresSol = useMemo(() => donnees?.parametresSol ?? [], [donnees])
-  const guides = useMemo(() => guidesSol(parametresSol), [parametresSol])
+  // Comparison values as the dossier's settings say (metals on or off site, air reference level).
+  const { metaux, repere } = optionsGuidesDossier()
+  const guides = useMemo(() => guidesSol(parametresSol, { metaux, repere }), [parametresSol, metaux, repere])
   const parametreAuto = useMemo(() => {
     if (!modele || !parametresSol.length) return null
     let meilleur = parametresSol[0].cle
@@ -571,11 +574,11 @@ export default function Modele3D() {
   const guidesGaz = useMemo(() => {
     const m = new Map<string, number>()
     for (const p of parametresGaz) {
-      const g = valeurGuideEn('air', { cle: p.cle, famille: p.famille, nom: p.nom, cas: p.cas, unite: p.unite, versMicrogrammes: 1, somme: false }, { metaux: 'sur site', repere: 'r1' }, p.unite)
+      const g = valeurGuideEn('air', { cle: p.cle, famille: p.famille, nom: p.nom, cas: p.cas, unite: p.unite, versMicrogrammes: 1, somme: false }, { metaux, repere }, p.unite)
       if (g) m.set(p.cle, g.valeur)
     }
     return m
-  }, [parametresGaz])
+  }, [parametresGaz, metaux, repere])
   const gazAuto = useMemo(() => {
     let meilleur: string | null = null
     let max = -1

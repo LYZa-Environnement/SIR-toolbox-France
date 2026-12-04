@@ -51,6 +51,7 @@ import {
 } from '../lib/resultats/guides'
 import { LectureImpossible, type Couche, type Lecture } from '../lib/resultats/parse'
 import Chapo from '../components/Chapo'
+import { enregistrerReglages, optionsGuidesDossier, reglagesDossier } from '../lib/dossier/reglages'
 import TableauPrelevements from '../components/resultats/TableauPrelevements'
 import ApercuResultats from '../components/resultats/ApercuResultats'
 import DepotFiches from '../components/resultats/DepotFiches'
@@ -100,8 +101,10 @@ export default function ResultatsLabo() {
   const [horsSortie, setHorsSortie] = useState<Record<string, boolean>>({})
   const [aAppliquer, setAAppliquer] = useState<Saisie>(vide)
   const [unite, setUnite] = useState<UniteSortie>('µg/m³')
-  const [metaux, setMetaux] = useState<ContexteMetaux>('sur site')
-  const [repere, setRepere] = useState<Repere>('r1')
+  // In a dossier, the comparison values of its settings (Réglages); a change here goes back to them.
+  const [metaux, setMetaux] = useState<ContexteMetaux>(() => optionsGuidesDossier().metaux)
+  const [repere, setRepere] = useState<Repere>(() => optionsGuidesDossier().repere)
+  const [reglageEnregistre, setReglageEnregistre] = useState(false)
   /** Groundwater: what the sampling sheets and the lab tell of the aquifer. */
   const [rapportNappe, setRapportNappe] = useState<RapportNappe | null>(null)
   /** No reference values at all: the table without comparison. */
@@ -132,7 +135,7 @@ export default function ResultatsLabo() {
   // (canisters, Radiello…) are used as they are.
   const conversion = matrice === 'air' && lecture?.mode !== 'concentration'
   const libelle = matrice ? libelleMatrice(matrice, milieu) : ''
-  const titreParDefaut = `Tableau X - Résultats dans ${dansLa(libelle)}`
+  const titreParDefaut = `${reglagesDossier()?.prefixeTitre?.trim() || 'Tableau X -'} Résultats dans ${dansLa(libelle)}`
   const options: OptionsGuides = { metaux, repere }
 
   function choisirMatrice(m: Matrice) {
@@ -685,8 +688,10 @@ export default function ResultatsLabo() {
       setExclus(d.exclus)
       setHorsSortie(d.horsSortie ?? {})
       setUnite(d.unite)
-      setMetaux(d.metaux)
-      setRepere(d.repere)
+      // The dossier's settings win over the ones saved with the tool: they may have changed since.
+      const r = reglagesDossier()
+      setMetaux(r?.metaux ?? d.metaux)
+      setRepere(r?.repere ?? d.repere)
       setSansReference(d.sansReference)
       setSurcharges(d.surcharges)
       setParFamille(d.parFamille)
@@ -1004,6 +1009,9 @@ export default function ResultatsLabo() {
                     setSansReference(v === 'aucune')
                     if (matrice === 'sol' && v !== 'aucune') setMetaux(v as ContexteMetaux)
                     if (matrice === 'air' && v !== 'aucune') setRepere(v as Repere)
+                    const reglage = matrice === 'sol' && v !== 'aucune' ? { metaux: v as ContexteMetaux } : matrice === 'air' && v !== 'aucune' ? { repere: v as Repere } : null
+                    setReglageEnregistre(false)
+                    if (reglage) void enregistrerReglages(reglage).then(setReglageEnregistre).catch(() => undefined)
                   }}
                 >
                   {matrice === 'eau' && <option value="erm">Valeurs indicatives ERM — eaux souterraines</option>}
@@ -1028,6 +1036,9 @@ export default function ResultatsLabo() {
               {sansReference
                 ? "Résultats restitués sans comparaison : pas de colonne de valeur de comparaison, pas d'onglet « Valeurs guides ERM » dans l'export."
                 : "Les valeurs de comparaison sont retrouvées par n° CAS ou par nom. Chacune peut être corrigée dans le tableau ci-dessous : une valeur saisie remplace la valeur ERM (« - » pour n'en retenir aucune)."}
+              {reglagesDossier() && matrice !== 'eau' && !sansReference && (
+                <> {reglageEnregistre ? 'Choix enregistré dans les réglages du dossier, ' : 'Choix des réglages du dossier, '}repris par la fiche des ouvrages, les livrables et le modèle 3D.</>
+              )}
             </p>
 
             <div className="tuiles">
