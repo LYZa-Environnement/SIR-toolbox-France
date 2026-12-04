@@ -10,6 +10,7 @@ import Frise, { type Etape } from '../components/modele3d/Frise'
 import Legende from '../components/modele3d/Legende'
 import Conditions from '../components/modele3d/Conditions'
 import CoupeSaisie from '../components/modele3d/CoupeSaisie'
+import EchelleCouleurs from '../components/modele3d/EchelleCouleurs'
 import DiagnosticPanache3D from '../components/modele3d/DiagnosticPanache3D'
 import MethodeLimites from '../components/modele3d/Methode'
 import { dansRampe, divergente, RAMPE_INCERTITUDE, RAMPE_PID } from '../components/modele3d/palettes'
@@ -29,12 +30,12 @@ import { chargerCibles, type Cibles } from '../lib/modele3d/cibles'
 import { centreBatiment, centrePoints, positionHydraulique, schemaConceptuel, schemaSvg } from '../lib/modele3d/conceptuel'
 import type { Systeme } from '../lib/modele3d/coordonnees'
 import { bordPanache, couleursZones, familleDe, LIBELLES_ZONAGE, lectureZones, recoupement, zonesNappe, type ModeZonage } from '../lib/modele3d/conditions'
-import { couleurChamp, couleurValeur, etendue, type Echelle } from '../lib/modele3d/couleurs'
+import { couleurChamp, couleurValeur, etendue, type Echelle, type Palier } from '../lib/modele3d/couleurs'
 import { lireSourcesDossier } from '../lib/modele3d/dossier'
 import { arreterDiagnostic, demarrerDiagnostic, etape as mesurer, etapeAsync, noter } from '../lib/diagnostic'
 import { lire as lireAuLoin } from '../lib/lecture/lire'
 import type { Base } from '../lib/suivi/modele'
-import { CLASSES_PANACHE3D, EXTRAPOLE, LIBELLES_ORIGINE_PROFONDEUR, MARGE_VERTICALE, LIBELLES_STATUT_3D, seuilClasse, type LigneBilan3D, type Panache3D } from '../lib/modele3d/panache3d'
+import { EXTRAPOLE, styleClasse3D, LIBELLES_ORIGINE_PROFONDEUR, MARGE_VERTICALE, LIBELLES_STATUT_3D, seuilClasse, type LigneBilan3D, type Panache3D } from '../lib/modele3d/panache3d'
 import type { Proposition } from '../lib/modele3d/delimitation'
 import { aquifereDe, HYDRO_DEFAUT, hypothesesDe, masqueAquifere, RAPPORT_ANISOTROPIE, type ReglagesHydro } from '../lib/modele3d/hydrogeologie'
 import { exemple } from '../lib/modele3d/exemple'
@@ -125,6 +126,8 @@ interface Reglages {
   voisinsEnVolume: boolean
   /** Items of the conceptual model kept or set aside by the user. */
   schema: Record<string, boolean>
+  /** Colour scales of the groundwater set by hand, by compound key (absent: automatic). */
+  echellesEaux: Record<string, Palier[]>
 }
 
 const COUCHES_DEFAUT: Couches = {
@@ -190,6 +193,7 @@ const REGLAGES_DEFAUT: Reglages = {
   valeursSurvol: false,
   voisinsEnVolume: true,
   schema: {},
+  echellesEaux: {},
 }
 
 const LIBELLES_COUCHES: [NomCouche, string][] = [
@@ -545,11 +549,21 @@ export default function Modele3D() {
   const compose = base?.composes.find((c) => c.cle === cleCompose) ?? null
   // Memoised: a new object at each render would start the calculations that depend on it again, endlessly.
   const refEaux = useMemo(() => (compose && corrections ? reference(compose, corrections) : null), [compose, corrections])
+  // The scale set by hand for this compound, if any.
+  const paliersEaux = (compose && reglages.echellesEaux?.[compose.cle]) || null
   const echelleEaux = useMemo<Echelle | null>(() => {
     if (!compose || !base) return null
     const lineaire = !!compose.terrain
-    return { reference: lineaire ? null : (refEaux?.valeur ?? null), lineaire, ...etendue(base.resultats.filter((r) => r.compose === compose.cle && !r.exclu), lineaire) }
-  }, [compose, base, refEaux])
+    return { reference: lineaire ? null : (refEaux?.valeur ?? null), lineaire, paliers: paliersEaux, ...etendue(base.resultats.filter((r) => r.compose === compose.cle && !r.exclu), lineaire) }
+  }, [compose, base, refEaux, paliersEaux])
+  const reglerPaliers = (x: Palier[] | null) => {
+    if (!compose) return
+    const cle = compose.cle
+    setReglages((r) => {
+      const { [cle]: _ancien, ...autres } = r.echellesEaux ?? {}
+      return { ...r, echellesEaux: x ? { ...autres, [cle]: x } : autres }
+    })
+  }
   const argsTendances = useMemo(() => (base && corrections && base.campagnes.length >= 2 ? ([base, corrections] as const) : null), [base, corrections])
   const tendances = useCalcul('tendances', argsTendances).resultat ?? RIEN
 
@@ -626,15 +640,19 @@ export default function Modele3D() {
     const jusqua = etape?.date ? base.campagnes.filter((c) => c.date <= etape.date) : []
     return (jusqua.at(-1) ?? base.campagnes[0]).id
   }, [campagne, base, etape])
+  // Only the bounds go to the calculation: a colour changed does not compute the plume again.
+  const cleBornes = paliersEaux ? paliersEaux.map((x) => x.min).join('|') : ''
+  const bornes3d = useMemo(() => (cleBornes ? cleBornes.split('|').map(Number) : null), [cleBornes])
   const argsPanache3d = useMemo(
     () =>
       modele && base && donnees && compose && !compose.terrain && campagnePanache3d && reglages.panacheVolume
-        ? ([modele, base, donnees.profondeursEaux, compose.cle, campagnePanache3d, refEaux?.valeur ?? null, nappe?.grille ?? null, reglages.anisotropieVerticale, donnees.placements, donnees.fichesEaux] as const)
+        ? ([modele, base, donnees.profondeursEaux, compose.cle, campagnePanache3d, refEaux?.valeur ?? null, nappe?.grille ?? null, reglages.anisotropieVerticale, donnees.placements, donnees.fichesEaux, bornes3d] as const)
         : null,
-    [modele, base, donnees, compose, campagnePanache3d, reglages.panacheVolume, refEaux, nappe, reglages.anisotropieVerticale],
+    [modele, base, donnees, compose, campagnePanache3d, reglages.panacheVolume, refEaux, nappe, reglages.anisotropieVerticale, bornes3d],
   )
   const calculPanache3d = useCalcul('calculerPanache3D', argsPanache3d)
-  const panache3d = argsPanache3d ? (calculPanache3d.resultat ?? null) : null
+  const panache3dCalcule = argsPanache3d ? (calculPanache3d.resultat ?? null) : null
+  const panache3d = useMemo(() => (panache3dCalcule?.bornes && paliersEaux ? { ...panache3dCalcule, paliers: paliersEaux } : panache3dCalcule), [panache3dCalcule, paliersEaux])
   // The verdict at every campaign, each with its own flow: when the plume opened or closed.
   const argsVerdicts = useMemo(
     () =>
@@ -996,7 +1014,7 @@ export default function Modele3D() {
       if (s.type === 'enveloppe') return parametreSol && seuil ? `${parametreSol.nom} ≥ ${fr(seuil)} ${parametreSol.unite} (interpolé)` : ''
       if (s.type === 'panache3d') {
         const bas = panache3d ? seuilClasse(panache3d, s.niveau) : null
-        return compose && bas !== null ? `${compose.nom} ≥ ${fr(bas)} ${compose.unite} à ${fr(s.z)} m${modele?.relatif ? '' : ' NGF'} (panache en volume : ${CLASSES_PANACHE3D[s.niveau - 1]?.nom})` : ''
+        return compose && bas !== null ? `${compose.nom} ≥ ${fr(bas)} ${compose.unite} à ${fr(s.z)} m${modele?.relatif ? '' : ' NGF'} (panache en volume : ${styleClasse3D(panache3d, s.niveau).nom})` : ''
       }
       if (s.type === 'prelevement3d') {
         const pt = panache3d?.points[s.index]
@@ -1573,6 +1591,17 @@ export default function Modele3D() {
                                       : 'Pas de valeur de comparaison : échelle des concentrations mesurées (logarithmique).'}
                                   {pan?.validation && !compose.terrain ? ` Validation croisée du panache : facteur ×/÷ ${fr(10 ** pan.validation.rmse, 2)} en moyenne.` : ''}
                                 </p>
+                                {!compose.terrain && echelleEaux && (
+                                  <EchelleCouleurs
+                                    paliers={paliersEaux}
+                                    surChange={reglerPaliers}
+                                    valeur={refEaux?.valeur ?? null}
+                                    source={panache3dCalcule?.source?.seuil ?? null}
+                                    min={echelleEaux.min}
+                                    max={echelleEaux.max}
+                                    unite={compose.unite}
+                                  />
+                                )}
                                 {!compose.terrain && (
                                   <div className="m3d-panache3d">
                                     <label className="st-coche">
@@ -1606,9 +1635,15 @@ export default function Modele3D() {
                                             <p className="st-note">
                                               {panache3d.blocs
                                                 ? <>
-                                                    Volume d’aquifère au-dessus de {fr(panache3d.seuil)} {compose.unite} : <strong>{fr(panache3d.volume)} m³</strong>. Couleurs du dixième de la valeur (étendue élargie, très clair) à
-                                                    cent fois la valeur, puis la source potentielle en foncé
-                                                    {panache3d.source ? ` (au moins ${fr(panache3d.source.seuil)} ${compose.unite}, autour du maximum mesuré : ${fr(panache3d.source.max)} ${compose.unite} à ${panache3d.source.ouvrage}, ${panache3d.source.profondeur})` : ''}.{' '}
+                                                    Volume d’aquifère au-dessus de {fr(panache3d.seuil)} {compose.unite} : <strong>{fr(panache3d.volume)} m³</strong>.{' '}
+                                                    {panache3d.bornes ? (
+                                                      <>Couleurs des {panache3d.bornes.length} paliers réglés à la main. </>
+                                                    ) : (
+                                                      <>
+                                                        Couleurs du dixième de la valeur (étendue élargie, très clair) à cent fois la valeur, puis la source potentielle en foncé
+                                                        {panache3d.source ? ` (au moins ${fr(panache3d.source.seuil)} ${compose.unite}, autour du maximum mesuré : ${fr(panache3d.source.max)} ${compose.unite} à ${panache3d.source.ouvrage}, ${panache3d.source.profondeur})` : ''}.{' '}
+                                                      </>
+                                                    )}
                                                   </>
                                                 : `Aucun bloc au-dessus de ${panache3d.seuil ? `${fr(panache3d.seuil)} ${compose.unite}` : 'la valeur de comparaison'} entre les profondeurs prélevées à cette date. `}
                                               {(panache3d.volumes?.[EXTRAPOLE] ?? 0) > 0 && (
@@ -1878,7 +1913,7 @@ export default function Modele3D() {
                             ))}
                           </ul>
                         </fieldset>
-                        <button type="button" className="btn btn--ghost btn--petit" onClick={() => setReglages((r) => ({ ...REGLAGES_DEFAUT, saisies: r.saisies, formations: r.formations, systeme: r.systeme, schema: r.schema, hydro: r.hydro }))}>
+                        <button type="button" className="btn btn--ghost btn--petit" onClick={() => setReglages((r) => ({ ...REGLAGES_DEFAUT, saisies: r.saisies, formations: r.formations, systeme: r.systeme, schema: r.schema, hydro: r.hydro, echellesEaux: r.echellesEaux }))}>
                           Réglages de vue par défaut
                         </button>
                       </fieldset>

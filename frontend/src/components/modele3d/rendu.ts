@@ -22,7 +22,7 @@ import { pasRond, valeurEn, type Grille } from '../../lib/modele3d/interpolation
 import { CLASSES_LITHO } from '../../lib/modele3d/lithologie.ts'
 import type { Proposition, SegmentBord } from '../../lib/modele3d/delimitation.ts'
 import type { Enveloppe, Modele, Nappe } from '../../lib/modele3d/modele.ts'
-import { CLASSES_PANACHE3D, classeConcentration3D, EXTRAPOLE, type Panache3D } from '../../lib/modele3d/panache3d.ts'
+import { classeConcentration3D, EXTRAPOLE, styleClasse3D, type Panache3D } from '../../lib/modele3d/panache3d.ts'
 import { USAGES } from '../../lib/modele3d/usages.ts'
 import { facesBlocs, geometrieFormation, grilleEnGeometrie, type Faces } from './geometries.ts'
 
@@ -1016,10 +1016,10 @@ export class Rendu3D {
     this.vider(this.prelevements3d)
     const m = this.modele
     const p = this.panache3dCourant
-    if (!m || !p || (!p.blocs && !p.volumes?.[EXTRAPOLE])) return
+    if (!m || !p || !(p.volumes ?? []).some((v) => v > 0)) return
     const faces = facesBlocs(m.blocs, (idx) => p.valeurs[idx], () => true, this.gardeBloc())
     for (const [niveau, f] of faces) {
-      const c = CLASSES_PANACHE3D.find((x) => x.niveau === niveau) ?? CLASSES_PANACHE3D[0]
+      const c = styleClasse3D(p, niveau)
       const mat = new THREE.MeshLambertMaterial({ color: c.couleur, transparent: true, opacity: c.opacite, depthWrite: false, side: THREE.DoubleSide })
       const mesh = this.ajouterFaces(this.groupes.panache3d, f, mat, { panache3d: niveau })
       // The extrapolated blocks first, under the classes.
@@ -1030,7 +1030,7 @@ export class Rendu3D {
     const r = this.rayon
     for (const [index, pt] of p.points.entries()) {
       const niveau = pt.inferieur ? 0 : classeConcentration3D(p, pt.valeur)
-      const couleur = niveau ? CLASSES_PANACHE3D[niveau - 1].couleur : '#8f9c9a'
+      const couleur = niveau ? styleClasse3D(p, niveau).couleur : '#8f9c9a'
       const boule = new THREE.Mesh(new THREE.SphereGeometry(r * 1.5, 16, 10), this.lambert(couleur))
       boule.userData.selection = { type: 'prelevement3d', index } satisfies Selection
       boule.renderOrder = 10

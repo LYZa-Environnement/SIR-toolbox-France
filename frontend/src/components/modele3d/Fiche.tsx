@@ -7,7 +7,7 @@ import { FILIERES, ORDRE_FILIERES, type VolumesFilieres } from '../../lib/modele
 import { fr, frM } from '../../lib/modele3d/format'
 import { CLASSES_LITHO } from '../../lib/modele3d/lithologie'
 import { chronique, LIBELLES_ORIGINE_CHARGE, LIBELLES_ORIGINE_Z, type Enveloppe, type Modele, type Nappe } from '../../lib/modele3d/modele'
-import { CLASSES_PANACHE3D, LIBELLES_ORIGINE_PROFONDEUR, seuilClasse, type Panache3D } from '../../lib/modele3d/panache3d'
+import { LIBELLES_ORIGINE_PROFONDEUR, styleClasse3D, seuilClasse, type Panache3D } from '../../lib/modele3d/panache3d'
 import type { ParametreSol } from '../../lib/modele3d/types'
 import { USAGES } from '../../lib/modele3d/usages'
 import { LIBELLES_POSITION } from '../../lib/resultats/expert/amontAval'
@@ -104,7 +104,7 @@ export default function Fiche(p: Props) {
         <>
           <h3>Panache en volume</h3>
           <p>
-            Classe « {CLASSES_PANACHE3D[s.niveau - 1]?.nom ?? '—'} »
+            Classe « {styleClasse3D(p.panache3d, s.niveau).nom} »
             {p.panache3d && p.compose && seuilClasse(p.panache3d, s.niveau) !== null ? ` : ≥ ${fr(seuilClasse(p.panache3d, s.niveau)!)} ${p.compose.unite}` : ''} à {fr(s.z)} m{p.modele.relatif ? '' : ' NGF'}.
           </p>
           {s.niveau === 5 && p.panache3d?.source && (

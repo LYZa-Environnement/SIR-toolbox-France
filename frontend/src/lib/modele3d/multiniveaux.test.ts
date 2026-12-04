@@ -199,3 +199,47 @@ describe('diagnostic des prélèvements dans les blocs du panache en volume', ()
     expect(bas.estimation!).toBeGreaterThan(1000)
   })
 })
+
+describe('échelle de couleurs réglée à la main', () => {
+  const date = '2027-02-10'
+  const d = preparerDonnees([exemple(), rapport({ 'PZ2 (3-4 m)': 40, 'PZ2 (6-7 m)': 900, PZ3: 120, PZ4: 60, PZ5: 0.5 }, date)], [])!
+  const m = construireModele(d, { sansGeologie: true })
+  const c = d.base!.campagnes.find((x) => x.date === date)!
+  const compose = d.base!.composes.find((x) => /t[ée]trachloro/i.test(x.nom))!.cle
+  const calcul = (bornes: number[] | null) => calculerPanache3D(m, d.base!, d.profondeursEaux, compose, c.id, 10, null, 10, d.placements, d.fichesEaux, bornes)
+
+  test('les paliers saisis font les classes, le volume au-dessus de la valeur ne change pas', () => {
+    const auto = calcul(null)
+    // Given out of order, with a non-positive one: kept positive and increasing.
+    const p = calcul([500, 50, -1, 5])
+    expect(p.bornes).toEqual([5, 50, 500])
+    expect(p.source).toBeNull()
+    expect(classeConcentration3D(p, 4)).toBe(0)
+    expect(classeConcentration3D(p, 5)).toBe(1)
+    expect(classeConcentration3D(p, 499)).toBe(2)
+    expect(classeConcentration3D(p, 900)).toBe(3)
+    expect(p.volumes![4]).toBe(0)
+    expect(p.volumes![5]).toBe(0)
+    expect(p.volumes![3]).toBeGreaterThan(0)
+    expect(p.volume).toBeCloseTo(auto.volume)
+    // Every block of class 3 is estimated at 500 or more: the diagnostic of the 900 says so.
+    expect(p.diagnostic!.find((x) => x.valeur === 900)!.classeBlocs).toBe(3)
+  })
+
+  test('partir de la valeur de comparaison : les classes par défaut', async () => {
+    const { paliersDepuisValeur, paliersDepuisDonnees } = await import('./panache3d.ts')
+    expect(paliersDepuisValeur(10, 300).map((x) => x.min)).toEqual([1, 10, 100, 1000, 10000])
+    expect(paliersDepuisValeur(10, 5000).map((x) => x.min)).toEqual([1, 10, 100, 1000, 5000])
+    const sans = paliersDepuisDonnees(1, 1e5).map((x) => x.min)
+    expect(sans).toEqual([1, 10, 100, 1000, 10000])
+  })
+
+  test('nappe et ouvrages colorés par les paliers', async () => {
+    const { couleurValeur, COULEUR_SOUS_PALIERS, COULEUR_NQ } = await import('./couleurs.ts')
+    const e = { reference: 10, lineaire: false, min: 1, max: 100, paliers: [{ min: 5, couleur: '#111111' }, { min: 50, couleur: '#222222' }] }
+    expect(couleurValeur(2, false, e)).toBe(COULEUR_SOUS_PALIERS)
+    expect(couleurValeur(5, false, e)).toBe('#111111')
+    expect(couleurValeur(80, false, e)).toBe('#222222')
+    expect(couleurValeur(80, true, e)).toBe(COULEUR_NQ)
+  })
+})
