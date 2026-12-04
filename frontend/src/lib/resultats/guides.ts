@@ -45,6 +45,11 @@ const SYNONYMES: [RegExp, string][] = [
   [/^btex( totaux)?$/, 'btex'],
   [/^(somme (de |des )?(16 )?hap( 15| 16)?( et naphtalene)?( volatil)?( epa)?|hap totaux|hap (16 )?somme|somme hap)$/, 'somme des hap'],
   [/^(indice |indice d )?hydrocarbures?( totaux)? c10 (a )?c40$/, 'hydrocarbures c10 c40'],
+  [/^(hct|hc|indice hct|fraction|fraction hydrocarbures?)( totaux?)? c10 (a )?c40$/, 'hydrocarbures c10 c40'],
+  // The element's symbol after its name: "Arsenic (As)", "Plomb (Pb) total".
+  [/^([a-z]{3,}) (ag|al|as|ba|be|cd|co|cr|cu|fe|hg|li|mn|mo|ni|pb|sb|se|sn|sr|ti|tl|zn)\b ?/, '$1 '],
+  [/^nitrates?( en)?( no3)?$/, 'nitrates'],
+  [/^nitrites?( en)?( no2)?$/, 'nitrites'],
   [/^chrome total$/, 'chrome'],
   [/^mercure et composes$/, 'mercure'],
   [/^(pcb 7 congeneres|somme des 7 pcb|pcb totaux 7|somme des pcb 7|pcb somme des 7 congeneres)$/, 'pcb 7'],
@@ -75,7 +80,7 @@ function normaliserSansCache(nom: string): string {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, ' ')
     .trim()
-  for (const [motif, remplacement] of SYNONYMES) n = n.replace(motif, remplacement)
+  for (const [motif, remplacement] of SYNONYMES) n = n.replace(motif, remplacement).trim()
   return n
 }
 

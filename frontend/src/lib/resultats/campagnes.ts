@@ -86,6 +86,28 @@ export const cleCompose = (p: Parametre) => {
   return f ? `${base}|${f}` : base
 }
 
+/**
+ * The compound key across files where some give a CAS number and others not
+ * (a history table, another lab): a row without CAS takes the CAS number the
+ * other files give to the same name. Without it, "Tétrachloroéthylène" with
+ * and without CAS would be two series.
+ */
+export function clesComposes(tous: Parametre[]): (p: Parametre) => string {
+  const casParNom = new Map<string, string | null>()
+  for (const p of tous) {
+    const k = cleCompose(p)
+    if (k.startsWith('nom:')) continue
+    const n = `nom:${normaliser(p.nom)}|${fraction(p)}`
+    const deja = casParNom.get(n)
+    casParNom.set(n, deja === undefined || deja === k ? k : null) // two CAS for one name: no guess
+  }
+  return (p) => {
+    const k = cleCompose(p)
+    if (!k.startsWith('nom:')) return k
+    return casParNom.get(`nom:${normaliser(p.nom)}|${fraction(p)}`) ?? k
+  }
+}
+
 const estMasseVolume = (unite: string) => /g\s*\/\s*l/i.test(unite)
 
 export interface Compose {

@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest'
 import type { Lecture, Mesure, Parametre } from './resultats/parse.ts'
 import { cleCompose } from './resultats/campagnes.ts'
 import { fusionnerLectures } from './resultats/fusion.ts'
-import { facteurUnite } from './resultats/guides.ts'
+import { facteurUnite, normaliser } from './resultats/guides.ts'
 import { lireUnite } from './unites.ts'
 import { facteurUnite as facteurPfas } from './pfas/lecture.ts'
 import { conversionEau } from './rejets/unites.ts'
@@ -160,5 +160,29 @@ describe('profondeurs', () => {
     expect(lu('S1-10')).toBeNull()
     // Un doublon garde son nom : il n'est pas confondu avec l'échantillon.
     expect(lu('MW2 (4-4,5) D')).toBeNull()
+  })
+})
+
+describe('composés écrits autrement', () => {
+  it('une série, que le n° CAS soit donné ou non', () => {
+    const avec = p('Tétrachloroéthylène', '127-18-4', 'COHV', 'µg/l')
+    const sans = p('PCE', '', 'COHV', 'µg/l')
+    const b = base([
+      { fichier: 'historique.xlsx', date: '2023-03-10', lecture: lecture(['PZ1'], [[sans, [12]]]) },
+      { fichier: 'labo.xlsx', date: '2024-03-10', lecture: lecture(['PZ1'], [[avec, [10]]]) },
+    ])
+    // (la somme des COHV calculée est une série à part)
+    expect(b.composes.filter((c) => !c.calcule).map((c) => c.cle)).toEqual(['127-18-4'])
+    expect(b.resultats.filter((r) => r.compose === '127-18-4')).toHaveLength(2)
+  })
+
+  it('reconnaît les variantes de nom des laboratoires', () => {
+    expect(normaliser('Arsenic (As)')).toBe(normaliser('Arsenic'))
+    expect(normaliser('Chrome (Cr) total')).toBe(normaliser('Chrome'))
+    expect(normaliser('HCT C10-C40')).toBe(normaliser('Indice hydrocarbures C10-C40'))
+    expect(normaliser('Fraction C10-C40')).toBe(normaliser('Hydrocarbures C10-C40'))
+    expect(normaliser('Nitrates (NO3)')).toBe(normaliser('Nitrates'))
+    // Les locants restent : benzo(b) et benzo(k) sont deux composés.
+    expect(normaliser('Benzo(b)fluoranthène')).not.toBe(normaliser('Benzo(k)fluoranthène'))
   })
 })

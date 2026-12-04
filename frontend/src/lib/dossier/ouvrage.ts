@@ -9,7 +9,7 @@
 
 import type { Forage } from '../modele3d/types.ts'
 import { cleCompose } from '../resultats/campagnes.ts'
-import type { ContexteMetaux, Repere } from '../resultats/guides.ts'
+import { normaliser, type ContexteMetaux, type Repere } from '../resultats/guides.ts'
 import type { Mesure, Parametre } from '../resultats/parse.ts'
 import { cleOuvrage, ouvrageDeEchantillon } from './controles'
 import { libelleProfondeur, pointDe, profondeurDe, type PointRef } from './association'
@@ -121,6 +121,19 @@ function ajouter(t: Tableau, colonne: Colonne, parametres: Parametre[], valeurs:
   }
 }
 
+/** Rows of one compound written with and without its CAS number, as one row (a CAS row takes the name rows). */
+function reunir(t: Tableau) {
+  const parNom = new Map<string, LigneChronique>()
+  for (const l of t.lignes) if (!l.cle.startsWith('nom:')) parNom.set(`${normaliser(l.nom)}|${l.unite}|${l.cle.split('|')[1] ?? ''}`, l)
+  t.lignes = t.lignes.filter((l) => {
+    if (!l.cle.startsWith('nom:')) return true
+    const cible = parNom.get(`${normaliser(l.nom)}|${l.unite}|${l.cle.split('|')[1] ?? ''}`)
+    if (!cible) return true
+    for (const [k, v] of Object.entries(l.valeurs)) cible.valeurs[k] ??= v
+    return false
+  })
+}
+
 /** The well's data, read from the dossier's files. */
 export async function chargerOuvrage(nom: string, jeux: JeuDonnees[], place: Map<string, string | null>, lire: (j: JeuDonnees) => Promise<File | null>, ctx: Contexte, ref: PointRef[]): Promise<DonneesOuvrage> {
   const cle = cleOuvrage(nom)
@@ -192,6 +205,7 @@ export async function chargerOuvrage(nom: string, jeux: JeuDonnees[], place: Map
   d.sols.colonnes.sort((a, b) => parProf(a, b) || parDate(a, b))
   for (const t of [d.eaux, d.gaz]) t.colonnes.sort((a, b) => parDate(a, b) || parProf(a, b))
   d.niveaux.sort((a, b) => a.date.localeCompare(b.date))
+  for (const t of [d.eaux, d.sols, d.gaz]) reunir(t)
   return d
 }
 

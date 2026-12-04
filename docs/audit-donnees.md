@@ -6,7 +6,30 @@ profondeurs. Chaque constat a été vérifié en exécutant les fonctions du cod
 sur des libellés réels de laboratoire et de terrain (pas seulement à la
 lecture).
 
-## En bref
+## État : corrigé (décembre 2026)
+
+Les dix constats ont été corrigés ; chacun a son test de non-régression dans
+`frontend/src/lib/coherence.test.ts`.
+
+| # | Correction |
+| --- | --- |
+| 1 | Clé de composé = n° CAS (ou nom) + fraction (totale, dissoute, éluat), `fraction()` dans `resultats/guides.ts` ; la fusion de fichiers en tient compte |
+| 2, 7, 9 | `lib/unites.ts` : un seul lecteur (masse sèche, Nm³, « litre », notes de bas de page, élément exprimé). « mg/l N » ne se convertit en « mg/l » que si le composé le permet (nitrates, nitrites, ammonium, phosphates). Résultats labo, Suivi, PFAS, nappe, rejets (eau) et modèle 3D l'utilisent ; les `?? 1` du modèle 3D sont remplacés par une série à part ou un calcul non fait, avec avertissement |
+| 3 | `clesComposes()` : une ligne sans CAS prend le CAS que les autres fichiers donnent au même nom (Suivi) ; la fiche ouvrage réunit ces lignes |
+| 4 | `cleOuvrage` défini une seule fois (`dossier/points.ts`) ; un séparateur entre deux nombres est gardé (`S1-1` ≠ `S11`) |
+| 5 | Nappe : zéros de tête ignorés (`PZ1` = `PZ01`) |
+| 6 | Le Suivi et Résultats labo rattachent les échantillons aux points du dossier avec `associer` ; « Analyser et exporter » transmet les rattachements choisis (Résultats labo, Suivi) et la date et le régime de chaque fichier (Suivi). PFAS et chromatogrammes lisent les échantillons un par un, sans regroupement par ouvrage : rien à transmettre |
+| 8 | `lireProfondeur` retombe sur `profondeurDe` ; centimètres convertis ; seuil 100 m partout. Un nom avec un reste (doublon « D ») ne prend pas de profondeur, pour ne pas être confondu avec l'échantillon |
+| 10 | Panache 3D : alerte quand la cote du repère manque |
+
+Synonymes ajoutés : `HCT` / `Fraction C10-C40`, symbole de l'élément après
+son nom (`Arsenic (As)`, `Chrome (Cr) total`), `Nitrates (NO3)`.
+
+Effet sur les données déjà enregistrées : les clés changent pour les métaux
+dissous, les éluats et les noms d'ouvrage du type « S1-1 ». Une exclusion ou
+un rattachement saisi à la main sur ces séries dans le Suivi est à refaire.
+
+## Constats (état avant correction)
 
 | # | Constat | Gravité | Outils touchés |
 | --- | --- | --- | --- |

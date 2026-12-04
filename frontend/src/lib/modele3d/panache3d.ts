@@ -166,6 +166,9 @@ export function pointsEau3D(
     const pompeZ = fiche?.pompe ? { haut: repere - fiche.pompe.haut, bas: repere - fiche.pompe.bas } : fondLog !== null ? { haut: fondLog, bas: fondLog } : null
     const crepineZ = fiche?.crepine ? { haut: repere - fiche.crepine.haut, bas: repere - fiche.crepine.bas } : p.crepine ? { haut: sol - p.crepine.de, bas: sol - p.crepine.a } : null
     const alertes: string[] = []
+    // Without the measuring point's elevation, the sheet's depths are counted from the ground: off by the casing's height.
+    if ((fiche?.pompe || fiche?.crepine) && fiche?.repere == null && p.ouvrage?.repere == null)
+      alertes.push('cote du repère inconnue : profondeurs de la fiche comptées depuis le sol (écart = hauteur du tube hors sol) ; saisissez-la dans les points du dossier')
     if (pompeZ && crepineZ) {
       const milieu = (pompeZ.haut + pompeZ.bas) / 2
       if (milieu > crepineZ.haut + 0.5 || milieu < crepineZ.bas - 0.5)

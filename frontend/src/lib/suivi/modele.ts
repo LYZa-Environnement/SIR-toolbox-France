@@ -20,7 +20,7 @@
  */
 
 import { associer, familleParNom, type PointRef } from '../dossier/association.ts'
-import { cleCompose, cleOuvrage, FAMILLES, LIBELLES_FAMILLE, somme, type Famille } from '../resultats/campagnes.ts'
+import { clesComposes, cleOuvrage, FAMILLES, LIBELLES_FAMILLE, somme, type Famille } from '../resultats/campagnes.ts'
 import { positionsAuto, type Position } from '../resultats/expert/amontAval.ts'
 import { fusionnerLectures } from '../resultats/fusion.ts'
 import { facteurUnite } from '../resultats/guides.ts'
@@ -376,6 +376,7 @@ export function construireBase(e: Entrees): Base {
     resultats.set(id, { ...r, id, exclu: !!e.corrections.exclus[id] })
   }
 
+  const cleDeCompose = clesComposes(e.lots.flatMap((l) => l.lecture.parametres.CM))
   for (const c of campagnes) {
     const saisie = datees.find((x) => x.id === c.id)!
     const lots = saisie.lots.map((id) => parLot.get(id)).filter((l): l is Lot => !!l)
@@ -405,7 +406,7 @@ export function construireBase(e: Entrees): Base {
       for (const pa of lecture.parametres.CM) {
         const m = valeurs[pa.cle]
         if (!m || m.valeur === null) continue
-        let cle = cleCompose(pa)
+        let cle = cleDeCompose(pa)
         let comp = composes.get(cle)
         let facteur = 1
         if (comp && normUnite(comp.unite) !== normUnite(pa.unite)) {
