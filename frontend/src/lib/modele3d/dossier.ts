@@ -265,6 +265,8 @@ export async function lireSourcesDossier(repertoire: Repertoire): Promise<Lectur
           prefixe: c && c !== SITE ? libelleCampagne(c) : undefined,
         }), (r) => (r ? `${r.forages.length} forages, ${r.sols.length} lots de sols, ${r.eaux ? `${r.eaux.lots.length} lots d’eaux` : 'pas d’eaux'}` : 'rien pour le modèle'))
         if (s && j.matrice === 'gaz' && !s.gaz?.length) s = null
+        // The dossier's campaign of the file is the campaign of its lots, whatever their dates.
+        if (s?.eaux && c && c !== SITE) s = { ...s, eaux: { ...s.eaux, lots: s.eaux.lots.map((l) => ({ ...l, campagne: c })) } }
         // On the wells as matched in the dossier, the user's corrections included.
         if (s) {
           const brute = s

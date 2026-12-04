@@ -38,11 +38,17 @@ L'accueil propose deux entrées :
   est ouvert est enregistré de la même façon.
 - **Campagnes** (`lib/dossier/donnees.ts`) : une campagne est un mois,
   toutes matrices confondues (sols, eaux souterraines, gaz du sol, air,
-  rejets). Les prélèvements à moins de 20 jours les uns des autres restent
-  ensemble et prennent le mois où ils commencent (« 28 mars – 3 avril » =
-  mars). Une campagne choisie à la main l'emporte. Logs, points, documents
+  rejets). Les prélèvements, triés par date, restent
+  ensemble tant que l'écart avec le précédent ne dépasse pas 20 jours et que
+  l'ensemble tient en 31 jours ; ils prennent le mois où ils commencent
+  (« 28 mars – 3 avril » = mars). Une campagne choisie à la main l'emporte.
+  Cette règle est la seule du site : le Suivi temporel et le modèle 3D
+  l'appliquent aux fichiers déposés hors dossier, et reprennent telle quelle
+  la campagne du dossier pour les fichiers qui en viennent. Logs, points, documents
   et tableaux historiques sont des **données du site**, hors campagne. Le
-  régime (hautes / basses eaux) est proposé d'après le mois, modifiable.
+  régime (hautes / basses eaux) est proposé d'après le mois, modifiable ;
+  le Suivi et le modèle 3D font de même, les niveaux d'eau ne donnant qu'une
+  suggestion.
 - **Analyser et exporter** : on coche des campagnes, des matrices et, au
   besoin, des fichiers ; chaque sortie dit si elle est possible avec ces
   données, ou ce qui manque (`lib/dossier/sorties.ts`). « Ouvrir avec ces

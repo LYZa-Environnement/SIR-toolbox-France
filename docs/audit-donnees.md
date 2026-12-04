@@ -306,7 +306,24 @@ dossier et « BE, d'après les niveaux » dans le Suivi et le modèle 3D.
 - La fiche ouvrage titre ses colonnes avec la campagne du dossier.
 - La date d'une campagne est partout la première date de prélèvement.
 
-### Correction proposée
+### État : corrigé
+
+- **Le dossier fait référence** : « Analyser et exporter » transmet au Suivi
+  la campagne de chaque fichier, et le modèle 3D lisant le dossier donne à
+  chaque fichier d'eaux la campagne du dossier ; un fichier déplacé à la main
+  est donc respecté partout.
+- **Une seule règle** (`rejoint`, `dossier/donnees.ts`) : écart ≤ 20 jours
+  avec le précédent et 31 jours au plus du début à la fin, appliquée par
+  `campagneDe` et par `placerLots` après **tri par date** ; deux groupes du
+  même mois restent réunis. Les cas A à E donnent le même regroupement dans
+  le dossier, le Suivi et le 3D ; le cas B ne dépend plus de l'ordre de dépôt.
+  Seule différence restante : le dossier regroupe toutes matrices, le Suivi
+  et le 3D ne voient que les eaux (cas D hors dossier : 2 campagnes).
+- **Régime** : partout celui saisi, sinon d'après le mois ; les niveaux d'eau
+  ne donnent plus qu'une suggestion affichée à côté dans le Suivi.
+- Tests : `lib/coherence.test.ts`.
+
+### Correction proposée (pour mémoire)
 
 1. **Le dossier fait référence.** Quand il est ouvert, le modèle 3D et le Suivi
    prennent les campagnes du dossier (identifiant, fichiers, régime) au lieu de

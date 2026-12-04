@@ -116,7 +116,7 @@ export default function SuiviTemporel() {
       try {
         const lu = await lireFichier(f)
         const meta = dossier?.fichiers[i]
-        if (meta && lu.lots.length === 1) lu.lots = lu.lots.map((l) => ({ ...l, ...(meta.date ? { date: meta.date } : {}), ...(meta.regime ? { regime: meta.regime } : {}) }))
+        if (meta && lu.lots.length === 1) lu.lots = lu.lots.map((l) => ({ ...l, ...(meta.date ? { date: meta.date } : {}), ...(meta.regime ? { regime: meta.regime } : {}), ...(meta.campagne ? { campagne: meta.campagne } : {}) }))
         lus.push(lu)
       } catch (e) {
         errs.push(e instanceof LectureImpossible ? e.message : `« ${f.name} » : ${(e as Error).message}`)
@@ -451,8 +451,9 @@ export default function SuiviTemporel() {
                             <option value="HE">Hautes eaux</option>
                             <option value="BE">Basses eaux</option>
                           </select>
-                          {c.regimeAuto && regimes.get(c.id)?.regime && (
-                            <span className="st-note"> {regimes.get(c.id)!.regimeSource === 'piezo' ? "d'après les niveaux" : "d'après le mois"}</span>
+                          {c.regimeAuto && regimes.get(c.id)?.regime && <span className="st-note"> d'après le mois</span>}
+                          {regimes.get(c.id)?.regimeNiveaux && (
+                            <span className="st-note"> · les niveaux d'eau suggèrent {regimes.get(c.id)!.regimeNiveaux === 'HE' ? 'les hautes eaux' : 'les basses eaux'}</span>
                           )}
                         </td>
                         <td>

@@ -186,3 +186,57 @@ describe('composés écrits autrement', () => {
     expect(normaliser('Benzo(b)fluoranthène')).not.toBe(normaliser('Benzo(k)fluoranthène'))
   })
 })
+
+// ---- Campagnes : une seule règle, celle du dossier ------------------------------------------
+
+import { campagneDe, type JeuDonnees } from './dossier/donnees.ts'
+
+
+const jeu = (id: string, date: string, campagne: string | null = null) =>
+  ({ id, date, dateFin: '', type: 'resultats', campagne }) as unknown as JeuDonnees
+const lot = (id: string, date: string, campagne?: string) =>
+  ({ id, date, campagne, fichier: id, libelle: '', regime: null, origineDate: 'fichier' }) as unknown as Lot
+/** Groups of ids, each sorted, whatever the order of the groups. */
+const groupes = (g: string[][]) => g.map((x) => [...x].sort().join(',')).sort()
+const duDossier = (jeux: JeuDonnees[]) => {
+  const m = new Map<string, string[]>()
+  for (const [id, c] of campagneDe(jeux)) (m.get(c ?? '') ?? m.set(c ?? '', []).get(c ?? '')!).push(id)
+  return groupes([...m.values()])
+}
+const duSuivi = (lots: Lot[]) => groupes(placerLots([], lots).map((c) => c.lots))
+
+describe('campagnes', () => {
+  const calendriers: [string, string[]][] = [
+    ['suivi tous les 14 jours', ['2026-03-01', '2026-03-15', '2026-03-29', '2026-04-12']],
+    ['deux tournées dans le mois', ['2026-03-02', '2026-03-28']],
+    ['à cheval sur deux mois', ['2026-03-28', '2026-04-03']],
+    ['suivi hebdomadaire sur trois mois', ['2026-01-05', '2026-01-12', '2026-01-19', '2026-01-26', '2026-02-02', '2026-02-09', '2026-02-16', '2026-02-23', '2026-03-02']],
+  ]
+  for (const [nom, dates] of calendriers) {
+    it(`même regroupement dans le dossier et le Suivi : ${nom}`, () => {
+      const ids = dates.map((_, i) => `f${i}`)
+      expect(duSuivi(dates.map((d, i) => lot(ids[i], d)))).toEqual(duDossier(dates.map((d, i) => jeu(ids[i], d))))
+    })
+  }
+
+  it("le Suivi ne dépend pas de l'ordre de dépôt", () => {
+    const dates = ['2026-03-29', '2026-03-15', '2026-03-01', '2026-04-12']
+    const a = duSuivi(dates.map((d) => lot(d, d)))
+    const b = duSuivi([...dates].reverse().map((d) => lot(d, d)))
+    expect(a).toEqual(b)
+  })
+
+  it('un enchaînement de plus de 31 jours est coupé', () => {
+    const dates = ['2026-01-05', '2026-01-19', '2026-02-02', '2026-02-16', '2026-03-02']
+    expect(new Set(campagneDe(dates.map((d) => jeu(d, d)))).size).toBeGreaterThan(1)
+    expect(placerLots([], dates.map((d) => lot(d, d))).length).toBeGreaterThan(1)
+  })
+
+  // c, du 22 mai, ne rejoint pas mars par b, rangé à la main en mars.
+  it('un fichier rangé à la main dans une campagne du dossier y reste', () => {
+    const c = placerLots([], [lot('a', '2026-03-02', '2026-03'), lot('b', '2026-05-20', '2026-03'), lot('c', '2026-05-22')])
+    const mars = c.find((x) => x.dossier === '2026-03')!
+    expect(mars.lots.sort()).toEqual(['a', 'b'])
+    expect(c.find((x) => x.lots.includes('c'))).not.toBe(mars)
+  })
+})

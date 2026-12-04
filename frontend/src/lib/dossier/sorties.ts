@@ -7,7 +7,7 @@
  * go to which tool, and how.
  */
 
-import { LIBELLES_MATRICE, libelleCampagne, type JeuDonnees, type Matrice } from './donnees'
+import { LIBELLES_MATRICE, libelleCampagne, SITE, type JeuDonnees, type Matrice } from './donnees'
 
 export type IdSortie =
   | 'resultats-labo'
@@ -162,7 +162,7 @@ export interface OptionsResultats {
 /** Options handed to Suivi temporel: what the dossier knows of each file (same order as the files). */
 export interface OptionsSuivi {
   /** Sampling date and regime of each file as set in the dossier ('' / null: as read in the file). */
-  fichiers: { date: string; regime: 'HE' | 'BE' | null }[]
+  fichiers: { date: string; regime: 'HE' | 'BE' | null; campagne?: string | null }[]
   associations: Record<string, string>
 }
 
@@ -264,7 +264,13 @@ export function preparer(id: IdSortie, selection: JeuDonnees[], place: Map<strin
       const historique = jeux.some((j) => j.type === 'historique')
       if (!jeux.some((j) => j.type !== 'fiches')) return non('Aucun résultat d’eaux souterraines dans la sélection.')
       if (campagnes.size < 2 && !historique) return non('Il faut au moins deux campagnes d’eaux souterraines (ou un tableau historique).')
-      const options: OptionsSuivi = { fichiers: jeux.map((j) => ({ date: j.type === 'historique' ? '' : j.date, regime: j.regime })), associations: associationsDe(jeux) }
+      const options: OptionsSuivi = {
+        fichiers: jeux.map((j) => {
+          const c = j.type === 'historique' ? null : (place.get(j.id) ?? null)
+          return { date: j.type === 'historique' ? '' : j.date, regime: j.regime, campagne: c && c !== SITE ? c : null }
+        }),
+        associations: associationsDe(jeux),
+      }
       return { possible: true, jeux, options, resume: `${pluriel(campagnes.size, 'campagne')}${historique ? ' et l’historique' : ''} · ${pluriel(jeux.length, 'fichier')}` }
     }
     case 'interpretation-pfas': {
