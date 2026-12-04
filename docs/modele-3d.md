@@ -179,6 +179,51 @@ d'aquifère concerné est donné, et le tableau des profondeurs retenues dit
 d'où vient chacune. Un ordre de grandeur pour orienter les investigations,
 pas une cubature.
 
+## Conditions de la nappe
+
+`lib/modele3d/conditions.ts`, section « Conditions de la nappe » sous la vue
+et option « Colorer la nappe selon les conditions de la nappe » de l'onglet
+Eaux. À la campagne affichée (la dernière campagne d'analyses jusqu'à la date
+quand celle-ci n'a que des niveaux d'eau), chaque ouvrage est lu comme dans
+[Conditions de la nappe](conditions-nappe.md) : paramètres de terrain de fin
+de purge des fiches de prélèvement (oxygène dissous, redox contre Ag/AgCl, pH,
+conductivité ; celui du laboratoire à défaut), indicateurs redox du
+laboratoire (nitrates, manganèse, fer ferreux sinon dissous sinon total,
+sulfates, sulfures, méthane), ramenés aux unités de l'outil.
+
+Deux zonages de la surface de la nappe, au choix :
+
+- **État physico-chimique** : l'oxygène dissous (la moitié de la LQ quand il
+  n'est pas quantifié) et le redox sont interpolés chacun entre les ouvrages
+  (méthode du modèle, krigeage par défaut), puis chaque nœud est classé avec
+  la table d'un ouvrage (`etatPhysicoChimique` : seuils USEPA 1998,
+  < 0,5 mg/l anoxique, < −100 mV réducteur) : réducteur, faiblement
+  réducteur, transition, modérément oxydant, oxydant. Deux champs interpolés
+  séparément peuvent se contredire entre deux ouvrages qui s'accordent (O₂
+  élevé, redox bas) : le nœud prend alors l'état de l'ouvrage le plus proche.
+  Du brun (réducteur) au bleu (oxydant).
+- **Processus redox dominant** (`processusRedox` : McMahon et Chapelle 2008,
+  classeur USGS de Jurgens et al. 2009) regroupé en classes ordonnées :
+  oxique, mixte, dénitrification, manganèse, suboxique, fer, fer ou
+  sulfates, sulfato-réduction, méthanogenèse, anoxique non identifié. Une
+  catégorie ne s'interpole pas : chaque nœud prend celle de l'ouvrage le plus
+  proche (polygones de Thiessen).
+
+Zones tracées entre les ouvrages et jusqu'à la portée de l'interpolation
+au-delà, comme le panache ; surface et ouvrages de chaque zone. La **limite
+du panache** du composé choisi (valeur de comparaison) est tracée en rouge
+sur les zones, et sa surface est répartie entre elles : part en eau
+réductrice et en eau oxydante, lue selon la famille du composé (solvants
+chlorés : déchloration réductrice en eau réductrice, USEPA 1998 ;
+hydrocarbures : cœur anoxique et biodégradation aérobie sur les franges).
+Tableau des conditions de chaque ouvrage (source de chaque valeur au
+survol). Zonage indicatif, tiré de quelques ouvrages, pour orienter le
+schéma conceptuel.
+
+L'exemple fictif porte, à partir de 2023, nitrates, fer et manganèse
+dissous, sulfates et méthane : PZ1 oxique en amont, PZ2 (source de solvants)
+et PZ5 (hydrocarbures) réducteurs.
+
 ## Délimitation du panache
 
 `delimitation.ts` : le panache est-il délimité par les ouvrages ? Pour le

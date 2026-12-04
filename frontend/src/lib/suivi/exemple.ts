@@ -4,8 +4,10 @@
  * 2019 to 2025, a chlorinated-solvent plume being dechlorinated at the
  * source, a hydrocarbon spot slowly attenuating, a plume front reaching a
  * downgradient well in 2022, a lab change lowering the LQ of vinyl
- * chloride, a well left dry once and one doubtful result. Every figure is
- * fictitious.
+ * chloride, a well left dry once and one doubtful result, and redox
+ * indicators (nitrate, iron, manganese, sulfate, methane) from 2023 on: an
+ * oxic upgradient well, a reducing source zone and a hydrocarbon spot that
+ * has used up its oxygen and nitrate. Every figure is fictitious.
  */
 
 import type { Mesure } from '../resultats/parse.ts'
@@ -96,6 +98,22 @@ const PROFILS: Record<string, Profil> = {
   },
 }
 
+/** Redox indicators (mg/l), analysed from 2023 on: [nitrate, dissolved iron, manganese, sulfate, methane]. */
+const GEOCHIMIE: Record<string, [number, number, number, number, number]> = {
+  PZ1: [28, 0, 0, 62, 0],
+  PZ2: [0, 3.8, 0.45, 14, 0.6],
+  PZ3: [1.6, 0.7, 0.18, 41, 0],
+  PZ4: [11, 0, 0.03, 55, 0],
+  PZ5: [0, 2.4, 0.6, 6, 1.4],
+}
+const DEFS_GEOCHIMIE: (Omit<Def, 'lq'> & { lq: number })[] = [
+  { nom: 'Nitrates', cas: '14797-55-8', famille: 'Anions', unite: 'mg/l', lq: 0.5 },
+  { nom: 'Fer dissous', cas: '7439-89-6', famille: 'Métaux dissous', unite: 'mg/l', lq: 0.05 },
+  { nom: 'Manganèse dissous', cas: '7439-96-5', famille: 'Métaux dissous', unite: 'mg/l', lq: 0.01 },
+  { nom: 'Sulfates', cas: '14808-79-8', famille: 'Anions', unite: 'mg/l', lq: 1 },
+  { nom: 'Méthane', cas: '74-82-8', famille: 'Gaz dissous', unite: 'mg/l', lq: 0.01 },
+]
+
 const OUVRAGES = [
   { nom: 'PZ1', position: 'amont' as const, x: 652300, y: 6862420, repere: 54.2, charge: 52.6 },
   { nom: 'PZ2', position: 'droit' as const, x: 652355, y: 6862305, repere: 53.8, charge: 51.9 },
@@ -109,6 +127,8 @@ const enTexte = (x: number) => String(arrondi(x)).replace('.', ',')
 
 export function exemple(): FichierLu {
   const r = aleatoire(20260118)
+  // Own generator: the geochemistry leaves the other figures as they were.
+  const rg = aleatoire(20261204)
   const lignes: LigneHistorique[] = []
   const niveaux: Historique['niveaux'] = []
   const releves: Releve[] = []
@@ -126,7 +146,7 @@ export function exemple(): FichierLu {
         const battement = (he ? 0.55 : -0.5) + (r() - 0.5) * 0.3 - (annee === 2022 ? 0.4 : 0)
         const charge = Number((o.charge + battement).toFixed(2))
         niveaux.push({ ouvrage: o.nom, date, profondeur: Number((o.repere - charge).toFixed(2)), charge })
-        const reducteur = o.nom === 'PZ2' ? -40 - (t - 2019) * 22 : o.nom === 'PZ3' ? 20 - (t - 2019) * 8 : 160
+        const reducteur = o.nom === 'PZ2' ? -40 - (t - 2019) * 22 : o.nom === 'PZ3' ? 20 - (t - 2019) * 8 : o.nom === 'PZ5' ? -70 : 160
         releves.push({
           ouvrage: o.nom,
           date,
@@ -134,7 +154,7 @@ export function exemple(): FichierLu {
           charge: null,
           terrain: {
             orp: Math.round(reducteur + (r() - 0.5) * 30),
-            od: Number(Math.max(0.1, (o.nom === 'PZ2' ? 0.6 : o.nom === 'PZ1' ? 6.5 : 2.5) * bruit(r, 0.2)).toFixed(2)),
+            od: Number(Math.max(0.1, (o.nom === 'PZ2' ? 0.6 : o.nom === 'PZ5' ? 0.4 : o.nom === 'PZ1' ? 6.5 : 2.5) * bruit(r, 0.2)).toFixed(2)),
             ph: Number((7.1 + (r() - 0.5) * 0.3).toFixed(2)),
             ce: Math.round((o.nom === 'PZ5' ? 980 : 720) * bruit(r, 0.08)),
           },
@@ -149,6 +169,12 @@ export function exemple(): FichierLu {
           const mesure: Mesure = v >= lq ? { brut: enTexte(v), valeur: arrondi(v), inferieur: false } : { brut: `<${enTexte(lq)}`, valeur: lq, inferieur: true }
           lignes.push({ ouvrage: o.nom, date, campagne, parametre: c.nom, cas: c.cas, unite: c.unite, mesure, famille: c.famille, regime: he ? 'HE' : 'BE' })
         }
+        if (annee >= 2023)
+          DEFS_GEOCHIMIE.forEach((c, i) => {
+            const v = GEOCHIMIE[o.nom][i] * bruit(rg, 0.15)
+            const mesure: Mesure = v >= c.lq ? { brut: enTexte(v), valeur: arrondi(v), inferieur: false } : { brut: `<${enTexte(c.lq)}`, valeur: c.lq, inferieur: true }
+            lignes.push({ ouvrage: o.nom, date, campagne, parametre: c.nom, cas: c.cas, unite: c.unite, mesure, famille: c.famille, regime: he ? 'HE' : 'BE' })
+          })
       }
     }
   }

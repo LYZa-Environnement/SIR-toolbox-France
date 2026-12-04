@@ -8,6 +8,7 @@ import Filieres from '../components/modele3d/Filieres'
 import Formations from '../components/modele3d/Formations'
 import Frise, { type Etape } from '../components/modele3d/Frise'
 import Legende from '../components/modele3d/Legende'
+import Conditions from '../components/modele3d/Conditions'
 import CoupeSaisie from '../components/modele3d/CoupeSaisie'
 import MethodeLimites from '../components/modele3d/Methode'
 import { dansRampe, divergente, RAMPE_INCERTITUDE, RAMPE_PID } from '../components/modele3d/palettes'
@@ -26,6 +27,7 @@ import { ringsOfGeometry, toLambert93 } from '../lib/geo'
 import { chargerCibles, type Cibles } from '../lib/modele3d/cibles'
 import { centreBatiment, centrePoints, positionHydraulique, schemaConceptuel, schemaSvg } from '../lib/modele3d/conceptuel'
 import type { Systeme } from '../lib/modele3d/coordonnees'
+import { bordPanache, couleursZones, familleDe, LIBELLES_ZONAGE, lectureZones, recoupement, zonesNappe, type ModeZonage } from '../lib/modele3d/conditions'
 import { couleurChamp, couleurValeur, etendue, type Echelle } from '../lib/modele3d/couleurs'
 import { lireSourcesDossier } from '../lib/modele3d/dossier'
 import { arreterDiagnostic, demarrerDiagnostic, etape as mesurer, etapeAsync, noter } from '../lib/diagnostic'
@@ -99,6 +101,9 @@ interface Reglages {
   incertitude: boolean
   /** Water table coloured by the probability of exceeding the comparison value. */
   probabilite: boolean
+  /** Water table coloured by the zones of the groundwater conditions (oxygen, redox, redox indicators). */
+  conditions: boolean
+  zonage: ModeZonage
   /** Site's geological section typed in the tool (depths below ground, as typed): for the points without a log. */
   couchesGeol: CoucheTexte[]
   /** Groundwater plume in depth (each result at its sampling depth, kriged in three dimensions). */
@@ -169,6 +174,8 @@ const REGLAGES_DEFAUT: Reglages = {
   parametreGaz: null,
   incertitude: false,
   probabilite: false,
+  conditions: false,
+  zonage: 'etat',
   couchesGeol: [],
   panacheVolume: true,
   anisotropieVerticale: 10,
@@ -648,6 +655,22 @@ export default function Modele3D() {
     for (const v of verdicts) parEtape[v.campagne] = { couleur: VERDICTS[v.verdict].couleur, titre: `panache ${VERDICTS[v.verdict].libelle}` }
     return { parEtape, legende: (Object.keys(VERDICTS) as (keyof typeof VERDICTS)[]).filter((k) => verdicts.some((v) => v.verdict === k)).map((k) => ({ couleur: VERDICTS[k].couleur, libelle: `panache ${VERDICTS[k].libelle}` })) }
   }, [verdicts])
+  // ---- Groundwater conditions -------------------------------------------------------------
+  // Field readings and redox indicators of the campaign of analyses (the latest up to a date of water levels only).
+  const zones = useMemo(
+    () => (modele && base && campagnePanache3d ? mesurer('zones de la nappe', () => zonesNappe(modele, base, campagnePanache3d, reglages.zonage)) : null),
+    [modele, base, campagnePanache3d, reglages.zonage],
+  )
+  const panacheSurZones = !!(zones && pan?.champ && compose && !compose.terrain && refEaux?.valeur && campagnePanache3d === campagne)
+  const recoupementZones = useMemo(
+    () => (panacheSurZones && zones && pan?.champ && modele ? recoupement(zones, pan.champ, refEaux!.valeur, modele.sol.dx * modele.sol.dy) : null),
+    [panacheSurZones, zones, pan, refEaux, modele],
+  )
+  const lectureConditions = useMemo(
+    () => (zones ? lectureZones(zones, compose && recoupementZones ? { nom: compose.nom, famille: familleDe(compose), r: recoupementZones } : null) : RIEN),
+    [zones, compose, recoupementZones],
+  )
+  const colorerConditions = reglages.conditions && !!zones?.zones.length
   const couleursNappe = useMemo(() => {
     if (!nappe?.grille) return null
     const g = nappe.grille
@@ -661,6 +684,15 @@ export default function Modele3D() {
       const a = nappeA.grille.valeurs
       return Array.from(g.valeurs, (v, q) => (Number.isFinite(v) && Number.isFinite(a[q]) ? divergente(v - a[q], '#9c5b1f', '#1f5f9c') : null))
     }
+    if (colorerConditions && zones && zones.noeuds.length === g.nx * g.ny) {
+      // Zones of the conditions, the plume above the comparison value outlined in red.
+      const c = couleursZones(zones)
+      if (panacheSurZones && reglages.panache && pan?.champ) {
+        const bord = bordPanache(pan.champ, g.nx, g.ny, refEaux!.valeur)
+        for (let q = 0; q < c.length; q++) if (bord[q]) c[q] = '#b3261e'
+      }
+      return c
+    }
     if (reglages.probabilite && delimitation?.probabilite && delimitation.probabilite.length === g.nx * g.ny) {
       // Probability of exceeding the comparison value: green certain below, grey doubtful, red certain above.
       return Array.from(delimitation.probabilite, (v) => (Number.isFinite(v) ? divergente(2 * v - 1, '#2f8f5b', '#b3261e') : null))
@@ -672,7 +704,7 @@ export default function Modele3D() {
     }
     if (reglages.panache && pan?.champ && echelleEaux) return Array.from(pan.champ, (v) => couleurChamp(v, echelleEaux))
     return null
-  }, [nappe, nappeA, etapeA, comparaisonConc, pan, panA, reglages.probabilite, delimitation, reglages.incertitude, reglages.panache, echelleEaux])
+  }, [nappe, nappeA, etapeA, comparaisonConc, pan, panA, colorerConditions, zones, panacheSurZones, refEaux, reglages.probabilite, delimitation, reglages.incertitude, reglages.panache, echelleEaux])
   const lignesIso = useMemo(() => (nappe?.grille && reglages.couches.isopiezes ? mesurer('isopièzes', () => isolignes(nappe.grille!, niveauxIsolignes(nappe.grille!))) : RIEN), [nappe, reglages.couches.isopiezes])
   const marqueursEaux = useMemo<MarqueurEaux[]>(() => {
     if (!modele) return []
@@ -1304,8 +1336,9 @@ export default function Modele3D() {
                         compose={reglages.couches.eaux || couleursNappe ? compose : null}
                         echelleEaux={echelleEaux}
                         comparaison={etapeA ? (comparaisonConc ? 'concentration' : 'charge') : null}
-                        incertitude={!etapeA && reglages.incertitude && !(reglages.probabilite && delimitation?.probabilite) && !!nappe?.incertitude}
-                        probabilite={!etapeA && reglages.probabilite && !!delimitation?.probabilite ? (refEaux?.valeur ?? null) : null}
+                        incertitude={!etapeA && !colorerConditions && reglages.incertitude && !(reglages.probabilite && delimitation?.probabilite) && !!nappe?.incertitude}
+                        probabilite={!etapeA && !colorerConditions && reglages.probabilite && !!delimitation?.probabilite ? (refEaux?.valeur ?? null) : null}
+                        zones={!etapeA && colorerConditions && zones ? { mode: zones.mode, zones: zones.zones, panache: panacheSurZones && reglages.panache ? (compose?.nom ?? null) : null } : null}
                         delimitation={reglages.couches.delimitation && !!delimitation && (delimitation.bord.length > 0 || delimitation.propositions.length > 0)}
                         parametre={reglages.couches.echantillons ? parametreSol : null}
                         echelleSol={echelleSol}
@@ -1645,6 +1678,29 @@ export default function Modele3D() {
                           Colorer la nappe selon la probabilité de dépasser la valeur de comparaison
                         </label>
                         <label className="st-coche">
+                          <input type="checkbox" checked={reglages.conditions} onChange={(e) => regler('conditions', e.target.checked)} disabled={!zones?.zones.length} /> Colorer la nappe selon les
+                          conditions de la nappe (fiches de prélèvement et laboratoire)
+                        </label>
+                        {reglages.conditions && (
+                          <div className="m3d-sous">
+                            <label className="champ">
+                              <span>Zonage</span>
+                              <select value={reglages.zonage} onChange={(e) => regler('zonage', e.target.value as ModeZonage)}>
+                                {(Object.keys(LIBELLES_ZONAGE) as ModeZonage[]).map((m) => (
+                                  <option key={m} value={m}>
+                                    {LIBELLES_ZONAGE[m]}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                            <p className="st-note">
+                              {zones?.zones.length
+                                ? 'Zones détaillées sous la vue (« Conditions de la nappe »). La limite du panache du composé choisi est tracée en rouge.'
+                                : 'Ni oxygène dissous ni redox à cette campagne : pas de zonage.'}
+                            </p>
+                          </div>
+                        )}
+                        <label className="st-coche">
                           <input type="checkbox" checked={reglages.limitesCoursEau} onChange={(e) => regler('limitesCoursEau', e.target.checked)} disabled={!lignesCoursEau.length} /> Cours d’eau comme limites de la nappe
                         </label>
                         {reglages.limitesCoursEau && (
@@ -1872,6 +1928,25 @@ export default function Modele3D() {
                     ) : (
                       <p className="st-note">Calcul…</p>
                     )}
+                  </details>
+                )}
+
+                {zones && zones.ouvrages.length > 0 && (
+                  <details className="m3d-tableaux" open={reglages.conditions}>
+                    <summary>
+                      Conditions de la nappe · {base?.campagnes.find((c) => c.id === campagnePanache3d)?.libelle ?? etape?.libelle ?? ''}
+                    </summary>
+                    <Conditions
+                      zones={zones}
+                      lecture={lectureConditions}
+                      recoupement={recoupementZones}
+                      compose={panacheSurZones && compose ? compose.nom : null}
+                      date={formatDate(base?.campagnes.find((c) => c.id === campagnePanache3d)?.date ?? '')}
+                      autreDate={campagnePanache3d !== campagne}
+                      colorer={reglages.conditions}
+                      surColorer={(v) => regler('conditions', v)}
+                      surMode={(m) => regler('zonage', m)}
+                    />
                   </details>
                 )}
 

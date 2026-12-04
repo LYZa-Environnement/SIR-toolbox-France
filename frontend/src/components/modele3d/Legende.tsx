@@ -1,3 +1,4 @@
+import { LIBELLES_ZONAGE, type ModeZonage, type Zone } from '../../lib/modele3d/conditions'
 import { CLASSES_PANACHE3D, seuilClasse, type Panache3D } from '../../lib/modele3d/panache3d'
 import { COULEUR_NQ, RAMPE, type Echelle } from '../../lib/modele3d/couleurs'
 import { FILIERES, ORDRE_FILIERES } from '../../lib/modele3d/filieres'
@@ -32,12 +33,14 @@ export default function Legende(p: {
   usages: [CategorieUsage, number][] | null
   /** Some buildings have a secondary use (their roof). */
   mixtes: boolean
+  /** Water table coloured by the zones of the groundwater conditions; `panache`: compound outlined. */
+  zones?: { mode: ModeZonage; zones: Zone[]; panache: string | null } | null
 }) {
   const blocs: { titre: string; echelle: Echelle; unite: string }[] = []
   if (p.compose && p.echelleEaux && !p.comparaison) blocs.push({ titre: `Eaux : ${p.compose.nom}`, echelle: p.echelleEaux, unite: p.compose.unite })
   if (p.parametre) blocs.push({ titre: `Sols : ${p.parametre.nom}`, echelle: p.echelleSol, unite: p.parametre.unite })
   if (p.gaz && p.echelleGaz) blocs.push({ titre: `Gaz du sol : ${p.gaz.nom}`, echelle: p.echelleGaz, unite: p.gaz.unite })
-  const vide = !blocs.length && !p.enveloppe && !p.panache3d && !p.comparaison && !p.incertitude && p.probabilite === null && !p.delimitation && !p.filieres && !p.pid && !p.usages
+  const vide = !blocs.length && !p.enveloppe && !p.panache3d && !p.comparaison && !p.incertitude && p.probabilite === null && !p.delimitation && !p.filieres && !p.pid && !p.usages && !p.zones
   if (vide) return null
   return (
     <div className={`m3d-legende${p.ouverte ? '' : ' m3d-legende--repliee'}`}>
@@ -58,6 +61,25 @@ export default function Legende(p: {
                 <span>{p.comparaison === 'charge' ? '−1 m' : '÷ 10'}</span>
                 <span>{p.comparaison === 'charge' ? '+1 m' : '× 10'}</span>
               </div>
+            </div>
+          )}
+          {p.zones && (
+            <div className="m3d-legende__bloc">
+              <strong>Nappe : {LIBELLES_ZONAGE[p.zones.mode].charAt(0).toLowerCase() + LIBELLES_ZONAGE[p.zones.mode].slice(1)}</strong>
+              <ul>
+                {p.zones.zones.map((z) => (
+                  <li key={z.id}>
+                    <span className="m3d-pastille" style={{ background: z.couleur }} aria-hidden="true" />
+                    {z.libelle}
+                  </li>
+                ))}
+                {p.zones.panache && (
+                  <li>
+                    <span className="m3d-trait" style={{ background: '#b3261e' }} aria-hidden="true" />
+                    limite du panache de {p.zones.panache} (valeur de comparaison)
+                  </li>
+                )}
+              </ul>
             </div>
           )}
           {p.incertitude && (

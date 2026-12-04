@@ -104,6 +104,12 @@ Téléchargeable seul en Excel ou inclus dans le rapport.
 Diagramme oxygène dissous – redox et matrice de stabilisation des purges,
 cliquables (`src/components/nappe/VisuelsNappe.tsx`).
 
+## Sur le modèle 3D
+
+Les mêmes lectures (état physico-chimique, processus redox dominant) sont
+cartographiées sur la nappe du [modèle 3D](modele-3d.md#conditions-de-la-nappe),
+campagne par campagne, avec la limite du panache du composé choisi.
+
 ## Export
 
 Le tout s'inscrit dans la démarche par lignes de preuve (USEPA, MACAOH).
