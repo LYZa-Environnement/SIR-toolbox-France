@@ -180,6 +180,24 @@ export function lithoA(f: Forage, profondeur: number): { classe: string; ecart: 
  * parcels when the dossier gives them; else between the boreholes (convex
  * hull) and within the reach beyond; everywhere with « étendre ».
  */
+/** Lowest elevations sampled in the groundwater (sample names, sampling sheets), a metre below. */
+function profondeursPrelevees(d: Donnees, points: PointModele[]): number[] {
+  const z: number[] = []
+  const parCle = new Map(points.filter((p) => p.place).map((p) => [p.cle, p]))
+  for (const x of d.profondeursEaux ?? []) {
+    const p = parCle.get(x.ouvrage)
+    if (p && Number.isFinite(x.bas)) z.push(p.zSol - x.bas - 1)
+  }
+  for (const f of d.fichesEaux ?? []) {
+    const p = parCle.get(f.ouvrage)
+    if (!p) continue
+    const repere = f.repere ?? p.ouvrage?.repere ?? p.zSol
+    if (f.pompe && Number.isFinite(f.pompe.bas)) z.push(repere - f.pompe.bas - 1)
+    if (f.crepine && Number.isFinite(f.crepine.bas)) z.push(repere - f.crepine.bas - 1)
+  }
+  return z
+}
+
 export function predicatEmprise(m: Pick<Modele, 'parcelles' | 'etendre' | 'points' | 'portee'>): (x: number, y: number) => boolean {
   if (m.parcelles) {
     const anneaux = m.parcelles
@@ -435,6 +453,9 @@ export function construireModele(d: Donnees, o: OptionsModele = {}): Modele {
   // ---- Vertical extent -------------------------------------------------------------------------
   const zs = [...sol.valeurs, ...base.valeurs, ...points.map((p) => p.zSol), ...points.map((p) => p.zSol - (p.forage?.profondeur ?? 0))]
   for (const n of d.base?.niveaux ?? []) if (n.charge !== null) zs.push(n.charge)
+  // Groundwater sampled below the deepest log (a name "TPz2 (35 m)", a pump lowered to 24 m): the
+  // blocks go down to it, else the plume in depth has no block there (panache3d.ts).
+  zs.push(...profondeursPrelevees(d, points))
   const zmax = Math.max(...zs)
   const zmin = Math.min(...zs)
 

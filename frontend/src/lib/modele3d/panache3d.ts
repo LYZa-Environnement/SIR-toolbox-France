@@ -18,7 +18,8 @@
  * § 2.5.2) — its variogram fitted on those distances; inverse distance in
  * the same metric when the system cannot be solved. A block is estimated
  * within the site, within the horizontal reach of a sampled well, over the
- * whole saturated zone (below the water table, above the base of the model).
+ * whole saturated zone (below the water table, down to the base of the model and at least to the
+ * depths sampled around — the model's blocks go down to the deepest sample, below the logs).
  * Within a few metres of the depths sampled by the wells around, it is
  * interpolated and classed; above or below them no measure constrains it:
  * a block still at or above the value there is shown apart, as extrapolated
@@ -394,11 +395,20 @@ export function panache3d(m: Modele, pts: PointEau3D[], seuil: number | null, na
     return vide
   }
 
+  // A datum at the middle of the saturated part of its interval: a screen "5–9 m" under a water
+  // table at 7 m is water from 7 to 9 m, not at 7 m (where the anisotropy would set it apart from the
+  // blocks below the water table).
+  const zDonnee = (p: PointEau3D) => {
+    const toit = nappe ? valeurEn(nappe, p.x, p.y) : Number.NaN
+    const haut = Number.isFinite(toit) && toit < p.zHaut && toit > p.zBas ? toit : p.zHaut
+    return (haut + p.zBas) / 2
+  }
+  const cleDe = (p: PointEau3D) => `${p.cle}|${zDonnee(p).toFixed(2)}`
   // One datum per well and depth (the mean of duplicates): a singular system otherwise.
   const parPosition = new Map<string, { x: number; y: number; z: number; v: number[] }>()
   for (const p of pts) {
-    const z = (p.zHaut + p.zBas) / 2
-    const k = `${p.cle}|${z.toFixed(2)}`
+    const z = zDonnee(p)
+    const k = cleDe(p)
     if (!parPosition.has(k)) parPosition.set(k, { x: p.x, y: p.y, z, v: [] })
     parPosition.get(k)!.v.push(p.v)
   }
@@ -456,7 +466,8 @@ export function panache3d(m: Modele, pts: PointEau3D[], seuil: number | null, na
       const basPreleve = Math.min(...proches.map((p) => p.zBas)) - marge
       // ...estimated over the whole saturated zone: water table (else the sampled depths) to the base.
       const haut = Math.min(Number.isFinite(toit) ? toit : hautPreleve, Number.isFinite(sol) ? sol : Infinity)
-      const bas = Number.isFinite(fond) ? fond : basPreleve
+      // Down to the base of the model, and at least to the depths sampled around (below the deepest log).
+      const bas = Number.isFinite(fond) ? Math.min(fond, basPreleve) : basPreleve
       if (Number.isFinite(sol) && Number.isFinite(bas)) fondProf = Math.max(fondProf, sol - bas)
       for (let k = 0; k < g.nz; k++) {
         const z = g.z0 + (k + 0.5) * g.dz
@@ -496,7 +507,7 @@ export function panache3d(m: Modele, pts: PointEau3D[], seuil: number | null, na
   const v1 = g.dx * g.dy * g.dz
   const sourceClasse = source && Number.isFinite(lsSource) ? { seuil: 10 ** lsSource } : null
   const diagnostic = pts.map((p, index) =>
-    diagnostiquerPoint(p, index, { m, nappe, pts, portee, dedans, estimer, valeurs, ls, lsSource, seuil: s, source: sourceClasse, cleDe: (q) => `${q.cle}|${((q.zHaut + q.zBas) / 2).toFixed(2)}` }),
+    diagnostiquerPoint(p, index, { m, nappe, pts, portee, dedans, estimer, valeurs, ls, lsSource, seuil: s, source: sourceClasse, cleDe }),
   )
   return { valeurs, blocs: n, volume: n * v1, volumes: compte.map((c) => c * v1), profondeurs, source, seuil: s, points: pts, ignores, methode, variogramme, anisotropie, diagnostic }
 }
@@ -562,7 +573,7 @@ function diagnostiquerPoint(p: PointEau3D, index: number, c: ContexteDiagnostic)
     return fin(
       'hors-grille',
       dessous
-        ? `Prélevé de ${nb(p.profHaut)} à ${nb(p.profBas)} m, sous le fond de la grille de blocs (${nb(prof(g.z0))} m sous le sol ici) : la grille descend jusqu’au fond du forage le plus profond, pas jusqu’aux profondeurs prélevées.`
+        ? `Prélevé de ${nb(p.profHaut)} à ${nb(p.profBas)} m, sous le fond de la grille de blocs (${nb(prof(g.z0))} m sous le sol ici) : la profondeur de ce prélèvement n’a pas été transmise au modèle (nom ou fiche de prélèvement non rattachés à l’ouvrage).`
         : `Prélevé au-dessus du haut de la grille de blocs (${nb(prof(zHautGrille))} m sous le sol ici).`,
     )
   }
@@ -581,7 +592,7 @@ function diagnostiquerPoint(p: PointEau3D, index: number, c: ContexteDiagnostic)
   const solC = valeurEn(c.m.sol, xc, yc)
   const fondC = valeurEn(c.m.base, xc, yc)
   const haut = Math.min(Number.isFinite(toitC) ? toitC : hautPreleve, Number.isFinite(solC) ? solC : Infinity)
-  const bas = Number.isFinite(fondC) ? fondC : basPreleve
+  const bas = Number.isFinite(fondC) ? Math.min(fondC, basPreleve) : basPreleve
   let k0 = Math.floor((p.zBas - g.z0) / g.dz)
   let k1 = Math.ceil((p.zHaut - g.z0) / g.dz) - 1
   k0 = Math.max(0, Math.min(g.nz - 1, k0))

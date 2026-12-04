@@ -98,7 +98,7 @@ export default function DiagnosticPanache3D({ p, unite }: { p: Panache3D; unite:
       )}
       <p className="st-note">
         Le haut de la nappe est la surface interpolée des niveaux d’eau de la campagne ; la base du modèle suit les forages les plus profonds ; la grille de blocs descend
-        jusqu’au fond du forage le plus profond. Un bloc est estimé en son centre, pas au point prélevé : une mesure isolée entre des ouvrages plus faibles y est
+        jusqu’au fond du forage ou du prélèvement le plus profond, et la zone saturée au moins jusqu’aux prélèvements voisins. Un bloc est estimé en son centre, pas au point prélevé : une mesure isolée entre des ouvrages plus faibles y est
         atténuée.
       </p>
       <p>

@@ -172,13 +172,30 @@ describe('diagnostic des prélèvements dans les blocs du panache en volume', ()
     expect(p.diagnostic!.find((x) => x.valeur === 120)!.cause).toBe('hors-emprise')
   })
 
-  test('un prélèvement plus profond que la grille du modèle est signalé', () => {
-    const { m, p } = calcul({ 'PZ2 (3-4 m)': 40, 'PZ2 (60-61 m)': 900, PZ3: 15, PZ4: 60, PZ5: 2 })
+  test('un prélèvement plus profond que les logs : la grille et la zone saturée descendent jusqu’à lui', () => {
+    const { m, p } = calcul({ 'PZ2 (3-4 m)': 40, 'PZ2 (35 m)': 900, PZ3: 15, PZ4: 60, PZ5: 2 })
     const profond = p.diagnostic!.find((x) => x.valeur === 900)!
-    // The grid goes down to the deepest log only.
-    expect(profond.fondGrille).toBeLessThan(60)
-    expect(profond.cause).toBe('hors-grille')
-    expect(profond.explication).toMatch(/sous le fond de la grille/)
-    expect(m.blocs.nz).toBeGreaterThan(0)
+    // The deepest log of the example is about 12 m: the blocks now reach 36 m.
+    expect(profond.fondGrille).toBeGreaterThanOrEqual(35)
+    expect(profond.fond!).toBeLessThan(35)
+    expect(profond.cause).toBe('represente')
+    expect(profond.classeBlocs).toBe(5)
+    expect(m.blocs.nz).toBeLessThanOrEqual(80)
+  })
+
+  test('un intervalle à cheval sur la nappe : la donnée au milieu de sa partie saturée', () => {
+    const { m } = calcul({ PZ2: 40, PZ3: 15, PZ4: 60, PZ5: 2 })
+    const pz2 = m.points.find((x) => x.cle === 'PZ2')!
+    const pt = { cle: 'PZ2', nom: 'PZ2', x: pz2.x, y: pz2.y, zHaut: pz2.zSol - 5, zBas: pz2.zSol - 9, profHaut: 5, profBas: 9, valeur: 5000, inferieur: false, v: Math.log10(5000), origine: 'nom' as const }
+    const autres = [10, 15].map((v, i) => ({ ...pt, cle: `X${i}`, x: pz2.x + 40 * (i + 1), y: pz2.y, valeur: v, v: Math.log10(v) }))
+    // Water table at 7 m below ground everywhere: the datum at 8 m, its blocks below the water table keep the measure.
+    const nappe = { ...m.sol, valeurs: m.sol.valeurs.map((z) => z - 7) }
+    const q = panache3d(m, [pt, ...autres], 10, nappe)
+    const d = q.diagnostic![0]
+    expect(d.classeBlocs).toBe(5)
+    expect(d.estimation!).toBeGreaterThan(1000)
+    // Near the bottom of the interval, still close to the measure (a datum at 7 m would give a few hundred).
+    const bas = d.blocs.find((b) => b.prof > 8.4 && b.prof < 8.7)!
+    expect(bas.estimation!).toBeGreaterThan(1000)
   })
 })
