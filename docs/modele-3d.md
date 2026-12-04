@@ -167,7 +167,12 @@ mètre vertical compte pour 10 mètres horizontaux par défaut (réglable : 1, 5
 distances ; inverse distance dans la même métrique si le système ne se
 résout pas. Un bloc n'est estimé que dans le site, à portée horizontale d'un
 ouvrage prélevé, sur **toute l'épaisseur de la zone saturée** (de la nappe
-de la campagne à la base du modèle). À 3 m au plus des profondeurs prélevées
+de la campagne à la base du modèle, et au moins jusqu'aux profondeurs
+prélevées par les ouvrages voisins : la grille de blocs descend jusqu'au
+prélèvement le plus profond, nom de l'échantillon ou fiche de prélèvement,
+même sous le fond des logs). Un intervalle prélevé à cheval sur la nappe
+(crépine de 5 à 9 m, nappe à 7 m) compte au milieu de sa partie saturée
+(8 m). À 3 m au plus des profondeurs prélevées
 par les ouvrages voisins, l'estimation est interpolée et classée ; au-dessus
 et au-dessous, aucune mesure ne la contraint : un bloc encore au-dessus de
 la valeur y est **extrapolé**, dessiné à part en violet pâle et compté à
@@ -422,7 +427,7 @@ Sous le panache en volume, le **bilan des échantillons** liste chaque résultat
 
 ### Diagnostic des prélèvements dans les blocs
 
-Un échantillon « utilisé » au bilan peut tout de même ne pas apparaître dans les blocs du panache. Le **diagnostic** (sous le bilan, ouvert dès qu’un prélèvement est en cause) reprend chaque prélèvement et teste les blocs de sa colonne sur l’intervalle prélevé, comme le calcul du panache : grille de blocs (elle ne descend que jusqu’au fond du forage le plus profond), emprise du modèle (parcelles du site, ou zone couverte par les logs), nappe interpolée de la campagne, base du modèle (qui suit les forages les plus profonds), dixième de la valeur. Il donne ensuite la concentration estimée au centre des blocs et compare leur classe à la classe mesurée. Le verdict : représenté, non quantifié, sous le dixième de la valeur (c’est normal), hors de la grille, hors de l’emprise, au-dessus de la nappe, sous la base, ou atténué par l’interpolation (krigeage lissant une valeur isolée, résultats moyennés au même point). Il se copie (`diagnostiquerPoint`, `panache3d.ts`).
+Un échantillon « utilisé » au bilan peut tout de même ne pas apparaître dans les blocs du panache. Le **diagnostic** (sous le bilan, ouvert dès qu’un prélèvement est en cause) reprend chaque prélèvement et teste les blocs de sa colonne sur l’intervalle prélevé, comme le calcul du panache : grille de blocs (elle descend jusqu’au fond du forage ou du prélèvement le plus profond), emprise du modèle (parcelles du site, ou zone couverte par les logs), nappe interpolée de la campagne, base du modèle (qui suit les forages les plus profonds), dixième de la valeur. Il donne ensuite la concentration estimée au centre des blocs et compare leur classe à la classe mesurée. Le verdict : représenté, non quantifié, sous le dixième de la valeur (c’est normal), hors de la grille, hors de l’emprise, au-dessus de la nappe, sous la base, ou atténué par l’interpolation (krigeage lissant une valeur isolée, résultats moyennés au même point). Il se copie (`diagnostiquerPoint`, `panache3d.ts`).
 
 Quand la date affichée n’a que des niveaux d’eau (tournée de fiches sans analyses), le panache en volume est celui de la dernière campagne d’analyses jusqu’à cette date, et le panneau le dit.
 
