@@ -8,18 +8,12 @@
  * Pure: takes the datasets and the dossier's points.
  */
 
+import { cleOuvrage } from './points'
 import { aDesEchantillons, FAMILLES_ATTENDUES, LIBELLES_FAMILLE, pointDe, profondeurDe, suffixeApres, type PointRef } from './association'
 import { LIBELLES_MATRICE, libelleCampagne, type JeuDonnees, type Matrice } from './donnees'
 
-/** Well name as written across files: "PZ 01", "pz-1" and "Pz1" are one (as in points.ts). */
-export function cleOuvrage(nom: string): string {
-  return nom
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
-    .toUpperCase()
-    .replace(/[\s_.\-/]+/g, '')
-    .replace(/(\D)0+(\d)/g, '$1$2')
-}
+/** Well name as written across files: one definition, in dossier/points.ts. */
+export { cleOuvrage }
 
 /** The well a sample belongs to: "S3 (0,5-1 m)" → "S3", "PZ1-B" stays "PZ1-B". */
 export const ouvrageDeEchantillon = (nom: string) => nom.replace(/\s*[([].*$/, '').trim()

@@ -36,8 +36,9 @@ import { useTransmission } from '../lib/dossier/useSynchroDossier'
 import type { OptionsResultats } from '../lib/dossier/sorties'
 import { cleOuvrage as cleOuvrageDossier, ouvrageDeEchantillon } from '../lib/dossier/controles'
 import { dossierOuvert } from '../lib/dossier/session'
-import { associer as associerAuPoint } from '../lib/dossier/association'
+import { associer as associerAuPoint, familleParNom } from '../lib/dossier/association'
 import { lireEtatPoints } from '../lib/dossier/points'
+import { usePointsDossier } from '../lib/dossier/useSynchroDossier'
 import type { Transmission } from '../lib/dossier/transmission'
 import type { Rapport as RapportNappe } from '../lib/nappe/export'
 import { ficheDe, libelleDates, retenir, type FicheGaz, type SourceDebit, type SourceDuree } from '../lib/resultats/fichesGaz'
@@ -446,7 +447,19 @@ export default function ResultatsLabo() {
     }
     return [principale, ...autres]
   }, [lecture, matrice, autres, fichier, infoPrincipale, qualifications, retenus])
-  const ouvrages = useMemo(() => ouvragesManuels ?? associer(campagnes), [ouvragesManuels, campagnes])
+  // A sample's well as the dossier reads it: the user's choice in the dossier, else its matching on the dossier's points.
+  const etatPoints = usePointsDossier()
+  const [associationsDossier, setAssociationsDossier] = useState<Record<string, string>>({})
+  const cleDe = useMemo(() => {
+    const ref = etatPoints.etat === 'pret' ? etatPoints.points.map((p) => ({ nom: p.nom, famille: p.famille || familleParNom(p.nom) })) : []
+    return (nom: string) => {
+      const choisi = associationsDossier[nom]
+      if (choisi) return cleOuvrageDossier(choisi)
+      const a = ref.length && choisi === undefined ? associerAuPoint(nom, 'eau', ref) : null
+      return a && !a.suffixe ? cleOuvrageDossier(a.point) : cleOuvrageDossier(nom)
+    }
+  }, [etatPoints, associationsDossier])
+  const ouvrages = useMemo(() => ouvragesManuels ?? associer(campagnes, cleDe), [ouvragesManuels, campagnes, cleDe])
 
   /** Comparison value of each compound across the campaigns' files: the
    *  main file's, else the ERM value in the compound's unit. */
@@ -934,6 +947,7 @@ export default function ResultatsLabo() {
     if (r?.repere) setRepere(r.repere)
     if (r?.sousTitre) setSousTitre(r.sousTitre)
     if (t.options.milieu) setMilieu(t.options.milieu)
+    setAssociationsDossier(t.options.associations ?? {})
     choisirMatrice(t.options.matrice)
     setTransmis(t)
   })
@@ -951,7 +965,8 @@ export default function ResultatsLabo() {
         const cles = new Set(amont.map(cleOuvrageDossier))
         const pts = lireEtatPoints()
         const ref = pts.etat === 'pret' ? pts.points : []
-        const pointDu = (nom: string) => associerAuPoint(nom, 'eau', ref)?.point ?? ouvrageDeEchantillon(nom)
+        const choix = o.associations ?? {}
+        const pointDu = (nom: string) => choix[nom] || (choix[nom] === undefined ? associerAuPoint(nom, 'eau', ref)?.point : undefined) || ouvrageDeEchantillon(nom)
         setPositions((p) => Object.fromEntries(Object.entries(p).map(([nom, pos]) => [nom, cles.has(cleOuvrageDossier(pointDu(nom))) ? 'amont' : pos])))
       }
       setInfoPrincipale({ date: o.principale.date, regime: o.principale.regime })

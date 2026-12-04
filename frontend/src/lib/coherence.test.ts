@@ -12,6 +12,10 @@ import { lireUnite } from './unites.ts'
 import { facteurUnite as facteurPfas } from './pfas/lecture.ts'
 import { conversionEau } from './rejets/unites.ts'
 import { convertir as convertirNappe } from './nappe/parametres.ts'
+import { cleOuvrage } from './dossier/points.ts'
+import { cleOuvrage as cleControles } from './dossier/controles.ts'
+import { cleOuvrage as cleCampagnes } from './resultats/campagnes.ts'
+import { associationAuto } from './nappe/donnees.ts'
 import { construireBase, CORRECTIONS_VIDES, placerLots, type Lot } from './suivi/modele.ts'
 
 const p = (nom: string, cas: string, famille: string, unite: string): Parametre => ({ cle: `${famille}|${nom}`, nom, cas, famille, unite, versMicrogrammes: 1, somme: false })
@@ -97,5 +101,33 @@ describe('unités', () => {
     ])
     expect(b.composes).toHaveLength(1)
     expect(b.resultats.map((r) => Math.round(r.valeur))).toEqual([44, 44])
+  })
+})
+
+describe('noms d’ouvrages', () => {
+  it('une seule clé, qui ne confond pas S1-1 et S11', () => {
+    expect(cleOuvrage('PZ 01')).toBe(cleOuvrage('pz-1'))
+    expect(cleOuvrage('S1-1')).not.toBe(cleOuvrage('S11'))
+    expect(cleOuvrage('S1-01')).toBe(cleOuvrage('S1 1'))
+    expect(cleCampagnes('S1-1')).toBe(cleOuvrage('S1-1'))
+    expect(cleControles('S1-1')).toBe(cleOuvrage('S1-1'))
+  })
+
+  it('Conditions de la nappe : PZ1 au labo retrouve la fiche PZ01', () => {
+    const fiches = [{ ouvrage: 'PZ01', onglet: 'PZ01' }, { ouvrage: 'PZ3', onglet: 'PZ3' }]
+    expect(associationAuto('PZ1', fiches)).toBe(associationAuto('PZ01', fiches))
+    expect(associationAuto('pz03', fiches)).toBe(associationAuto('PZ3', fiches))
+  })
+
+  it('le suivi rattache les échantillons aux points du dossier, comme le dossier', () => {
+    const benzene = p('Benzène', '71-43-2', 'BTEX', 'µg/l')
+    const points = ['PZ1', 'PZ3'].map((nom) => ({ nom, x93: 0, y93: 0, famille: 'piezometre' }))
+    const ls: Lot[] = [
+      { id: 'a', fichier: 'a', lecture: lecture(['ERM_PZ03_240310', 'PZ1-HE'], [[benzene, [1, 2]]]), date: '2024-03-10', origineDate: 'rapport', libelle: '', regime: null },
+      { id: 'b', fichier: 'b', lecture: lecture(['PZ3', 'PZ1', 'PZ1-D'], [[benzene, [3, 4, 5]]]), date: '2025-03-10', origineDate: 'rapport', libelle: '', regime: null },
+    ]
+    const b = construireBase({ lots: ls, campagnes: placerLots([], ls), releves: [], ouvragesDecrits: [], corrections: CORRECTIONS_VIDES, pointsDossier: points })
+    // PZ1-D (doublon) reste à part, comme dans le dossier.
+    expect(b.ouvrages.map((o) => o.cle).sort()).toEqual(['PZ1', 'PZ1D', 'PZ3'])
   })
 })

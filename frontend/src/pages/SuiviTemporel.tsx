@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import type { OptionsSuivi } from '../lib/dossier/sorties'
 import ZoneDepot from '../components/ZoneDepot'
 import { analyser, CLASSES, fr, LIBELLES_CENSURE, REGLAGES_DEFAUT, type Analyse, type AnalyseSerie, type Censure, type Fait, type Reglages } from '../lib/suivi/analyse'
 import { formatDate, moisAnnee, regimePropose } from '../lib/suivi/dates'
@@ -105,14 +106,18 @@ export default function SuiviTemporel() {
 
   // ---- Files ----------------------------------------------------------------------------------
 
-  async function charger(liste: File[]) {
+  /** `dossier`: what the dossier knows of the files (date, regime, sample → point), over what is read in them. */
+  async function charger(liste: File[], dossier?: OptionsSuivi | null) {
     if (!liste.length) return
     setChargement(true)
     const lus: FichierLu[] = []
     const errs: string[] = []
-    for (const f of liste) {
+    for (const [i, f] of liste.entries()) {
       try {
-        lus.push(await lireFichier(f))
+        const lu = await lireFichier(f)
+        const meta = dossier?.fichiers[i]
+        if (meta && lu.lots.length === 1) lu.lots = lu.lots.map((l) => ({ ...l, ...(meta.date ? { date: meta.date } : {}), ...(meta.regime ? { regime: meta.regime } : {}) }))
+        lus.push(lu)
       } catch (e) {
         errs.push(e instanceof LectureImpossible ? e.message : `« ${f.name} » : ${(e as Error).message}`)
       }
@@ -298,7 +303,12 @@ export default function SuiviTemporel() {
   const sansDate = campagnes.filter((c) => !c.date)
 
   // Files handed by the dossier ("Analyser et exporter").
-  useTransmission('suivi-temporel', (t) => void charger(t.fichiers))
+  useTransmission<OptionsSuivi | null>('suivi-temporel', (t) => {
+    // The dossier's sample → point choices become the tool's attachments ('' : left without a well, kept as read).
+    const rattachements = Object.fromEntries(Object.entries(t.options?.associations ?? {}).filter(([, p]) => p).map(([e, p]) => [cleOuvrage(e), cleOuvrage(p)]))
+    if (Object.keys(rattachements).length) setCorrections((c) => ({ ...c, rattachements: { ...c.rattachements, ...rattachements } }))
+    void charger(t.fichiers, t.options)
+  })
 
   return (
     <>

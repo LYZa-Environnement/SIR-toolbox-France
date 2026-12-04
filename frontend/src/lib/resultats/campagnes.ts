@@ -6,6 +6,7 @@
  * of the organic families (COHV, BTEX, PAH, petroleum hydrocarbons).
  */
 
+import { cleOuvrage } from '../dossier/points.ts'
 import { CHAINES, compact as compactDiag, diagnosticHCT } from './expert/diagnostics.ts'
 import { fraction, normaliser } from './guides.ts'
 import type { Lecture, Mesure, Parametre } from './parse.ts'
@@ -41,25 +42,19 @@ export function libelleCourt(c: Campagne, i: number): string {
   return c.regime ? `${date} (${c.regime})` : date
 }
 
-/** Well name as written across files: "PZ 01", "pz-1" and "Pz1" are one. */
-export function cleOuvrage(nom: string): string {
-  return nom
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
-    .toUpperCase()
-    .replace(/[\s_.\-/]+/g, '')
-    .replace(/(\D)0+(\d)/g, '$1$2')
-}
+/** Well name as written across files: one definition, in dossier/points.ts. */
+export { cleOuvrage }
 
 /** Wells of the first campaign, then those met only later, each matched
- *  by name in every campaign. Blanks and duplicates are left out. */
-export function associer(campagnes: Campagne[]): Ouvrage[] {
+ *  by name in every campaign (`cleDe`: the dossier's matching, when a
+ *  dossier is open). Blanks and duplicates are left out. */
+export function associer(campagnes: Campagne[], cleDe: (nom: string) => string = cleOuvrage): Ouvrage[] {
   const ouvrages: Ouvrage[] = []
   const parCle = new Map<string, Ouvrage>()
   campagnes.forEach((c, i) => {
     for (const p of c.lecture.points) {
       if (c.controles.includes(p.nom)) continue
-      const k = cleOuvrage(p.nom)
+      const k = cleDe(p.nom)
       let o = parCle.get(k)
       if (!o || o.echantillons[i] !== null) {
         o = { nom: p.nom, echantillons: campagnes.map(() => null) }

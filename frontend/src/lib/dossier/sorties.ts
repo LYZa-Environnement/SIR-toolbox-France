@@ -155,6 +155,20 @@ export interface OptionsResultats {
   fiches: number[]
   /** Open on the aquifer's conditions. */
   nappe?: boolean
+  /** Sample → point chosen in the dossier ('' : no point), over the automatic match. */
+  associations?: Record<string, string>
+}
+
+/** Options handed to Suivi temporel: what the dossier knows of each file (same order as the files). */
+export interface OptionsSuivi {
+  /** Sampling date and regime of each file as set in the dossier ('' / null: as read in the file). */
+  fichiers: { date: string; regime: 'HE' | 'BE' | null }[]
+  associations: Record<string, string>
+}
+
+/** The sample → point choices made in the dossier on these datasets. */
+export function associationsDe(jeux: JeuDonnees[]): Record<string, string> {
+  return Object.assign({}, ...jeux.map((j) => j.associations ?? {}))
 }
 
 /** Options handed to the Logs de forage page: workbooks of logs, then of soil results. */
@@ -217,6 +231,7 @@ function resultats(selection: JeuDonnees[], place: Map<string, string | null>, n
       autres: autres.map(([c, l]) => lot(l, jeux, c)),
       fiches: fiches.map((j) => jeux.indexOf(j)),
       nappe,
+      associations: associationsDe(jeux),
     }
     return {
       possible: true,
@@ -231,6 +246,7 @@ function resultats(selection: JeuDonnees[], place: Map<string, string | null>, n
     principale: lot(labo, labo, groupes[0][0]),
     autres: [],
     fiches: [],
+    associations: associationsDe(labo),
   }
   return { possible: true, jeux: labo, options, resume: `${LIBELLES_MATRICE[m]} · ${pluriel(labo.length, 'rapport')} réunis dans un tableau` }
 }
@@ -248,7 +264,8 @@ export function preparer(id: IdSortie, selection: JeuDonnees[], place: Map<strin
       const historique = jeux.some((j) => j.type === 'historique')
       if (!jeux.some((j) => j.type !== 'fiches')) return non('Aucun résultat d’eaux souterraines dans la sélection.')
       if (campagnes.size < 2 && !historique) return non('Il faut au moins deux campagnes d’eaux souterraines (ou un tableau historique).')
-      return { possible: true, jeux, options: null, resume: `${pluriel(campagnes.size, 'campagne')}${historique ? ' et l’historique' : ''} · ${pluriel(jeux.length, 'fichier')}` }
+      const options: OptionsSuivi = { fichiers: jeux.map((j) => ({ date: j.type === 'historique' ? '' : j.date, regime: j.regime })), associations: associationsDe(jeux) }
+      return { possible: true, jeux, options, resume: `${pluriel(campagnes.size, 'campagne')}${historique ? ' et l’historique' : ''} · ${pluriel(jeux.length, 'fichier')}` }
     }
     case 'interpretation-pfas': {
       const jeux = selection.filter((j) => j.type === 'labo' && (j.matrice === 'eau' || j.matrice === 'sol') && j.familles.includes('PFAS'))

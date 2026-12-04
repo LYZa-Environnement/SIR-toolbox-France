@@ -19,6 +19,7 @@
  * Pure.
  */
 
+import { associer, familleParNom, type PointRef } from '../dossier/association.ts'
 import { cleCompose, cleOuvrage, FAMILLES, LIBELLES_FAMILLE, somme, type Famille } from '../resultats/campagnes.ts'
 import { positionsAuto, type Position } from '../resultats/expert/amontAval.ts'
 import { fusionnerLectures } from '../resultats/fusion.ts'
@@ -319,7 +320,7 @@ export interface Entrees {
   /** Wells described in a history table (position, coordinates). */
   ouvragesDecrits: { nom: string; position: Position | null; x: number | null; y: number | null; repere: number | null }[]
   /** Investigation points of the open dossier: Lambert 93 and measuring point, matched by name. */
-  pointsDossier?: { nom: string; x93: number; y93: number; repere?: number }[]
+  pointsDossier?: { nom: string; x93: number; y93: number; repere?: number; famille?: string }[]
   corrections: Corrections
 }
 
@@ -341,9 +342,14 @@ export function construireBase(e: Entrees): Base {
   }))
 
   const ouvrages = new Map<string, { cle: string; noms: Map<string, number> }>()
+  // With the dossier's points, a sample goes to its point as the dossier matches it ("ERM_PZ03_260310",
+  // "PZ1-HE" → PZ1); a suffix (duplicate "PZ1-D", "PZ1bis") keeps it apart, as without points.
+  const ref: PointRef[] = (e.pointsDossier ?? []).map((p) => ({ nom: p.nom, famille: p.famille ?? familleParNom(p.nom) }))
   const cleDe = (nom: string) => {
     const k = cleOuvrage(nom)
-    return e.corrections.rattachements[k] ?? k
+    if (e.corrections.rattachements[k]) return e.corrections.rattachements[k]
+    const a = ref.length ? associer(nom, 'eau', ref) : null
+    return a && !a.suffixe ? cleOuvrage(a.point) : k
   }
   const noterOuvrage = (cle: string, nom: string) => {
     let o = ouvrages.get(cle)
