@@ -27,6 +27,7 @@ export default function Analyser({
   navigate,
   exportsDossier,
   recettes,
+  sortieInitiale,
 }: {
   jeux: Jeu[]
   rangement: ReturnType<typeof ranger>
@@ -36,8 +37,10 @@ export default function Analyser({
   navigate: ReturnType<typeof useNavigate>
   exportsDossier: FichierExport[]
   recettes: Recette[]
+  /** Output chosen on arrival (link « ?vue=analyser&sortie=… » of the home page). */
+  sortieInitiale?: IdSortie
 }) {
-  const [sortie, setSortie] = useState<IdSortie>('resultats-labo')
+  const [sortie, setSortie] = useState<IdSortie>(sortieInitiale ?? 'resultats-labo')
   const [ouverture, setOuverture] = useState<{ enCours: boolean; erreur: string | null }>({ enCours: false, erreur: null })
   const toutes = rangement.campagnes.map((c) => c.id)
   const campagnes = selection.campagnes ?? [...toutes, '']

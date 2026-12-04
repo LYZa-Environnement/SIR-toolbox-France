@@ -6,7 +6,8 @@ import { creerDemonstration, demonstrationDisponible } from '../lib/dossier/demo
 import { ranger } from '../lib/dossier/donnees'
 import { ilYa, quand } from '../lib/dossier/format'
 import { listerRecents, ouvrirRecent, passerEnVolee, quitterVolee, type Recent } from '../lib/dossier/session'
-import { useDossierReel, useInventaire } from '../lib/dossier/useSynchroDossier'
+import { useDossierReel, useInventaire, usePointsDossier } from '../lib/dossier/useSynchroDossier'
+import Parcours from '../components/dossier/Parcours'
 
 interface Outil {
   titre: string
@@ -189,6 +190,7 @@ const sansAccents = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g
 function DossierOuvert() {
   const etat = useDossierReel()
   const inventaire = useInventaire()
+  const points = usePointsDossier()
   if (etat.etat !== 'ouvert') return null
   const { fiche } = etat.dossier
   const jeux = inventaire.etat === 'pret' ? inventaire.jeux : []
@@ -201,15 +203,13 @@ function DossierOuvert() {
       </span>
       <span className="dos-note">
         {inventaire.etat === 'pret'
-          ? `${jeux.length} fichier${jeux.length > 1 ? 's' : ''} · ${r.campagnes.length} campagne${r.campagnes.length > 1 ? 's' : ''}${r.campagnes.length ? ` (${r.campagnes.map((c) => c.libelle).join(', ')})` : ''} · modifié ${ilYa(fiche.modifie.le)}`
+          ? `${jeux.length} fichier${jeux.length > 1 ? 's' : ''} · ${r.campagnes.length} campagne${r.campagnes.length > 1 ? 's' : ''} · modifié ${ilYa(fiche.modifie.le)}`
           : 'Lecture…'}
       </span>
+      {inventaire.etat === 'pret' && <Parcours jeux={jeux} site={fiche.site} points={points.etat === 'pret' ? points.points.length : 0} />}
       <div className="accueil-actions" style={{ margin: '0.6rem 0 0' }}>
         <Link className="btn btn--petit" to="/dossier" onClick={quitterVolee}>
           Ouvrir le dossier
-        </Link>
-        <Link className="btn btn--petit btn--ghost" to="/dossier?vue=analyser" onClick={quitterVolee}>
-          Analyser et exporter
         </Link>
       </div>
     </div>

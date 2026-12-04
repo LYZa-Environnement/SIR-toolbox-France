@@ -7,6 +7,7 @@ import { ouvrirMenuDossier } from '../components/dossier/bandeau'
 import '../components/dossier/dossier.css'
 import Analyser from '../components/dossier/Analyser'
 import { SELECTION_DEFAUT, type Selection } from '../lib/dossier/selection'
+import { SORTIES } from '../lib/dossier/sorties'
 import { ListeControles, ListeOuvrages } from '../components/dossier/Controles'
 import VueEnsemble from '../components/dossier/VueEnsemble'
 import { formatSurface } from '../lib/cadastre'
@@ -221,6 +222,7 @@ export default function Dossier() {
               navigate={navigate}
               exportsDossier={exportsDossier}
               recettes={reglages.recettes ?? []}
+              sortieInitiale={SORTIES.find((x) => x.id === params.get('sortie'))?.id}
             />
           )}
         </div>
