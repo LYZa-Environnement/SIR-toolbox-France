@@ -10,6 +10,7 @@ import Frise, { type Etape } from '../components/modele3d/Frise'
 import Legende from '../components/modele3d/Legende'
 import Conditions from '../components/modele3d/Conditions'
 import CoupeSaisie from '../components/modele3d/CoupeSaisie'
+import DiagnosticPanache3D from '../components/modele3d/DiagnosticPanache3D'
 import MethodeLimites from '../components/modele3d/Methode'
 import { dansRampe, divergente, RAMPE_INCERTITUDE, RAMPE_PID } from '../components/modele3d/palettes'
 import Points from '../components/modele3d/Points'
@@ -1653,6 +1654,7 @@ export default function Modele3D() {
                                               </p>
                                             </details>
                                             {compose && base && <BilanPanache3D p={panache3d} compose={compose} base={base} campagne={campagnePanache3d} />}
+                                            {compose && <DiagnosticPanache3D p={panache3d} unite={compose.unite} />}
                                           </>
                                         ) : null}
                                       </>

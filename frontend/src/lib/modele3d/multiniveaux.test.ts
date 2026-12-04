@@ -150,3 +150,35 @@ describe('classes de couleur du panache en volume', () => {
     expect(classeConcentration3D(q, 1e6)).toBe(5)
   })
 })
+
+describe('diagnostic des prélèvements dans les blocs du panache en volume', () => {
+  const date = '2027-02-10'
+  const calcul = (echantillons: Record<string, number>) => {
+    const d = preparerDonnees([exemple(), rapport(echantillons, date)], [])!
+    const m = construireModele(d, { sansGeologie: true })
+    const c = d.base!.campagnes.find((x) => x.date === date)!
+    const compose = d.base!.composes.find((x) => /t[ée]trachloro/i.test(x.nom))!.cle
+    return { m, p: calculerPanache3D(m, d.base!, d.profondeursEaux, compose, c.id, 10, null, 10, d.placements, d.fichesEaux) }
+  }
+
+  test('un diagnostic par prélèvement : représenté, sous le dixième, hors des parcelles', () => {
+    // In the example, PZ2 and PZ5 are within the site's parcels, PZ3 and PZ4 outside (downgradient).
+    const { p } = calcul({ 'PZ2 (3-4 m)': 40, 'PZ2 (6-7 m)': 900, PZ3: 120, PZ4: 60, PZ5: 0.5 })
+    expect(p.diagnostic).toHaveLength(p.points.length)
+    const source = p.diagnostic!.find((x) => x.valeur === 900)!
+    expect(source.cause).toBe('represente')
+    expect(source.classeBlocs).toBe(5)
+    expect(p.diagnostic!.find((x) => x.valeur === 0.5)!.cause).toBe('sous-seuil')
+    expect(p.diagnostic!.find((x) => x.valeur === 120)!.cause).toBe('hors-emprise')
+  })
+
+  test('un prélèvement plus profond que la grille du modèle est signalé', () => {
+    const { m, p } = calcul({ 'PZ2 (3-4 m)': 40, 'PZ2 (60-61 m)': 900, PZ3: 15, PZ4: 60, PZ5: 2 })
+    const profond = p.diagnostic!.find((x) => x.valeur === 900)!
+    // The grid goes down to the deepest log only.
+    expect(profond.fondGrille).toBeLessThan(60)
+    expect(profond.cause).toBe('hors-grille')
+    expect(profond.explication).toMatch(/sous le fond de la grille/)
+    expect(m.blocs.nz).toBeGreaterThan(0)
+  })
+})
