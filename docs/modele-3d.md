@@ -420,6 +420,10 @@ Les dépendances des calculs du worker doivent être stables (mémorisées) : un
 
 Sous le panache en volume, le **bilan des échantillons** liste chaque résultat du composé à la campagne : utilisé (profondeur retenue et d’où elle vient) ou non, et pourquoi — exclu dans le suivi, ouvrage absent du modèle (ni point du dossier ni log de ce nom : l’associer dans les contrôles du dossier), ouvrage sans coordonnées, profondeur inconnue, doublon ou échantillon écarté à la mise en place sur les ouvrages (`placements`, tenu par `placement.ts`). Il se copie pour être transmis. Sans résultat à la campagne, il donne les campagnes où le composé est analysé.
 
+### Diagnostic des prélèvements dans les blocs
+
+Un échantillon « utilisé » au bilan peut tout de même ne pas apparaître dans les blocs du panache. Le **diagnostic** (sous le bilan, ouvert dès qu’un prélèvement est en cause) reprend chaque prélèvement et teste les blocs de sa colonne sur l’intervalle prélevé, comme le calcul du panache : grille de blocs (elle ne descend que jusqu’au fond du forage le plus profond), emprise du modèle (parcelles du site, ou zone couverte par les logs), nappe interpolée de la campagne, base du modèle (qui suit les forages les plus profonds), dixième de la valeur. Il donne ensuite la concentration estimée au centre des blocs et compare leur classe à la classe mesurée. Le verdict : représenté, non quantifié, sous le dixième de la valeur (c’est normal), hors de la grille, hors de l’emprise, au-dessus de la nappe, sous la base, ou atténué par l’interpolation (krigeage lissant une valeur isolée, résultats moyennés au même point). Il se copie (`diagnostiquerPoint`, `panache3d.ts`).
+
 Quand la date affichée n’a que des niveaux d’eau (tournée de fiches sans analyses), le panache en volume est celui de la dernière campagne d’analyses jusqu’à cette date, et le panneau le dit.
 
 ### Profondeur de prélèvement des eaux

@@ -285,6 +285,71 @@ export interface Panache3D {
   bilan?: LigneBilan3D[]
   /** Campaigns where the compound has results (ids), to point to another when this one has none. */
   campagnesAnalysees?: string[]
+  /** Each sample against the blocks at its depth: shown in the plume or why not (same order as `points`). */
+  diagnostic?: DiagnosticPoint3D[]
+}
+
+/** Why a sample is, or is not, found in the blocks of the plume at its depth. */
+export type CauseDiagnostic3D =
+  | 'represente'
+  | 'non-quantifie'
+  | 'sous-seuil'
+  | 'panache-vide'
+  | 'hors-grille'
+  | 'hors-emprise'
+  | 'hors-portee'
+  | 'au-dessus-nappe'
+  | 'sous-base'
+  | 'lisse'
+
+export const LIBELLES_CAUSE_3D: Record<CauseDiagnostic3D, string> = {
+  represente: 'représenté',
+  'non-quantifie': 'non quantifié',
+  'sous-seuil': 'sous le dixième de la valeur',
+  'panache-vide': 'aucun panache calculé',
+  'hors-grille': 'hors de la grille du modèle',
+  'hors-emprise': "hors de l'emprise du modèle",
+  'hors-portee': 'hors de portée',
+  'au-dessus-nappe': 'au-dessus de la nappe interpolée',
+  'sous-base': 'sous la base du modèle',
+  lisse: 'atténué par l’interpolation',
+}
+
+/** A block of the sample's column, within its sampled interval. */
+export interface BlocDiagnostic3D {
+  /** Layer of the block, its centre's elevation and depth below the sample's ground. */
+  k: number
+  z: number
+  prof: number
+  statut: 'classe' | 'au-dessus-nappe' | 'sous-base' | 'sous-dixieme'
+  /** Class given to the block (0: none). */
+  classe: number
+  /** Concentration estimated at the block's centre, or null when not estimated. */
+  estimation: number | null
+}
+
+export interface DiagnosticPoint3D {
+  index: number
+  nom: string
+  profHaut: number
+  profBas: number
+  valeur: number
+  inferieur: boolean
+  /** Class of the measure itself (0: below a tenth of the value or not quantified). */
+  classeMesure: number
+  /** Highest class among the blocks of its sampled interval. */
+  classeBlocs: number
+  /** Highest concentration estimated in those blocks. */
+  estimation: number | null
+  /** Depths below the sample's ground, at the well: water table used, base of the model, bottom of the grid. */
+  nappe: number | null
+  fond: number | null
+  fondGrille: number
+  /** Results averaged with it (same well, same depth). */
+  moyenneAvec: number
+  blocs: BlocDiagnostic3D[]
+  cause: CauseDiagnostic3D
+  explication: string
 }
 
 /**
@@ -306,7 +371,28 @@ export function panache3d(m: Modele, pts: PointEau3D[], seuil: number | null, na
       ? { seuil: plusFort.valeur, max: plusFort.valeur, ouvrage: m.points.find((x) => x.cle === plusFort.cle)?.nom ?? plusFort.nom, profondeur: plusFort.profHaut === plusFort.profBas ? `${nbFr(plusFort.profHaut)} m` : `${nbFr(plusFort.profHaut)}–${nbFr(plusFort.profBas)} m` }
       : null
   const vide: Panache3D = { valeurs, blocs: 0, volume: 0, volumes: [0, 0, 0, 0, 0, 0, 0], source, seuil: s, points: pts, ignores, methode: 'idw', variogramme: null, anisotropie }
-  if (!pts.length || !s || !quantifies.some((p) => p.valeur >= s / 10)) return vide
+  if (!pts.length || !s || !quantifies.some((p) => p.valeur >= s / 10)) {
+    const pourquoi = !s ? 'aucune valeur de comparaison ni résultat quantifié' : `aucun résultat quantifié n’atteint le dixième de la valeur (${nbFr(s / 10)})`
+    vide.diagnostic = pts.map((p, index) => ({
+      index,
+      nom: p.nom,
+      profHaut: p.profHaut,
+      profBas: p.profBas,
+      valeur: p.valeur,
+      inferieur: p.inferieur,
+      classeMesure: 0,
+      classeBlocs: 0,
+      estimation: null,
+      nappe: null,
+      fond: null,
+      fondGrille: p.zHaut + p.profHaut - g.z0,
+      moyenneAvec: 0,
+      blocs: [],
+      cause: p.inferieur ? 'non-quantifie' : 'panache-vide',
+      explication: `Pas de panache en volume : ${pourquoi}.`,
+    }))
+    return vide
+  }
 
   // One datum per well and depth (the mean of duplicates): a singular system otherwise.
   const parPosition = new Map<string, { x: number; y: number; z: number; v: number[] }>()
@@ -408,7 +494,138 @@ export function panache3d(m: Modele, pts: PointEau3D[], seuil: number | null, na
   // Depths below ground: the sampled ones, and the deepest estimated.
   const profondeurs = { de: Math.min(...pts.map((p) => p.profHaut)), a: Math.max(...pts.map((p) => p.profBas)), fond: Math.max(fondProf, ...pts.map((p) => p.profBas)) }
   const v1 = g.dx * g.dy * g.dz
-  return { valeurs, blocs: n, volume: n * v1, volumes: compte.map((c) => c * v1), profondeurs, source, seuil: s, points: pts, ignores, methode, variogramme, anisotropie }
+  const sourceClasse = source && Number.isFinite(lsSource) ? { seuil: 10 ** lsSource } : null
+  const diagnostic = pts.map((p, index) =>
+    diagnostiquerPoint(p, index, { m, nappe, pts, portee, dedans, estimer, valeurs, ls, lsSource, seuil: s, source: sourceClasse, cleDe: (q) => `${q.cle}|${((q.zHaut + q.zBas) / 2).toFixed(2)}` }),
+  )
+  return { valeurs, blocs: n, volume: n * v1, volumes: compte.map((c) => c * v1), profondeurs, source, seuil: s, points: pts, ignores, methode, variogramme, anisotropie, diagnostic }
+}
+
+interface ContexteDiagnostic {
+  m: Modele
+  nappe: Grille | null
+  pts: PointEau3D[]
+  portee: number
+  dedans: (x: number, y: number) => boolean
+  estimer: (x: number, y: number, z: number) => number
+  valeurs: Uint8Array
+  ls: number
+  lsSource: number
+  seuil: number
+  source: { seuil: number } | null
+  cleDe: (p: PointEau3D) => string
+}
+
+/**
+ * One sample against the blocks of its column within its sampled interval, with the same tests as
+ * the plume (extent, reach, water table, base, a tenth of the value), the estimate at each block's
+ * centre, and the first reason it does not show at its own class.
+ */
+function diagnostiquerPoint(p: PointEau3D, index: number, c: ContexteDiagnostic): DiagnosticPoint3D {
+  const g = c.m.blocs
+  const nb = (v: number) => v.toLocaleString('fr-FR', { maximumFractionDigits: 2 })
+  // Depths below the sample's own ground (its well's collar).
+  const solPt = p.zHaut + p.profHaut
+  const prof = (z: number) => solPt - z
+  const classeMesure = p.inferieur ? 0 : classeConcentration3D({ seuil: c.seuil, source: c.source && { seuil: c.source.seuil, max: 0, ouvrage: '', profondeur: '' } }, p.valeur)
+  const cle = c.cleDe(p)
+  const moyenneAvec = c.pts.filter((q) => q !== p && c.cleDe(q) === cle).length
+  const toit = c.nappe ? valeurEn(c.nappe, p.x, p.y) : Number.NaN
+  const fond = valeurEn(c.m.base, p.x, p.y)
+  const base: Omit<DiagnosticPoint3D, 'cause' | 'explication'> = {
+    index,
+    nom: p.nom,
+    profHaut: p.profHaut,
+    profBas: p.profBas,
+    valeur: p.valeur,
+    inferieur: p.inferieur,
+    classeMesure,
+    classeBlocs: 0,
+    estimation: null,
+    nappe: Number.isFinite(toit) ? prof(toit) : null,
+    fond: Number.isFinite(fond) ? prof(fond) : null,
+    fondGrille: prof(g.z0),
+    moyenneAvec,
+    blocs: [],
+  }
+  const fin = (cause: CauseDiagnostic3D, explication: string, plus: Partial<DiagnosticPoint3D> = {}): DiagnosticPoint3D => ({ ...base, ...plus, cause, explication })
+
+  const i = Math.floor((p.x - g.x0) / g.dx)
+  const j = Math.floor((p.y - g.y0) / g.dy)
+  if (i < 0 || j < 0 || i >= g.nx || j >= g.ny) return fin('hors-grille', 'L’ouvrage est hors de l’emprise horizontale de la grille de blocs.')
+  const xc = g.x0 + (i + 0.5) * g.dx
+  const yc = g.y0 + (j + 0.5) * g.dy
+  // The layers whose block meets the sampled interval (at least the nearest one).
+  const zHautGrille = g.z0 + g.nz * g.dz
+  if (p.zBas >= zHautGrille || p.zHaut <= g.z0) {
+    const dessous = p.zHaut <= g.z0
+    return fin(
+      'hors-grille',
+      dessous
+        ? `Prélevé de ${nb(p.profHaut)} à ${nb(p.profBas)} m, sous le fond de la grille de blocs (${nb(prof(g.z0))} m sous le sol ici) : la grille descend jusqu’au fond du forage le plus profond, pas jusqu’aux profondeurs prélevées.`
+        : `Prélevé au-dessus du haut de la grille de blocs (${nb(prof(zHautGrille))} m sous le sol ici).`,
+    )
+  }
+  if (!c.dedans(xc, yc))
+    return fin(
+      'hors-emprise',
+      c.m.parcelles
+        ? 'L’ouvrage est hors des parcelles du site : le modèle, et donc le panache en volume, s’arrête aux parcelles du dossier. Ajoutez les parcelles voisines au dossier pour l’y inclure.'
+        : 'L’ouvrage est hors de la zone couverte par les logs : aucun bloc n’y est estimé. Ajoutez son log, ou étendez la géologie au-delà des forages.',
+    )
+  const proches = c.pts.filter((q) => Math.hypot(q.x - xc, q.y - yc) <= c.portee)
+  if (!proches.length) return fin('hors-portee', `Aucun prélèvement à moins de ${nb(c.portee)} m du centre du bloc.`)
+  const hautPreleve = Math.max(...proches.map((q) => q.zHaut)) + MARGE_VERTICALE
+  const basPreleve = Math.min(...proches.map((q) => q.zBas)) - MARGE_VERTICALE
+  const toitC = c.nappe ? valeurEn(c.nappe, xc, yc) : Number.NaN
+  const solC = valeurEn(c.m.sol, xc, yc)
+  const fondC = valeurEn(c.m.base, xc, yc)
+  const haut = Math.min(Number.isFinite(toitC) ? toitC : hautPreleve, Number.isFinite(solC) ? solC : Infinity)
+  const bas = Number.isFinite(fondC) ? fondC : basPreleve
+  let k0 = Math.floor((p.zBas - g.z0) / g.dz)
+  let k1 = Math.ceil((p.zHaut - g.z0) / g.dz) - 1
+  k0 = Math.max(0, Math.min(g.nz - 1, k0))
+  k1 = Math.max(k0, Math.min(g.nz - 1, k1))
+  const blocs: BlocDiagnostic3D[] = []
+  for (let k = k1; k >= k0; k--) {
+    const z = g.z0 + (k + 0.5) * g.dz
+    const q = indexBloc(g, i, j, k)
+    const est = 10 ** c.estimer(xc, yc, z)
+    const statut: BlocDiagnostic3D['statut'] = z > haut ? 'au-dessus-nappe' : z < bas ? 'sous-base' : c.valeurs[q] ? 'classe' : 'sous-dixieme'
+    blocs.push({ k, z, prof: prof(z), statut, classe: statut === 'classe' ? c.valeurs[q] : 0, estimation: statut === 'classe' || statut === 'sous-dixieme' ? est : null })
+  }
+  const classeBlocs = Math.max(0, ...blocs.map((b) => b.classe))
+  const estimes = blocs.filter((b) => b.estimation !== null).map((b) => b.estimation!)
+  const estimation = estimes.length ? Math.max(...estimes) : null
+  Object.assign(base, { blocs, classeBlocs, estimation })
+  const exclus = blocs.filter((b) => b.statut === 'au-dessus-nappe' || b.statut === 'sous-base')
+  const partiel = exclus.length && exclus.length < blocs.length ? ` ${exclus.length} des ${blocs.length} blocs de l’intervalle prélevé sont hors de la zone saturée (nappe à ${base.nappe !== null ? `${nb(base.nappe)} m` : '—'}, base à ${base.fond !== null ? `${nb(base.fond)} m` : '—'}).` : ''
+
+  if (p.inferieur) return fin('non-quantifie', 'Résultat non quantifié : la moitié de la LQ entre dans l’interpolation, la boule est grise.' + partiel)
+  if (!classeMesure) return fin('sous-seuil', `Mesure sous le dixième de la valeur (${nb(c.seuil / 10)}) : hors de toute classe, c’est normal.` + partiel)
+  if (exclus.length === blocs.length) {
+    const auDessus = exclus.every((b) => b.statut === 'au-dessus-nappe')
+    return auDessus
+      ? fin(
+          'au-dessus-nappe',
+          `La nappe interpolée de la campagne passe à ${base.nappe !== null ? `${nb(base.nappe)} m` : '—'} sous le sol au droit de l’ouvrage, sous l’intervalle prélevé (${nb(p.profHaut)}–${nb(p.profBas)} m) : ces blocs sont hors de la zone saturée. Vérifiez le niveau d’eau de cet ouvrage et des ouvrages voisins à cette campagne.`,
+        )
+      : fin(
+          'sous-base',
+          `La base du modèle passe à ${base.fond !== null ? `${nb(base.fond)} m` : '—'} sous le sol au droit de l’ouvrage, au-dessus de l’intervalle prélevé (${nb(p.profHaut)}–${nb(p.profBas)} m) : la base suit les forages les plus profonds (logs) et ne descend pas jusqu’à ce prélèvement. Complétez la profondeur du forage (log ou coupe saisie).`,
+        )
+  }
+  if (classeBlocs >= classeMesure) {
+    const nom = CLASSES_PANACHE3D.find((x) => x.niveau === classeBlocs)?.nom ?? ''
+    return fin('represente', `Bloc en classe ${classeBlocs} (${nom}) à cette profondeur.` + (moyenneAvec ? ` Moyenné avec ${moyenneAvec} autre(s) résultat(s) au même ouvrage et à la même profondeur.` : '') + partiel)
+  }
+  const raisons = [
+    `l’estimation au centre du bloc (${estimation !== null ? nb(estimation) : '—'}) est plus faible que la mesure (${nb(p.valeur)})`,
+    moyenneAvec ? `elle est moyennée avec ${moyenneAvec} autre(s) résultat(s) au même ouvrage et à la même profondeur` : null,
+    Math.hypot(xc - p.x, yc - p.y) > 0.5 ? `le centre du bloc est à ${nb(Math.hypot(xc - p.x, yc - p.y))} m de l’ouvrage` : null,
+    'le krigeage lisse les valeurs isolées entre des ouvrages plus faibles (pépite du variogramme, anisotropie verticale)',
+  ].filter(Boolean)
+  return fin('lisse', `Classe ${classeMesure} mesurée, ${classeBlocs ? `classe ${classeBlocs}` : 'aucune classe'} dans les blocs : ${raisons.join(' ; ')}.` + partiel)
 }
 
 /**
