@@ -4,6 +4,7 @@
  * mg/l for water (pH in pH units, temperature in °C).
  */
 
+import { lireUnite, net } from '../unites.ts'
 import type { Substance } from './substances.ts'
 
 export type Milieu = 'air' | 'eau'
@@ -68,13 +69,12 @@ export function conversionAir(unite: string, s: Substance | null): Conversion {
 export function conversionEau(unite: string, s: Substance | null, nom = ''): Conversion {
   if (s?.id === 'ph') return { facteur: 1 }
   if (s?.id === 'temperature') return /°?c\b|celsius/i.test(unite) || !unite.trim() ? { facteur: 1 } : { facteur: null }
-  const u = compacte(unite)
-  const m = u.match(/^(ng|µg|ug|mcg|mg|g)([a-z0-9]{0,3}-?[a-z0-9]{0,3})?\/l/)
-  if (!m) return { facteur: null }
-  let f = PREFIXES[m[1]]
-  const element = `${m[2] ?? ''}${(u.match(/\/l(.*)$/)?.[1] ?? '').replace(/[^a-z0-9]/g, '')}`
+  const u = lireUnite(unite)
+  if (!u || u.famille !== 'volume') return { facteur: null }
+  let f = net(u.masse / 1e-3 / u.base)
+  const element = u.element
   // Nitrates and nitrites as ions, brought to nitrogen for the global nitrogen.
-  const enAzote = /^(n|n-?no[23])$/.test(element) || /n-no[23]|\ben n\b|\(n\)/i.test(nom)
+  const enAzote = /^(n|nno[23]|no[23]n)$/.test(element) || /n-no[23]|\ben n\b|\(n\)/i.test(nom)
   if (s?.id === 'nitrates' && !enAzote) f *= 14.007 / 62.004
   if (s?.id === 'nitrites' && !enAzote) f *= 14.007 / 46.005
   return { facteur: f }

@@ -9,6 +9,7 @@
  * and the few synonyms below.
  */
 
+import { facteurEntre } from '../unites.ts'
 import donnees from '../../data/valeurs-guides.json' with { type: 'json' }
 import type { Parametre } from './parse.ts'
 
@@ -100,21 +101,12 @@ function trouver<T extends { cas: string; nom: string }>(liste: T[], p: Parametr
 
 // ---- Units ---------------------------------------------------------------
 
-const MASSE: Record<string, number> = { ng: 1e-9, µg: 1e-6, ug: 1e-6, mcg: 1e-6, mg: 1e-3, g: 1 }
-const BASE: Record<string, number> = { l: 1, ml: 1e-3, kg: 1, g: 1e-3, m3: 1, 'm³': 1 }
-
-/** Factor f such that a value in `de` × f is in `vers`; null if unrelated. */
-export function facteurUnite(de: string, vers: string): number | null {
-  const lire = (u: string) => {
-    const m = u.trim().toLowerCase().replace('μ', 'µ').match(/^(ng|µg|ug|mcg|mg|g)\s*\/\s*(ml|l|kg|g|m3|m³)(?![a-z0-9])/)
-    return m ? { masse: MASSE[m[1]], base: m[2] === 'm³' ? 'm3' : m[2] } : null
-  }
-  const a = lire(de)
-  const b = lire(vers)
-  if (!a || !b) return null
-  const famille = (x: string) => (x === 'l' || x === 'ml' ? 'v' : x === 'm3' ? 'a' : 'm')
-  if (famille(a.base) !== famille(b.base)) return null
-  return a.masse / BASE[a.base] / (b.masse / BASE[b.base])
+/**
+ * Factor f such that a value in `de` × f is in `vers`; null if unrelated.
+ * `nom` (the compound) allows an element change: nitrates "mg N/l" → "mg/l".
+ */
+export function facteurUnite(de: string, vers: string, nom = ''): number | null {
+  return facteurEntre(de, vers, nom)
 }
 
 // ---- Values per matrix -----------------------------------------------------
@@ -125,6 +117,20 @@ function eau(p: Parametre): ValeurGuide | null {
 }
 
 const ELUAT = /[ée]luat|lixiv/i
+
+/**
+ * What part of the sample a result is on: the leachate, the filtered water
+ * (dissolved metals), or the whole sample. Total and dissolved iron share a
+ * CAS number but are two measurements: they must never be one series.
+ * Dissolved gases (methane…) are always dissolved: not a fraction.
+ */
+export type Fraction = '' | 'dissous' | 'eluat'
+export function fraction(p: { nom: string; famille?: string }): Fraction {
+  const t = `${p.famille ?? ''} ${p.nom}`
+  if (ELUAT.test(t)) return 'eluat'
+  if (/dissous|dissout|filtr|diss/i.test(t) && !/gaz/i.test(t)) return 'dissous'
+  return ''
+}
 
 function sol(p: Parametre, o: OptionsGuides): ValeurGuide | null {
   // A leachate result is not comparable to a raw-soil value: only the
@@ -168,7 +174,7 @@ export function valeurGuide(matrice: Matrice, p: Parametre, o: OptionsGuides): V
 export function valeurGuideEn(matrice: Matrice, p: Parametre, o: OptionsGuides, unite: string): { valeur: number; source: string } | null {
   const g = valeurGuide(matrice, p, o)
   if (!g) return null
-  const f = facteurUnite(g.unite, unite)
+  const f = facteurUnite(g.unite, unite, p.nom)
   return f === null ? null : { valeur: Number((g.valeur * f).toPrecision(12)), source: g.source }
 }
 

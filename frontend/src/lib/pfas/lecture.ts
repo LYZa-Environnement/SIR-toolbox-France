@@ -13,6 +13,7 @@
  * total row when there is one, else the sum of the isomers.
  */
 
+import { lireUnite, net } from '../unites.ts'
 import type { Lecture, Mesure, Parametre } from '../resultats/parse.ts'
 import { qualifierAuto, type TypeEchantillon } from '../resultats/qualite.ts'
 import type { Matrice } from './reperes.ts'
@@ -131,19 +132,10 @@ export function identifier(p: Pick<Parametre, 'nom' | 'cas'>): Identification | 
  * are understood.
  */
 export function facteurUnite(unite: string, matrice: Matrice): number | null {
-  const u = unite.toLowerCase().replace(/\s+/g, '').replace('μ', 'µ')
-  const m = u.match(/^(ng|µg|ug|mcg|mg|g)[a-z()]*\/(ml|l|kg|g)/)
-  if (!m) return null
-  const numerateur = { ng: 1e-3, µg: 1, ug: 1, mcg: 1, mg: 1e3, g: 1e6 }[m[1]]!
-  const denominateur = m[2]
-  if (matrice === 'eau') {
-    if (denominateur === 'l') return numerateur * 1000
-    if (denominateur === 'ml') return numerateur * 1e6
-    return null
-  }
-  if (denominateur === 'kg') return numerateur
-  if (denominateur === 'g') return numerateur * 1000
-  return null
+  const u = lireUnite(unite)
+  if (!u) return null
+  if (matrice === 'eau') return u.famille === 'volume' ? net(u.masse / 1e-9 / u.base) : null
+  return u.famille === 'masse' ? net(u.masse / 1e-6 / u.base) : null
 }
 
 /** The matrix the units point to: per kilogram → soil, per litre → water. */

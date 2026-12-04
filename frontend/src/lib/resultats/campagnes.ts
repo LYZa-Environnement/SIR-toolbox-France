@@ -7,7 +7,7 @@
  */
 
 import { CHAINES, compact as compactDiag, diagnosticHCT } from './expert/diagnostics.ts'
-import { normaliser } from './guides.ts'
+import { fraction, normaliser } from './guides.ts'
 import type { Lecture, Mesure, Parametre } from './parse.ts'
 
 export type Regime = 'HE' | 'BE' | null
@@ -84,7 +84,12 @@ export function ordreChronologique(campagnes: Campagne[]): number[] {
 // ---- Compounds across files -----------------------------------------------------------
 
 /** One compound across labs: by CAS number when given, else by name. */
-export const cleCompose = (p: Parametre) => (p.cas && /^\d{2,7}-\d{2}-\d$/.test(p.cas) ? p.cas : `nom:${normaliser(p.nom)}`)
+export const cleCompose = (p: Parametre) => {
+  const base = p.cas && /^\d{2,7}-\d{2}-\d$/.test(p.cas.trim()) ? p.cas.trim() : `nom:${normaliser(p.nom)}`
+  // Total and dissolved metals, leachate: same CAS number, different measurements.
+  const f = fraction(p)
+  return f ? `${base}|${f}` : base
+}
 
 const estMasseVolume = (unite: string) => /g\s*\/\s*l/i.test(unite)
 

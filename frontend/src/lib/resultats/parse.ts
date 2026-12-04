@@ -23,6 +23,7 @@
  * tests alike.
  */
 
+import { versMicrogrammes } from '../unites.ts'
 import { jourIso } from '../format.ts'
 
 export type Cell = string | number | boolean | Date | null | undefined
@@ -105,11 +106,7 @@ export function estUniteSupport(unite: string): boolean {
 }
 
 function facteurMicrogrammes(unite: string): number {
-  const u = unite.trim()
-  const prefixe = u.charAt(0).toLowerCase()
-  if (prefixe === 'n') return 0.001
-  if (prefixe === 'm' && !/^mc/i.test(u)) return 1000
-  return 1
+  return versMicrogrammes(unite)
 }
 
 /** "<0,2", "< 0.16", "1 700", "3,6", 1700 → Mesure; "-/-", "n.d." → null. */

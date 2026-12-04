@@ -380,8 +380,9 @@ export function delimiterPanache(m: Modele, base: Base, compose: string, campagn
     avertissements.push(`${aquifere.crepines - aquifere.dansAquifere} ouvrage(s) analysé(s) crépiné(s) hors de l’aquifère retenu : ils ne délimitent pas son panache.`)
 
   // An organic phase nearby (COHV at 1 % of their solubility or more: RP-74064-FR, § 10.6.5).
-  const versMicrogrammes = c ? (facteurUnite(c.unite, 'µg/l') ?? 1) : 1
-  const phasePure = depassants.flatMap((w) => {
+  // Unit not a mass per litre: no reading of the solubility (rather than one in the wrong unit).
+  const versMicrogrammes = c ? facteurUnite(c.unite, 'µg/l', c.nom) : 1
+  const phasePure = versMicrogrammes === null ? [] : depassants.flatMap((w) => {
     const part = partSolubilite(w.resultat.valeur * versMicrogrammes, comp)
     return part !== null && part >= 0.01 ? [{ nom: w.nom, part }] : []
   })

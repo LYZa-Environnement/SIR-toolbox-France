@@ -403,7 +403,7 @@ export function construireBase(e: Entrees): Base {
         let comp = composes.get(cle)
         let facteur = 1
         if (comp && normUnite(comp.unite) !== normUnite(pa.unite)) {
-          const f = facteurUnite(pa.unite, comp.unite)
+          const f = facteurUnite(pa.unite, comp.unite, pa.nom)
           if (f === null) {
             cle = `${cle}@${normUnite(pa.unite)}`
             comp = composes.get(cle)

@@ -9,6 +9,7 @@
  * Fe(III) and so overstates Fe²⁺: the source is kept to be shown.
  */
 
+import { lireUnite, net } from '../unites.ts'
 import { normaliser } from '../resultats/guides.ts'
 import type { Mesure, Parametre } from '../resultats/parse.ts'
 
@@ -188,8 +189,6 @@ export function reconnaitre(p: Parametre): Reconnu | null {
 
 // ---- Units -----------------------------------------------------------------------------
 
-const MASSE: Record<string, number> = { ng: 1e-6, µg: 1e-3, ug: 1e-3, mcg: 1e-3, mg: 1, g: 1000 }
-
 /**
  * Brings a lab value to the parameter's unit. Returns null when the unit
  * is not understood (the row is then left out, and said so).
@@ -215,14 +214,13 @@ export function convertir(valeur: number, unite: string, id: ParamId, nom: strin
     if (/°\s*f|degr[ée]s? fran/.test(u)) return valeur * 10
     if (/meq|mmol/.test(u)) return valeur * 50.04 * (/mmol/.test(u) ? 2 : 1)
   }
-  const m = u.match(/^(ng|µg|ug|mcg|mg|g)\s*([a-z0-9\-₂₃₄]*)\s*\/\s*(ml|l)\b\s*([a-z0-9]*)/)
-  if (!m) return null
-  const facteurL = m[3] === 'ml' ? 1000 : 1
-  const enMg = valeur * MASSE[m[1]] * facteurL
-  const ion = `${m[2]}${m[4]}`
+  const lu = lireUnite(u.replace(/[₂₃₄]/g, (c) => String('₀₁₂₃₄'.indexOf(c))))
+  if (!lu || lu.famille !== 'volume') return null
+  const enMg = (valeur * net(lu.masse / 1e-3 / lu.base))
+  const ion = lu.element
   let x = cible.unite.startsWith('µg') ? enMg * 1000 : enMg
-  const enAzote = (t: string) => /^n$|^n-?no3$|^no3-?n$/.test(t)
-  if (id === 'nitrate' && (enAzote(m[2]) || enAzote(m[4]) || /\bn-?no3\b|azote/i.test(nom))) x *= 62.004 / 14.007
+  const enAzote = (t: string) => /^(n|nno3|no3n)$/.test(t)
+  if (id === 'nitrate' && (enAzote(ion) || /\bn-?no3\b|azote/i.test(nom))) x *= 62.004 / 14.007
   if (id === 'alcalinite' && /hco3/.test(ion + nom.toLowerCase())) x *= 50.04 / 61.02
   return x
 }
