@@ -17,6 +17,7 @@ import { FichesOuvrages, LegendeClasses, MatriceTendances, TableauTendances } fr
 import type { PointDossier } from '../lib/dossier/points'
 import { usePointsDossier, useSynchroDossier } from '../lib/dossier/useSynchroDossier'
 import { useTransmission } from '../lib/dossier/useSynchroDossier'
+import Chapo from '../components/Chapo'
 
 /** No dossier points: one empty list, so that the base is not rebuilt for nothing. */
 const AUCUN_POINT: PointDossier[] = []
@@ -305,11 +306,11 @@ export default function SuiviTemporel() {
         <div className="container">
           <p className="eyebrow">Bilan quadriennal · surveillance des eaux souterraines</p>
           <h1 style={{ maxWidth: '26ch' }}>Suivi temporel des résultats d'analyses</h1>
-          <p className="lede">
+          <Chapo>
             Chargez les rapports du laboratoire de toutes les campagnes (et, si vous l'avez, l'historique déjà consolidé et les fiches de prélèvement) : chaque ouvrage et chaque
             composé est suivi dans le temps — tendances (Mann-Kendall, pente de Sen), ruptures, dépassements, déchloration, lien avec la piézométrie — avec les faits marquants en
             direct et un classeur Excel complet, graphiques prêts pour le rapport.
-          </p>
+          </Chapo>
 
           <h2 className="etape">
             <span>1</span> Données
@@ -396,6 +397,17 @@ export default function SuiviTemporel() {
               <h2 className="etape">
                 <span>2</span> Campagnes et période analysée
               </h2>
+              <details className="card repli-tableau" open={sansDate.length > 0 || campagnes.length <= 3 || undefined}>
+              <summary>
+                <strong>
+                  {campagnes.length} campagne{campagnes.length > 1 ? 's' : ''}
+                </strong>
+                {(() => {
+                  const dates = campagnes.map((c) => c.date).filter(Boolean).sort()
+                  return dates.length ? ` du ${formatDate(dates[0])} au ${formatDate(dates[dates.length - 1])}` : ''
+                })()}
+                <span className="st-note"> — vérifier les dates, les régimes, déplacer un fichier</span>
+              </summary>
               <p className="st-note" style={{ maxWidth: '60rem' }}>
                 Les fichiers prélevés à moins de 20 jours d'intervalle sont réunis en une campagne. Vérifiez les dates et le régime hydrologique (proposé d'après le mois — hautes eaux de
                 décembre à mai, basses eaux de juin à novembre — à confirmer sur la piézométrie) ; un fichier peut être déplacé vers une autre campagne.
@@ -471,6 +483,7 @@ export default function SuiviTemporel() {
                   </tbody>
                 </table>
               </div>
+              </details>
 
               {base && base.campagnes.length > 0 && (
                 <div className="st-periode">

@@ -70,6 +70,7 @@ import { CLASSES, reference } from '../lib/suivi/analyse'
 import { formatDate } from '../lib/suivi/dates'
 import type { Compose, Niveau } from '../lib/suivi/modele'
 import { anneeDecimale } from '../lib/suivi/stats'
+import Chapo from '../components/Chapo'
 
 interface Reglages {
   couches: Couches
@@ -1101,14 +1102,12 @@ export default function Modele3D() {
         <div className="container">
           <p className="eyebrow">Synthèse · modèle conceptuel du site</p>
           <h1 style={{ maxWidth: '24ch' }}>Modèle 3D du site</h1>
-          <p className="lede">
+          <Chapo>
             Les logs de forage, la géologie, les eaux souterraines et les résultats d’analyses réunis dans une même vue en trois dimensions : formations géologiques continues
             dans les parcelles du site, nappe krigée et sens d’écoulement à chaque date, panache, son évolution et sa délimitation, sols par filière, gaz du sol, schéma conceptuel. On choisit
             ce qu’on affiche, on coupe le modèle, on compare deux dates.
-          </p>
-          <p className="aide">
-            La page se bloque ? Rouvrez l’outil et ouvrez le <Link to="/diagnostic">diagnostic</Link> : il montre l’étape en cause.
-          </p>
+            {' '}La page se bloque ? Rouvrez l’outil et ouvrez le <Link to="/diagnostic">diagnostic</Link> : il montre l’étape en cause.
+          </Chapo>
 
           <h2 className="etape">
             <span>1</span> Données
@@ -1922,7 +1921,7 @@ export default function Modele3D() {
                 </div>
 
                 {evolution && compose && evolution.etats.length >= 2 && (
-                  <details className="m3d-tableaux" open>
+                  <details className="m3d-tableaux">
                     <summary>Évolution du panache · {compose.nom}</summary>
                     <Evolution
                       evolution={evolution}
@@ -1939,7 +1938,7 @@ export default function Modele3D() {
                 )}
 
                 {compose && !compose.terrain && (
-                  <details className="m3d-tableaux" open>
+                  <details className="m3d-tableaux">
                     <summary>
                       Délimitation du panache · {compose.nom}
                       {etape ? ` · ${etape.libelle}` : ''}

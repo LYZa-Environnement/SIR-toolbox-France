@@ -56,6 +56,7 @@ import {
   type Repere,
 } from '../lib/resultats/guides'
 import { LectureImpossible, lireClasseur, type Cell, type Couche, type Lecture, type Parametre } from '../lib/resultats/parse'
+import Chapo from '../components/Chapo'
 
 type Champ = 'duree' | 'debitDebut' | 'debitFin'
 type Saisie = Record<Champ, string>
@@ -973,11 +974,11 @@ export default function ResultatsLabo() {
           <h1 style={{ maxWidth: '24ch' }}>
             Mise en forme des résultats d'analyses
           </h1>
-          <p className="lede">
+          <Chapo>
             Chargez le fichier transmis par le laboratoire : les résultats sont restitués dans un tableau Excel au format des rapports
             ERM, avec un onglet mis en forme et un onglet comparé aux valeurs guides ERM. Pour les gaz du sol et l'air, les masses par
             support sont converties en concentrations.
-          </p>
+          </Chapo>
 
           <h2 className="etape">
             <span>1</span> Matrice

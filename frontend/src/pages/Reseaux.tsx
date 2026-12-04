@@ -40,6 +40,7 @@ import {
 } from '../lib/reseaux/synthese'
 import { CATEGORIE, CATEGORIES, type Reseau, type ResultatSource, type SourceReseau } from '../lib/reseaux/types'
 import type { Site } from '../types/site'
+import Chapo from '../components/Chapo'
 
 const RAYONS = [50, 100, 200, 300, 500]
 const RAYON_DEFAUT = 200
@@ -466,11 +467,11 @@ export default function Reseaux() {
         <div className="container">
           <p className="eyebrow">Réseaux et concessionnaires</p>
           <h1 style={{ maxWidth: '22ch' }}>Les réseaux autour d’un site</h1>
-          <p className="lede">
+          <Chapo>
             Électricité, gaz, eau, assainissement, éclairage public, fibre, chaleur : les tracés publiés en données ouvertes par les gestionnaires de réseaux,
             l’IGN, le Géoportail de l’Urbanisme et les collectivités, réunis sur une carte pour préparer l’implantation des sondages et la liste des exploitants à
             consulter.
-          </p>
+          </Chapo>
           <Avertissement />
 
           <div className="reseaux__saisie">

@@ -383,7 +383,7 @@ function VueEnsemble({
         </div>
       )}
       {voirAVerifier && aVerifier > 0 && <ul className="dos-jeux">{jeux.filter((j) => j.aVerifier.length).map(ligne)}</ul>}
-      {!depot?.ids.length && jeux.length > 0 && <ListeControles controles={controles} voirOuvrage={voirOuvrage} titre="Contrôles des données du dossier" />}
+      {!depot?.ids.length && jeux.length > 0 && <ListeControles controles={controles} voirOuvrage={voirOuvrage} titre="Contrôles des données du dossier" replie />}
 
       <div className="dos-colonnes">
         <section className="dos-principal" aria-labelledby="titre-campagnes">

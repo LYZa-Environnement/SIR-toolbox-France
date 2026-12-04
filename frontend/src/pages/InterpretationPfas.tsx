@@ -19,6 +19,7 @@ import { Procedes } from '../components/pfas/Procedes'
 import { grandeur, nombre, valeurTexte } from '../components/pfas/format'
 import { lireFeuilles } from '../lib/fichiers'
 import ZoneDepot, { FORMATS_TABLEUR } from '../components/ZoneDepot'
+import Chapo from '../components/Chapo'
 
 async function lireFichier(f: File): Promise<Lecture> {
   const feuilles = await lireFeuilles(f)
@@ -152,12 +153,12 @@ export default function InterpretationPfas({ exemple: auDemarrage = false, impre
         <div className="container">
           <p className="eyebrow">PFAS — sols et eaux souterraines</p>
           <h1 style={{ maxWidth: '22ch' }}>Interprétation des résultats PFAS</h1>
-          <p className="lede">
+          <Chapo>
             Situer la somme des 20 PFAS de la directive et le TFA sur des ordres de grandeur publiés, comparer les profils des échantillons, lire la composition de chaque
             échantillon et en tirer des pistes de sources, chaque lecture renvoyant à sa référence.
-          </p>
+          </Chapo>
 
-          <details className="pfas-intro" open={!pfas}>
+          <details className="pfas-intro">
             <summary>Ce que contient un rapport PFAS, et comment le lire</summary>
             <div className="grid grid--3" style={{ marginTop: '1rem' }}>
               <div className="card">
@@ -566,7 +567,11 @@ export default function InterpretationPfas({ exemple: auDemarrage = false, impre
 
       <section className="section pfas">
         <div className="container">
-          <h2>Références</h2>
+          <details className="repli-section">
+          <summary>
+            <h2>Références</h2>
+            <span>Sources vérifiées, valeurs de bruit de fond, signatures</span>
+          </summary>
           <p className="pfas-note" style={{ maxWidth: '48rem' }}>
             Chaque référence a été vérifiée en ligne (auteurs, revue, DOI ou adresse officielle) en novembre 2026. La mention « source
             secondaire » signale un chiffre repris d’un communiqué, d’une synthèse officielle ou d’un résumé : à confirmer dans le document
@@ -574,6 +579,7 @@ export default function InterpretationPfas({ exemple: auDemarrage = false, impre
             français ; <Auteur id="brusseau2020" /> donne le cadre mondial.
           </p>
           <Bibliographie />
+          </details>
           {pfas && impression && (
             <p style={{ marginTop: '2rem' }}>
               <button type="button" className="btn btn--ghost" onClick={() => window.print()}>

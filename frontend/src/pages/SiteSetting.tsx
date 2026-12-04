@@ -9,6 +9,7 @@ import { enregistrerSite, tracerOutil } from '../lib/dossier/session'
 import { useDossier } from '../lib/dossier/useSynchroDossier'
 import { RUBRIQUES } from '../themes'
 import type { Site } from '../types/site'
+import Chapo from '../components/Chapo'
 
 const STORAGE_KEY = 'erm.site'
 
@@ -111,11 +112,11 @@ export default function SiteSetting() {
         <div className="container">
           <p className="eyebrow">Assistant Site Setting</p>
           <h1 style={{ maxWidth: '20ch' }}>Ce que les données publiques disent d'une adresse</h1>
-          <p className="lede">
+          <Chapo>
             Saisissez une adresse : la plateforme interroge les bases publiques françaises et européennes — Géorisques, Hub'Eau, IGN, INPN,
             GIS Sol, Copernicus — et restitue cinq lectures cartographiées de son environnement, avec les sources, les distances et les
             limites de chaque donnée.
-          </p>
+          </Chapo>
 
           <div style={{ maxWidth: '36rem', margin: '2rem 0 1rem' }}>
             <AddressSearch onSelect={handleSelect} />

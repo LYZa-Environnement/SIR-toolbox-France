@@ -13,19 +13,14 @@ const lien = { color: 'var(--color-accent-ink)' } as const
 
 export default function Footer() {
   return (
-    <footer style={{ marginTop: '3rem', background: 'var(--color-accent-deep)', color: 'var(--color-accent-ink)' }}>
-      <div className="container grid grid--3" style={{ padding: '2.5rem 1.5rem', gap: '2rem' }}>
-        <div>
-          <strong style={{ fontFamily: 'var(--font-heading)', fontWeight: 500, fontSize: '1.3rem' }}>
-            Données environnementales, <em>à l'échelle d'un site</em>
-          </strong>
-          <p style={{ color: 'var(--color-deep-muted)', marginTop: '0.5rem' }}>
-            Outil interne de consultation des données environnementales publiques.
-          </p>
-        </div>
-        <div>
-          <strong>Principales sources</strong>
-          <p style={{ color: 'var(--color-deep-muted)', marginTop: '0.5rem', fontSize: '0.88rem' }}>
+    <footer className="pied">
+      <div className="container pied__ligne">
+        <Link to="/" style={lien} className="pied__marque">
+          <strong>ERM</strong> SIR Toolbox France
+        </Link>
+        <details className="pied__sources">
+          <summary>Sources des données</summary>
+          <p>
             {SOURCES.map((source, index) => (
               <span key={source.href}>
                 <a href={source.href} target="_blank" rel="noopener noreferrer" style={lien}>
@@ -35,19 +30,11 @@ export default function Footer() {
               </span>
             ))}
           </p>
-        </div>
-        <div>
-          <strong>Navigation</strong>
-          <p style={{ marginTop: '0.5rem' }}>
-            <Link to="/" style={lien}>
-              Accueil — les outils
-            </Link>
-          </p>
-        </div>
+        </details>
       </div>
-      <div className="container" style={{ paddingBottom: '1.5rem', fontSize: '0.8rem', color: 'var(--color-deep-muted)' }}>
-        Les données restituées appartiennent à leurs producteurs respectifs. Cette plateforme fournit une lecture documentaire et
-        ne remplace ni une étude réglementaire, ni un avis d'expert.
+      <div className="container pied__mention">
+        Les données restituées appartiennent à leurs producteurs respectifs. Lecture documentaire : ne remplace ni une étude réglementaire, ni un avis
+        d'expert.
       </div>
     </footer>
   )
