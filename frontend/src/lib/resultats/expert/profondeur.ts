@@ -6,6 +6,7 @@
  * interval under each sample in the result tables.
  */
 
+import { enMetres, profondeurDe } from '../../dossier/association.ts'
 import type { Lecture } from '../parse.ts'
 
 export interface Profondeur {
@@ -24,17 +25,18 @@ const N2 = String.raw`(\d{1,2}(?:[.,]\d{1,2})?)`
 const SANS_PARENTHESES = new RegExp(String.raw`^([A-Za-z]{1,6}[\s_-]?\d{1,4}[A-Za-z]?)[\s_-]+${N2}\s*m?\s*(?:-|–|à|a|/|_)\s*${N2}\s*m?$`, 'i')
 
 /** "MW6 (4-4,5)" → { sondage: "MW6", haut: 4, bas: 4.5, milieu: 4.25 } */
-export function lireProfondeur(nom: string): Profondeur | null {
+export function lireProfondeur(brut: string): Profondeur | null {
+  const nom = enMetres(brut)
   const i = nom.match(INTERVALLE)
   if (i && i[1].trim()) {
     const haut = nb(i[2])
     const bas = nb(i[3])
-    if (bas >= haut && bas < 200) return { sondage: i[1].trim(), haut, bas, milieu: (haut + bas) / 2 }
+    if (bas >= haut && bas < 100) return { sondage: i[1].trim(), haut, bas, milieu: (haut + bas) / 2 }
   }
   const p = nom.match(PONCTUELLE)
   if (p && p[1].trim()) {
     const z = nb(p[2])
-    if (z < 200) return { sondage: p[1].trim(), haut: z, bas: z, milieu: z }
+    if (z < 100) return { sondage: p[1].trim(), haut: z, bas: z, milieu: z }
   }
   // Without parentheses: "MW1 0.5-1.0 m", "MW1_2-2,5", "S3-0,5-1" — a borehole name, then two depths.
   const s = nom.match(SANS_PARENTHESES)
@@ -43,6 +45,11 @@ export function lireProfondeur(nom: string): Profondeur | null {
     const bas = nb(s[3])
     if (bas >= haut && bas < 100) return { sondage: s[1].replace(/[\s_-]+$/, ''), haut, bas, milieu: (haut + bas) / 2 }
   }
+  // Otherwise as the dossier reads it ("S3 3 m", "S1 1.5"), after the borehole's name. A name
+  // with something left (a duplicate "D") keeps no depth: it must not be taken for the sample itself.
+  const sondage = /^([A-Za-z]{1,6}[\s_-]?\d{1,4})(?![\d])/.exec(nom)?.[1]
+  const d = sondage ? profondeurDe(nom, sondage) : null
+  if (sondage && d && !d.reste) return { sondage, haut: d.haut, bas: d.bas, milieu: (d.haut + d.bas) / 2 }
   return null
 }
 

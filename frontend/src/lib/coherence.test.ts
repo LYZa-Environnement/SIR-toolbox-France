@@ -16,6 +16,8 @@ import { cleOuvrage } from './dossier/points.ts'
 import { cleOuvrage as cleControles } from './dossier/controles.ts'
 import { cleOuvrage as cleCampagnes } from './resultats/campagnes.ts'
 import { associationAuto } from './nappe/donnees.ts'
+import { profondeurDe } from './dossier/association.ts'
+import { lireProfondeur } from './resultats/expert/profondeur.ts'
 import { construireBase, CORRECTIONS_VIDES, placerLots, type Lot } from './suivi/modele.ts'
 
 const p = (nom: string, cas: string, famille: string, unite: string): Parametre => ({ cle: `${famille}|${nom}`, nom, cas, famille, unite, versMicrogrammes: 1, somme: false })
@@ -129,5 +131,34 @@ describe('noms d’ouvrages', () => {
     const b = construireBase({ lots: ls, campagnes: placerLots([], ls), releves: [], ouvragesDecrits: [], corrections: CORRECTIONS_VIDES, pointsDossier: points })
     // PZ1-D (doublon) reste à part, comme dans le dossier.
     expect(b.ouvrages.map((o) => o.cle).sort()).toEqual(['PZ1', 'PZ1D', 'PZ3'])
+  })
+})
+
+describe('profondeurs', () => {
+  const lu = (nom: string) => {
+    const p = lireProfondeur(nom)
+    return p && `${p.sondage}:${p.haut}-${p.bas}`
+  }
+
+  it('Résultats labo et le modèle 3D lisent ce que lit le dossier', () => {
+    for (const nom of ['S1 (0,5-1 m)', 'S1 0.5-1.0 m', 'S1_2-2,5', 'S3-0,5-1', 'S3 (3)', 'S3 3 m', 'S1 1.5', 'S3 (10-12,5)', 'SD1 (0.2-0.5)']) {
+      const d = profondeurDe(nom, lireProfondeur(nom)?.sondage ?? '')
+      expect(lireProfondeur(nom), nom).not.toBeNull()
+      expect([lireProfondeur(nom)!.haut, lireProfondeur(nom)!.bas], nom).toEqual([d!.haut, d!.bas])
+    }
+    expect(lu('S3 3 m')).toBe('S3:3-3')
+  })
+
+  it('lit les centimètres', () => {
+    expect(lu('S1 (150-200 cm)')).toBe('S1:1.5-2')
+    expect(profondeurDe('S1 (30 cm)', 'S1')).toMatchObject({ haut: 0.3, bas: 0.3 })
+  })
+
+  it('ne prend pas pour une profondeur ce qui n’en est pas une', () => {
+    expect(lu('S1 (150-200)')).toBeNull()
+    expect(lu('PZ1-24/03/2025')).toBeNull()
+    expect(lu('S1-10')).toBeNull()
+    // Un doublon garde son nom : il n'est pas confondu avec l'échantillon.
+    expect(lu('MW2 (4-4,5) D')).toBeNull()
   })
 })
