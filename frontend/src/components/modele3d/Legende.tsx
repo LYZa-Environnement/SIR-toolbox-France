@@ -1,6 +1,6 @@
 import { LIBELLES_ZONAGE, type ModeZonage, type Zone } from '../../lib/modele3d/conditions'
-import { CLASSES_PANACHE3D, seuilClasse, type Panache3D } from '../../lib/modele3d/panache3d'
-import { COULEUR_NQ, RAMPE, type Echelle } from '../../lib/modele3d/couleurs'
+import { EXTRAPOLE, seuilClasse, styleClasse3D, type Panache3D } from '../../lib/modele3d/panache3d'
+import { COULEUR_NQ, COULEUR_SOUS_PALIERS, RAMPE, type Echelle } from '../../lib/modele3d/couleurs'
 import { FILIERES, ORDRE_FILIERES } from '../../lib/modele3d/filieres'
 import { fr } from '../../lib/modele3d/format'
 import { CLASSES_CONCENTRATION, type ClasseConcentration } from '../../lib/modele3d/modele'
@@ -127,7 +127,24 @@ export default function Legende(p: {
           {blocs.map((b) => (
             <div key={b.titre} className="m3d-legende__bloc">
               <strong>{b.titre}</strong>
-              {b.echelle.reference ? (
+              {b.echelle.paliers?.length ? (
+                <ul>
+                  {b.echelle.paliers.map((x, i) => (
+                    <li key={i}>
+                      <span className="m3d-pastille" style={{ background: x.couleur }} aria-hidden="true" />≥ {fr(x.min)} {b.unite}
+                    </li>
+                  ))}
+                  <li>
+                    <span className="m3d-pastille" style={{ background: COULEUR_SOUS_PALIERS }} aria-hidden="true" />
+                    sous {fr(b.echelle.paliers[0].min)} {b.unite}
+                  </li>
+                  <li>
+                    <span className="m3d-pastille" style={{ background: COULEUR_NQ }} aria-hidden="true" />
+                    non quantifié
+                  </li>
+                  <li className="st-note">échelle réglée à la main</li>
+                </ul>
+              ) : b.echelle.reference ? (
                 <ul>
                   {(Object.keys(CLASSES_CONCENTRATION) as ClasseConcentration[]).map((c) => (
                     <li key={c}>
@@ -192,12 +209,18 @@ export default function Legende(p: {
           {p.panache3d?.panache.seuil && (p.panache3d.panache.volumes ?? []).some((v) => v > 0) && (
             <div className="m3d-legende__bloc">
               <strong>Panache en volume (eaux)</strong>
-              {CLASSES_PANACHE3D.filter((c) => (p.panache3d!.panache.volumes?.[c.niveau] ?? 0) > 0).map((c) => (
-                <div key={c.niveau}>
-                  <span className="m3d-pastille" style={{ background: c.couleur }} aria-hidden="true" /> ≥ {fr(seuilClasse(p.panache3d!.panache, c.niveau)!)} {p.panache3d!.unite} · {c.nom}{' '}
-                  <small>({fr(p.panache3d!.panache.volumes![c.niveau])} m³)</small>
-                </div>
-              ))}
+              {[1, 2, 3, 4, 5, EXTRAPOLE]
+                .filter((n) => (p.panache3d!.panache.volumes?.[n] ?? 0) > 0)
+                .map((n) => {
+                  const c = styleClasse3D(p.panache3d!.panache, n)
+                  return (
+                    <div key={n}>
+                      <span className="m3d-pastille" style={{ background: c.couleur }} aria-hidden="true" /> ≥ {fr(seuilClasse(p.panache3d!.panache, n)!)} {p.panache3d!.unite} · {c.nom}{' '}
+                      <small>({fr(p.panache3d!.panache.volumes![n])} m³)</small>
+                    </div>
+                  )
+                })}
+              {p.panache3d.panache.bornes && <span className="st-note" style={{ display: 'block' }}>Échelle réglée à la main.</span>}
               {p.panache3d.panache.source && (
                 <span className="st-note" style={{ display: 'block' }}>
                   Source potentielle : le cœur du panache, au moins un tiers de la plus forte concentration estimée, autour du maximum mesuré ({fr(p.panache3d.panache.source.max)} {p.panache3d.unite} à{' '}

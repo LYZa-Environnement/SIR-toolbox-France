@@ -32,6 +32,7 @@ import { cleOuvrage } from '../resultats/campagnes.ts'
 import type { Base } from '../suivi/modele.ts'
 import type { Placement } from './types.ts'
 import type { FicheEau, ProfondeurEau } from './assemblage.ts'
+import type { Palier } from './couleurs.ts'
 import { ajusterVariogramme, gamma, inverser, type Variogramme } from './krigeage.ts'
 import { espacementMedian, valeurEn, type Grille } from './interpolation.ts'
 import { indexBloc, predicatEmprise, type Modele } from './modele.ts'
@@ -247,15 +248,56 @@ export const CLASSES_PANACHE3D = [
 /** Vertical reach (m) of the sampled depths: beyond, the estimate is extrapolated. */
 export const MARGE_VERTICALE = 3
 
+/** Steps set by hand: at most as many as the default classes (the extrapolated blocks keep their own number). */
+export const MAX_PALIERS = EXTRAPOLE - 1
+
+/** Lower bounds set by hand, kept when usable: positive, increasing, at most MAX_PALIERS; else null. */
+export function bornesValides(bornes: readonly number[] | null | undefined): number[] | null {
+  if (!bornes) return null
+  const b = [...new Set(bornes.filter((x) => Number.isFinite(x) && x > 0))].sort((a, c) => a - c).slice(0, MAX_PALIERS)
+  return b.length ? b : null
+}
+
+/**
+ * The default classes as steps, from the comparison value: a tenth of it, the value, ten and a
+ * hundred times it, then the potential source (else a thousand times the value).
+ */
+export function paliersDepuisValeur(valeur: number, source: number | null = null): Palier[] {
+  const p = CLASSES_PANACHE3D.filter((c) => c.niveau !== EXTRAPOLE && c.facteur !== null).map((c) => ({ min: arrondi(valeur * c.facteur!), couleur: c.couleur as string }))
+  const cinq = source && source > valeur * 100 ? source : valeur * 1000
+  return [...p, { min: arrondi(cinq), couleur: CLASSES_PANACHE3D[4].couleur }]
+}
+
+/** Five steps spread on the logarithm of the results measured (no comparison value). */
+export function paliersDepuisDonnees(min: number, max: number): Palier[] {
+  const a = Math.log10(Math.max(min, 1e-9))
+  const b = Math.log10(Math.max(max, min * 10, 1e-9))
+  return CLASSES_PANACHE3D.slice(0, MAX_PALIERS).map((c, i) => ({ min: arrondi(10 ** (a + ((b - a) * i) / MAX_PALIERS)), couleur: c.couleur }))
+}
+
+const arrondi = (x: number) => Number(x.toPrecision(2))
+
+/** Colour, opacity and name of a class of the plume, the steps set by hand first. */
+export function styleClasse3D(p: Pick<Panache3D, 'bornes' | 'paliers'> | null | undefined, niveau: number): { couleur: string; opacite: number; nom: string } {
+  const c = CLASSES_PANACHE3D.find((x) => x.niveau === niveau) ?? CLASSES_PANACHE3D[0]
+  if (!p?.bornes || niveau === EXTRAPOLE) return { couleur: c.couleur, opacite: c.opacite, nom: c.nom }
+  return { couleur: p.paliers?.[niveau - 1]?.couleur ?? c.couleur, opacite: c.opacite, nom: `palier ${niveau}` }
+}
+
 /** The lower bound of a class (in the compound's unit), or null. */
-export function seuilClasse(p: Pick<Panache3D, 'seuil' | 'source'>, niveau: number): number | null {
+export function seuilClasse(p: Pick<Panache3D, 'seuil' | 'source' | 'bornes'>, niveau: number): number | null {
+  if (p.bornes && niveau !== EXTRAPOLE) return p.bornes[niveau - 1] ?? null
   const c = CLASSES_PANACHE3D.find((x) => x.niveau === niveau)
   if (!c || !p.seuil) return null
   return c.facteur === null ? (p.source?.seuil ?? null) : p.seuil * c.facteur
 }
 
-/** The class of a concentration (0: below the widest extent). */
-export function classeConcentration3D(p: Pick<Panache3D, 'seuil' | 'source'>, valeur: number): number {
+/** The class of a concentration (0: below the widest extent, or below the first step set by hand). */
+export function classeConcentration3D(p: Pick<Panache3D, 'seuil' | 'source' | 'bornes'>, valeur: number): number {
+  if (p.bornes) {
+    for (let i = p.bornes.length - 1; i >= 0; i--) if (valeur >= p.bornes[i]) return i + 1
+    return 0
+  }
   if (!p.seuil) return 0
   if (p.source && valeur >= p.source.seuil && valeur >= p.seuil) return 5
   for (const c of [...CLASSES_PANACHE3D].reverse()) if (c.niveau !== EXTRAPOLE && c.facteur !== null && valeur >= p.seuil * c.facteur) return c.niveau
@@ -263,6 +305,10 @@ export function classeConcentration3D(p: Pick<Panache3D, 'seuil' | 'source'>, va
 }
 
 export interface Panache3D {
+  /** Lower bounds of the classes set by hand (compound's unit), in place of the default ones; null: default. */
+  bornes?: number[] | null
+  /** Their colours (page side: a colour changed does not compute the plume again). */
+  paliers?: Palier[] | null
   /** By block: its class (CLASSES_PANACHE3D), 0 below the widest extent or not estimated. */
   valeurs: Uint8Array
   /** Blocks at or above the threshold (class 2 and up). */
@@ -359,7 +405,8 @@ export interface DiagnosticPoint3D {
  * table of the campaign on the ground grid, else the sampled depths bound
  * the saturated zone.
  */
-export function panache3d(m: Modele, pts: PointEau3D[], seuil: number | null, nappe: Grille | null, anisotropie = 10, ignores: string[] = []): Panache3D {
+export function panache3d(m: Modele, pts: PointEau3D[], seuil: number | null, nappe: Grille | null, anisotropie = 10, ignores: string[] = [], bornesSaisies: readonly number[] | null = null): Panache3D {
+  const bornes = bornesValides(bornesSaisies)
   const g = m.blocs
   const valeurs = new Uint8Array(g.nx * g.ny * g.nz)
   const quantifies = pts.filter((p) => !p.inferieur)
@@ -367,13 +414,16 @@ export function panache3d(m: Modele, pts: PointEau3D[], seuil: number | null, na
   // The highest result: the potential source, when above the threshold.
   const plusFort = quantifies.reduce<PointEau3D | null>((a, p) => (!a || p.valeur > a.valeur ? p : a), null)
   const nbFr = (v: number) => v.toLocaleString('fr-FR', { maximumFractionDigits: 1 })
+  // The potential source is a class of the default scale only.
   const source =
-    s && plusFort && plusFort.valeur >= s
+    !bornes && s && plusFort && plusFort.valeur >= s
       ? { seuil: plusFort.valeur, max: plusFort.valeur, ouvrage: m.points.find((x) => x.cle === plusFort.cle)?.nom ?? plusFort.nom, profondeur: plusFort.profHaut === plusFort.profBas ? `${nbFr(plusFort.profHaut)} m` : `${nbFr(plusFort.profHaut)}–${nbFr(plusFort.profBas)} m` }
       : null
-  const vide: Panache3D = { valeurs, blocs: 0, volume: 0, volumes: [0, 0, 0, 0, 0, 0, 0], source, seuil: s, points: pts, ignores, methode: 'idw', variogramme: null, anisotropie }
-  if (!pts.length || !s || !quantifies.some((p) => p.valeur >= s / 10)) {
-    const pourquoi = !s ? 'aucune valeur de comparaison ni résultat quantifié' : `aucun résultat quantifié n’atteint le dixième de la valeur (${nbFr(s / 10)})`
+  const vide: Panache3D = { valeurs, blocs: 0, volume: 0, volumes: [0, 0, 0, 0, 0, 0, 0], source, seuil: s, bornes, points: pts, ignores, methode: 'idw', variogramme: null, anisotropie }
+  // Below the widest class (a tenth of the value, or the first step set by hand), nothing is classed.
+  const plancher = bornes ? bornes[0] : s ? s / 10 : null
+  if (!pts.length || !s || !plancher || !quantifies.some((p) => p.valeur >= plancher)) {
+    const pourquoi = !s ? 'aucune valeur de comparaison ni résultat quantifié' : `aucun résultat quantifié n’atteint ${bornes ? 'le premier palier' : 'le dixième de la valeur'} (${nbFr(plancher ?? s / 10)})`
     vide.diagnostic = pts.map((p, index) => ({
       index,
       nom: p.nom,
@@ -444,6 +494,8 @@ export function panache3d(m: Modele, pts: PointEau3D[], seuil: number | null, na
   const marge = MARGE_VERTICALE
   const dedans = predicatEmprise(m)
   const ls = Math.log10(s)
+  const lPlancher = Math.log10(plancher)
+  const lBornes = bornes?.map(Math.log10) ?? null
   // First the estimates (log10), then the classes: the source is read on the estimated field.
   const estimes = new Float32Array(valeurs.length).fill(Number.NaN)
   const extrapoles = new Uint8Array(valeurs.length)
@@ -479,7 +531,8 @@ export function panache3d(m: Modele, pts: PointEau3D[], seuil: number | null, na
           if (v >= ls) extrapoles[q] = 1
           continue
         }
-        if (v < ls - 1) continue
+        // Estimated from the lowest class or the value down: the volume above the value is counted whatever the steps.
+        if (v < Math.min(lPlancher, ls)) continue
         estimes[q] = v
         if (v > vMax) vMax = v
       }
@@ -492,10 +545,15 @@ export function panache3d(m: Modele, pts: PointEau3D[], seuil: number | null, na
   for (let q = 0; q < estimes.length; q++) {
     const v = estimes[q]
     if (Number.isNaN(v)) continue
-    const niveau = v >= lsSource ? 5 : v >= ls + 2 ? 4 : v >= ls + 1 ? 3 : v >= ls ? 2 : 1
-    valeurs[q] = niveau
-    compte[niveau]++
-    if (niveau >= 2) n++
+    let niveau = 0
+    if (lBornes) for (let i = lBornes.length - 1; i >= 0 && !niveau; i--) niveau = v >= lBornes[i] ? i + 1 : 0
+    else niveau = v >= lsSource ? 5 : v >= ls + 2 ? 4 : v >= ls + 1 ? 3 : v >= ls ? 2 : 1
+    if (niveau) {
+      valeurs[q] = niveau
+      compte[niveau]++
+    }
+    // The volume above the comparison value, whatever the classes.
+    if (v >= ls) n++
   }
   for (let q = 0; q < extrapoles.length; q++) {
     if (!extrapoles[q]) continue
@@ -507,9 +565,9 @@ export function panache3d(m: Modele, pts: PointEau3D[], seuil: number | null, na
   const v1 = g.dx * g.dy * g.dz
   const sourceClasse = source && Number.isFinite(lsSource) ? { seuil: 10 ** lsSource } : null
   const diagnostic = pts.map((p, index) =>
-    diagnostiquerPoint(p, index, { m, nappe, pts, portee, dedans, estimer, valeurs, ls, lsSource, seuil: s, source: sourceClasse, cleDe }),
+    diagnostiquerPoint(p, index, { m, nappe, pts, portee, dedans, estimer, valeurs, ls, lsSource, seuil: s, plancher, bornes, source: sourceClasse, cleDe }),
   )
-  return { valeurs, blocs: n, volume: n * v1, volumes: compte.map((c) => c * v1), profondeurs, source, seuil: s, points: pts, ignores, methode, variogramme, anisotropie, diagnostic }
+  return { valeurs, blocs: n, volume: n * v1, volumes: compte.map((c) => c * v1), profondeurs, source, seuil: s, bornes, points: pts, ignores, methode, variogramme, anisotropie, diagnostic }
 }
 
 interface ContexteDiagnostic {
@@ -523,6 +581,8 @@ interface ContexteDiagnostic {
   ls: number
   lsSource: number
   seuil: number
+  plancher: number
+  bornes: number[] | null
   source: { seuil: number } | null
   cleDe: (p: PointEau3D) => string
 }
@@ -538,7 +598,7 @@ function diagnostiquerPoint(p: PointEau3D, index: number, c: ContexteDiagnostic)
   // Depths below the sample's own ground (its well's collar).
   const solPt = p.zHaut + p.profHaut
   const prof = (z: number) => solPt - z
-  const classeMesure = p.inferieur ? 0 : classeConcentration3D({ seuil: c.seuil, source: c.source && { seuil: c.source.seuil, max: 0, ouvrage: '', profondeur: '' } }, p.valeur)
+  const classeMesure = p.inferieur ? 0 : classeConcentration3D({ seuil: c.seuil, bornes: c.bornes, source: c.source && { seuil: c.source.seuil, max: 0, ouvrage: '', profondeur: '' } }, p.valeur)
   const cle = c.cleDe(p)
   const moyenneAvec = c.pts.filter((q) => q !== p && c.cleDe(q) === cle).length
   const toit = c.nappe ? valeurEn(c.nappe, p.x, p.y) : Number.NaN
@@ -613,7 +673,7 @@ function diagnostiquerPoint(p: PointEau3D, index: number, c: ContexteDiagnostic)
   const partiel = exclus.length && exclus.length < blocs.length ? ` ${exclus.length} des ${blocs.length} blocs de l’intervalle prélevé sont hors de la zone saturée (nappe à ${base.nappe !== null ? `${nb(base.nappe)} m` : '—'}, base à ${base.fond !== null ? `${nb(base.fond)} m` : '—'}).` : ''
 
   if (p.inferieur) return fin('non-quantifie', 'Résultat non quantifié : la moitié de la LQ entre dans l’interpolation, la boule est grise.' + partiel)
-  if (!classeMesure) return fin('sous-seuil', `Mesure sous le dixième de la valeur (${nb(c.seuil / 10)}) : hors de toute classe, c’est normal.` + partiel)
+  if (!classeMesure) return fin('sous-seuil', `Mesure sous ${c.bornes ? 'le premier palier' : 'le dixième de la valeur'} (${nb(c.plancher)}) : hors de toute classe, c’est normal.` + partiel)
   if (exclus.length === blocs.length) {
     const auDessus = exclus.every((b) => b.statut === 'au-dessus-nappe')
     return auDessus
@@ -627,7 +687,7 @@ function diagnostiquerPoint(p: PointEau3D, index: number, c: ContexteDiagnostic)
         )
   }
   if (classeBlocs >= classeMesure) {
-    const nom = CLASSES_PANACHE3D.find((x) => x.niveau === classeBlocs)?.nom ?? ''
+    const nom = styleClasse3D({ bornes: c.bornes }, classeBlocs).nom
     return fin('represente', `Bloc en classe ${classeBlocs} (${nom}) à cette profondeur.` + (moyenneAvec ? ` Moyenné avec ${moyenneAvec} autre(s) résultat(s) au même ouvrage et à la même profondeur.` : '') + partiel)
   }
   const raisons = [
@@ -675,8 +735,9 @@ export function calculerPanache3D(
   anisotropie = 10,
   placements: Placement[] = [],
   fiches: FicheEau[] = [],
+  bornes: readonly number[] | null = null,
 ): Panache3D {
   const { points, ignores, bilan } = pointsEau3D(m, base, profondeurs, compose, campagne, placements, fiches)
   const campagnesAnalysees = [...new Set(base.resultats.filter((r) => r.compose === compose && !r.exclu).map((r) => r.campagne))]
-  return { ...panache3d(m, points, seuil, nappe, anisotropie, ignores), bilan, campagnesAnalysees }
+  return { ...panache3d(m, points, seuil, nappe, anisotropie, ignores, bornes), bilan, campagnesAnalysees }
 }

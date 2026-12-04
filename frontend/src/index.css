@@ -4723,6 +4723,7 @@ svg .halo {
   border-radius: var(--radius);
   background: var(--color-surface);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.35rem;
   min-width: 0;
 }
@@ -5426,6 +5427,7 @@ svg .halo {
 }
 .selection-sortie__echantillon {
   padding-left: 1.5rem !important;
+}
 
 /* Plume in depth: a sample to check (pump outside the screen, name and sheet disagreeing). */
 .m3d-alerte {
@@ -5446,4 +5448,36 @@ svg .halo {
   text-align: left;
   font-weight: 600;
   margin: 0.75rem 0 0.25rem;
+}
+
+.m3d-paliers .m3d-paliers__table input[type='color'] {
+  width: 2.2rem;
+  height: 1.6rem;
+  padding: 0;
+  border: 1px solid #c9d1cf;
+  cursor: pointer;
+}
+
+.m3d-paliers .m3d-paliers__table input[type='text'] {
+  width: 5.5rem;
+  padding: 0.2rem 0.35rem;
+}
+
+.m3d-paliers .m3d-paliers__table th,
+.m3d-paliers .m3d-paliers__table td {
+  padding: 0.25rem 0.3rem;
+}
+
+.m3d-paliers__defile {
+  overflow-x: auto;
+}
+
+.m3d-paliers {
+  margin: 0.5rem 0;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.m3d-paliers__table {
+  width: auto;
 }

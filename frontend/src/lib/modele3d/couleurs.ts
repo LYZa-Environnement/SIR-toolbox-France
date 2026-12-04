@@ -26,8 +26,19 @@ export function rampe(t: number): string {
   return melange(RAMPE[i], RAMPE[i + 1], u - i)
 }
 
+/** A step of a colour scale set by hand: from `min` up (in the unit of the values), in `couleur`. */
+export interface Palier {
+  min: number
+  couleur: string
+}
+
+/** Below the first step set by hand. */
+export const COULEUR_SOUS_PALIERS = '#dfe5e3'
+
 export interface Echelle {
   reference: number | null
+  /** Steps set by hand, in place of the classes of the comparison value (or the ramp); increasing. */
+  paliers?: Palier[] | null
   /** Range of the quantified values, for the ramp. */
   min: number
   max: number
@@ -42,6 +53,10 @@ export function etendue(valeurs: { valeur: number | null; inferieur: boolean }[]
 
 export function couleurValeur(valeur: number | null, inferieur: boolean, e: Echelle): string {
   if (inferieur || valeur === null) return COULEUR_NQ
+  if (e.paliers?.length) {
+    for (let i = e.paliers.length - 1; i >= 0; i--) if (valeur >= e.paliers[i].min) return e.paliers[i].couleur
+    return COULEUR_SOUS_PALIERS
+  }
   const c = classeConcentration(valeur, false, e.reference)
   if (c) return CLASSES_CONCENTRATION[c].couleur
   return rampe(e.lineaire ? (e.max > e.min ? (valeur - e.min) / (e.max - e.min) : 0.5) : positionLog(valeur, e.min, e.max))

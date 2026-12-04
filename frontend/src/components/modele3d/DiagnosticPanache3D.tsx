@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { CLASSES_PANACHE3D, LIBELLES_CAUSE_3D, type CauseDiagnostic3D, type DiagnosticPoint3D, type Panache3D } from '../../lib/modele3d/panache3d'
+import { LIBELLES_CAUSE_3D, styleClasse3D, type CauseDiagnostic3D, type DiagnosticPoint3D, type Panache3D } from '../../lib/modele3d/panache3d'
 import { fr } from '../../lib/modele3d/format'
 
 const STATUT_BLOC = { classe: 'classe', 'au-dessus-nappe': 'au-dessus de la nappe', 'sous-base': 'sous la base', 'sous-dixieme': 'sous le dixième' } as const
@@ -7,7 +7,6 @@ const STATUT_BLOC = { classe: 'classe', 'au-dessus-nappe': 'au-dessus de la napp
 /** Causes that are expected (nothing to fix), listed apart from the ones to look into. */
 const NORMALES: CauseDiagnostic3D[] = ['represente', 'non-quantifie', 'sous-seuil']
 
-const classe = (n: number) => (n ? `${n} · ${CLASSES_PANACHE3D.find((c) => c.niveau === n)?.nom ?? ''}` : 'aucune')
 
 /**
  * Each sample of the plume in depth against the blocks of its column: whether the plume shows it
@@ -16,6 +15,7 @@ const classe = (n: number) => (n ? `${n} · ${CLASSES_PANACHE3D.find((c) => c.ni
  */
 export default function DiagnosticPanache3D({ p, unite }: { p: Panache3D; unite: string }) {
   const diag = p.diagnostic ?? []
+  const classe = (n: number) => (n ? `${n} · ${styleClasse3D(p, n).nom}` : 'aucune')
   const [copie, setCopie] = useState(false)
   const [tous, setTous] = useState(false)
   if (!diag.length) return null
