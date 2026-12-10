@@ -12,7 +12,7 @@
  * Framework-free; React reads it with useInventaire().
  */
 
-import { listerFichiers, lireFichierDisque, lireTexte, ecrire, supprimer, type Repertoire } from './acces'
+import { listerFichiers, messageErreur, lireFichierDisque, lireTexte, ecrire, supprimer, type Repertoire } from './acces'
 import { APPLICATION, encoder, FORMAT, lireEnveloppe, nouvelIdentifiant, REPERTOIRE_EXPORTS, type Trace } from './format'
 import type { JeuDonnees } from './donnees'
 import { abonner as abonnerSession, copierSource, dossierOuvert, dossierReel, enregistrerSurDepot, signature, type DossierOuvert } from './session'
@@ -262,6 +262,41 @@ let fileAjouts: Promise<unknown> = Promise.resolve()
  * there), recognised, dated, and a dataset written for each. The same file
  * dropped again updates its dataset instead of adding one.
  */
+/** Some files of a drop could not be added: the others were. */
+export class DepotPartiel extends Error {
+  readonly ajoutes: JeuDonnees[]
+  readonly refuses: { fichier: string; raison: string }[]
+  constructor(ajoutes: JeuDonnees[], refuses: { fichier: string; raison: string }[]) {
+    super(
+      refuses.length === 1
+        ? `« ${refuses[0].fichier} » n’a pas été ajouté : ${refuses[0].raison}`
+        : `${refuses.length} fichiers n’ont pas été ajoutés :\n${refuses.map((r) => `« ${r.fichier} » : ${r.raison}`).join('\n')}`,
+    )
+    this.name = 'DepotPartiel'
+    this.ajoutes = ajoutes
+    this.refuses = refuses
+  }
+}
+
+/** Why a dropped file cannot be read: it is no longer where it was chosen, or not on the disk yet. */
+const ILLISIBLE =
+  'le navigateur ne peut pas le lire. Fichier déplacé, supprimé ou modifié depuis son choix, pièce jointe glissée depuis Outlook, fichier ouvert dans un zip ou fichier OneDrive pas encore téléchargé : enregistrez-le d’abord sur le disque (ou « Toujours conserver sur cet appareil »), puis déposez-le à nouveau.'
+
+/**
+ * A copy in memory of a dropped file: read at once, before anything else,
+ * so that a file that cannot be read is told apart from a dossier that
+ * cannot be written to.
+ */
+async function enMemoire(f: File): Promise<File> {
+  const octets = await f.arrayBuffer()
+  return new File([octets], f.name, { type: f.type, lastModified: f.lastModified })
+}
+
+/**
+ * Adds files to the open dossier: copied into sources/, recognised,
+ * recorded. Each file on its own: one that fails does not stop the others;
+ * the failures are thrown at the end as a DepotPartiel.
+ */
 export function ajouterAuDossier(fichiers: { fichier: File; source?: string }[], surProgres?: (fait: number) => void): Promise<JeuDonnees[]> {
   const suite = fileAjouts.then(async () => {
     const d = dossierReel()
@@ -272,9 +307,25 @@ export function ajouterAuDossier(fichiers: { fichier: File; source?: string }[],
     // Datasets on disk, to recognise a file dropped again.
     const existants = (await lireTout(d.repertoire).catch(() => null))?.jeux ?? (etat.etat === 'pret' ? etat.jeux : [])
     const ajoutes: JeuDonnees[] = []
+    const refuses: { fichier: string; raison: string }[] = []
     let fait = 0
-    for (const { fichier, source: connue } of fichiers) {
-      const source = connue ?? (await copierSource(fichier, d))
+    for (const { fichier: depose, source: connue } of fichiers) {
+      let fichier: File
+      try {
+        fichier = await enMemoire(depose)
+      } catch {
+        refuses.push({ fichier: depose.name, raison: ILLISIBLE })
+        surProgres?.(++fait)
+        continue
+      }
+      let source: string | null
+      try {
+        source = connue ?? (await copierSource(fichier, d))
+      } catch (e) {
+        refuses.push({ fichier: depose.name, raison: `copie dans le dossier impossible. ${messageErreur(e)}` })
+        surProgres?.(++fait)
+        continue
+      }
       if (!source) continue
       const deja = existants.find((j) => j.source === source)
       let reconnu
@@ -301,7 +352,13 @@ export function ajouterAuDossier(fichiers: { fichier: File; source?: string }[],
         ? // A file dropped again: what was read is updated, what was set by hand is kept.
           { ...deja, ...reconnu, campagne: deja.campagne ?? reconnu.campagne, regime: deja.regime ?? reconnu.regime, taille: fichier.size, modifie: t }
         : { id: nouvelIdentifiant(), fichier: fichier.name, source, taille: fichier.size, ...reconnu, ajoute: t, modifie: t }
-      await ecrireJeu(d, j)
+      try {
+        await ecrireJeu(d, j)
+      } catch (e) {
+        refuses.push({ fichier: depose.name, raison: `enregistrement dans le dossier impossible. ${messageErreur(e)}` })
+        surProgres?.(++fait)
+        continue
+      }
       await noter(d.repertoire, { quoi: 'depot', fichier: j.fichier, detail: deja ? 'déposé à nouveau, relu' : `${j.resume || j.type}` }).catch(() => undefined)
       ajoutes.push(j)
       surProgres?.(++fait)
@@ -310,6 +367,7 @@ export function ajouterAuDossier(fichiers: { fichier: File; source?: string }[],
       if (etat.etat === 'pret') majLocale(ajoutes)
       void rafraichirInventaire()
     }
+    if (refuses.length) throw new DepotPartiel(ajoutes, refuses)
     return ajoutes
   })
   fileAjouts = suite.catch(() => undefined)

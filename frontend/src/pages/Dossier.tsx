@@ -18,7 +18,8 @@ import { controler } from '../lib/dossier/controles'
 import { ilYa, type ReglagesDossier } from '../lib/dossier/format'
 import { ouvragesDuDossier } from '../lib/dossier/ouvrage'
 import type { PointDossier } from '../lib/dossier/points'
-import { ajouterAuDossier, type FichierExport } from '../lib/dossier/inventaire'
+import { ajouterAuDossier, DepotPartiel, type FichierExport } from '../lib/dossier/inventaire'
+import { messageErreur } from '../lib/dossier/acces'
 import { lireFichiersVolee, quitterVolee, signature } from '../lib/dossier/session'
 import { recevoir } from '../lib/dossier/transmission'
 import { useDossierReel, useInventaire, usePointsDossier, useVolee } from '../lib/dossier/useSynchroDossier'
@@ -82,7 +83,13 @@ export default function Dossier() {
       )
       setDepot({ ids: ajoutes.map((j) => j.id), enCours: fichiers.length, total: fichiers.length })
     } catch (e) {
-      setErreurDepot(`Dépôt interrompu : ${(e as Error).message}`)
+      if (e instanceof DepotPartiel) {
+        // The other files were added: shown as such, the refused ones explained.
+        setDepot({ ids: e.ajoutes.map((j) => j.id), enCours: fichiers.length, total: fichiers.length })
+        setErreurDepot(e.message)
+        return
+      }
+      setErreurDepot(`Dépôt interrompu : ${messageErreur(e)}`)
       setDepot(null)
     }
   }
