@@ -13,6 +13,7 @@ import {
   ecrire,
   estVide,
   existe,
+  lireEmplacement,
   lireRecent,
   lireTexte,
   listerRecents,
@@ -20,6 +21,7 @@ import {
   navigateurCompatible,
   nomsDans,
   oublierRecent,
+  retenirEmplacement,
   retenirRecent,
   type Recent,
   type Repertoire,
@@ -245,20 +247,38 @@ export async function initialiser(repertoire: Repertoire, nom: string, affaire: 
 
 export type ResultatCreation = { etat: 'ouvert'; emplacement: string } | { etat: 'annule' } | { etat: 'deja-un-dossier'; repertoire: Repertoire }
 
+/** Name of the folder where new dossiers are created on this computer; null before the first one. */
+export async function emplacementCreation(): Promise<string | null> {
+  const rep = await lireEmplacement().catch(() => null)
+  return rep?.name ?? null
+}
+
 /**
- * "New dossier": the user picks where. An empty folder (made in the picker
- * for the occasion) becomes the dossier; any other folder receives a new
- * sub-folder named after the dossier.
+ * "New dossier": in the folder chosen for the dossiers on this computer
+ * (asked the first time, or when `changer`), a new sub-folder named after
+ * the dossier. An empty folder just made in the picker becomes the
+ * dossier itself.
  */
-export async function creer(nom: string, affaire: string): Promise<ResultatCreation> {
-  const parent = await choisirRepertoire()
-  if (!parent) return { etat: 'annule' }
+export async function creer(nom: string, affaire: string, changer = false): Promise<ResultatCreation> {
+  let parent: Repertoire | null = null
+  let choisi = false
+  if (!changer) {
+    const memo = await lireEmplacement().catch(() => null)
+    // Asking again for a folder already allowed: the click on « Créer » is the user's gesture.
+    if (memo && (await autorisation(memo, true).catch(() => 'denied')) === 'granted') parent = memo
+  }
+  if (!parent) {
+    parent = await choisirRepertoire()
+    if (!parent) return { etat: 'annule' }
+    choisi = true
+  }
   if (await existe(parent, FICHIER_FICHE)) return { etat: 'deja-un-dossier', repertoire: parent }
   let repertoire = parent
-  if (!(await estVide(parent))) {
+  if (!choisi || !(await estVide(parent))) {
     const base = nomDeRepertoire([affaire, nom].filter((x) => x.trim()).join(' ')) || 'Dossier SIR'
     const noms = await nomsDans(parent, '')
     repertoire = await creerSousRepertoire(parent, nomLibre(base, (n) => noms.has(n.toLowerCase())))
+    await retenirEmplacement(parent).catch(() => undefined)
   }
   await initialiser(repertoire, nom, affaire)
   return { etat: 'ouvert', emplacement: repertoire === parent ? parent.name : `${parent.name} › ${repertoire.name}` }

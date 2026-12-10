@@ -201,21 +201,26 @@ export interface Recent {
 
 const BASE = 'sir-toolbox-dossiers'
 const TABLE = 'recents'
+/** Settings of this computer: the folder where new dossiers are created. */
+const POSTE = 'poste'
 
 function base(): Promise<IDBDatabase> {
   return new Promise((resoudre, rejeter) => {
-    const req = indexedDB.open(BASE, 1)
-    req.onupgradeneeded = () => req.result.createObjectStore(TABLE, { keyPath: 'id' })
+    const req = indexedDB.open(BASE, 2)
+    req.onupgradeneeded = () => {
+      if (!req.result.objectStoreNames.contains(TABLE)) req.result.createObjectStore(TABLE, { keyPath: 'id' })
+      if (!req.result.objectStoreNames.contains(POSTE)) req.result.createObjectStore(POSTE)
+    }
     req.onsuccess = () => resoudre(req.result)
     req.onerror = () => rejeter(req.error)
   })
 }
 
-async function transaction<T>(mode: IDBTransactionMode, action: (t: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+async function transaction<T>(mode: IDBTransactionMode, action: (t: IDBObjectStore) => IDBRequest<T>, table = TABLE): Promise<T> {
   const db = await base()
   try {
     return await new Promise<T>((resoudre, rejeter) => {
-      const req = action(db.transaction(TABLE, mode).objectStore(TABLE))
+      const req = action(db.transaction(table, mode).objectStore(table))
       req.onsuccess = () => resoudre(req.result)
       req.onerror = () => rejeter(req.error)
     })
@@ -241,3 +246,10 @@ export async function retenirRecent(r: Recent): Promise<void> {
 }
 
 export const oublierRecent = (id: string) => transaction('readwrite', (t) => t.delete(id))
+
+// ---- Where new dossiers go (IndexedDB) ---------------------------------------------------------
+
+/** The folder where new dossiers are created on this computer, once chosen; null before. */
+export const lireEmplacement = () => transaction<Repertoire | undefined>('readonly', (t) => t.get('emplacement'), POSTE).then((r) => r ?? null)
+
+export const retenirEmplacement = (rep: Repertoire) => transaction('readwrite', (t) => t.put(rep, 'emplacement'), POSTE).then(() => undefined)

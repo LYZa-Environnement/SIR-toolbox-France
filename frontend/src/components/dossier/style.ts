@@ -150,6 +150,8 @@ export const STYLE_BANDEAU = `
 }
 .sird-aide { font-size: 0.78rem; color: var(--sird-muted); margin-top: 0.5rem !important; }
 .sird-aide--attention { color: var(--sird-warn); font-weight: 600; }
+.sird-lien { background: none; border: 0; padding: 0; font: inherit; color: var(--sird-accent, inherit); text-decoration: underline; cursor: pointer; }
+.sird-lien:disabled { opacity: 0.5; cursor: default; }
 .sird-question { margin-top: 0.7rem; padding: 0.6rem 0.75rem; background: var(--sird-warn-bg); border-left: 3px solid var(--sird-warn); display: flex; flex-wrap: wrap; gap: 0.4rem; }
 .sird-question p { flex-basis: 100%; }
 .sird-recents { list-style: none; padding: 0; margin: 0.7rem 0 0; }
