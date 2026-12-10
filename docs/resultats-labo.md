@@ -38,6 +38,22 @@ concentrations, positions proposées d'après les cotes (`hydraulique.ts`,
 - Choix de la matrice : eaux souterraines, sols, gaz du sol / air.
 - Fichier ALS / Wessling, Eurofins ou SGS : la disposition est reconnue
   automatiquement (`parse.ts`), sans modèle propre à chaque laboratoire.
+- **Export EQuIS** (EDD EFW2 d'ALcontrol / Eurofins : onglets EFW2LabRES,
+  EFW2LabSMP, EFW2FSample…, ou toute table une ligne par résultat avec
+  `sys_sample_code`, `chemical_name`, `result_value`), lu par `edd.ts`.
+  Un tel export couvre souvent plusieurs campagnes et plusieurs matrices :
+  il est découpé en lots, une campagne (dates regroupées selon la règle des
+  dossiers) × une matrice (code `sample_matrix_code` ; air réparti entre gaz
+  du sol — SS, PZA, VP… — et air intérieur ou extérieur — AA, AE… — d'après
+  le nom ; un blanc de transport va avec chaque lot d'air de sa campagne).
+  Les composés usuels reçoivent par leur n° CAS le nom et la famille des
+  rapports français (COHV, BTEX, HAP, hydrocarbures, métaux, métaux dissous
+  pour `total_or_dissolved = D`) ; un résultat non détecté devient
+  « < LQ » (`reporting_detection_limit`) ; un même résultat rendu dans deux
+  rapports n'est compté qu'une fois. La page met en forme la campagne la
+  plus récente de la matrice choisie, une liste permet d'en choisir une
+  autre ; en eaux souterraines, les trois campagnes précédentes du fichier
+  lui sont comparées.
 - Gaz du sol : conversion µg/support → µg/m³ avec la durée et le débit de
   prélèvement (`calc.ts`) ; les concentrations déjà données par le
   laboratoire (canisters, Radiello…) sont reprises telles quelles.

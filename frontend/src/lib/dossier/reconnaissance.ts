@@ -10,10 +10,14 @@
 
 import { estNomChromato, famillesDe, matriceDuRapport, TYPES_SITE, SITE, type JeuDonnees, type Matrice, type OrigineDate, type TypeJeu } from './donnees'
 
-export type Reconnu = Partial<Pick<JeuDonnees, 'typesOuvrages'>> & Pick<
-  JeuDonnees,
-  'type' | 'matrice' | 'date' | 'dateFin' | 'origineDate' | 'resume' | 'ouvrages' | 'familles' | 'unites' | 'aVerifier' | 'campagne' | 'regime'
->
+export type Reconnu = Partial<Pick<JeuDonnees, 'typesOuvrages' | 'extrait'>> &
+  Pick<
+    JeuDonnees,
+    'type' | 'matrice' | 'date' | 'dateFin' | 'origineDate' | 'resume' | 'ouvrages' | 'familles' | 'unites' | 'aVerifier' | 'campagne' | 'regime'
+  > & {
+    /** A multi-campaign export (EQuIS): one dataset per campaign and matrix, each with its `extrait`. */
+    parties?: (Reconnu & { extrait: string })[]
+  }
 
 const pluriel = (n: number, mot: string) => `${n} ${mot}${n > 1 ? 's' : ''}`
 const ext = (nom: string) => (/\.([a-z0-9]+)$/i.exec(nom)?.[1] ?? '').toLowerCase()
@@ -51,10 +55,54 @@ async function points(fichier: File): Promise<Reconnu | null> {
   }
 }
 
+/** An EQuIS export: each campaign and matrix it holds, a dataset of its own when there are several. */
+async function edd(feuilles: import('../fichiers.ts').Feuille[]): Promise<Reconnu> {
+  const { lireEdd, libelleExtrait } = await import('../resultats/edd.ts')
+  const { parties, avertissements } = lireEdd(feuilles)
+  const lus = parties.map((p) => {
+    const l = p.lecture
+    const r: Reconnu & { extrait: string } = {
+      ...vide('labo', p.matrice),
+      extrait: p.extrait,
+      date: p.debut,
+      dateFin: p.fin,
+      origineDate: p.debut ? 'rapport' : '',
+      resume: `${parties.length > 1 ? `Export EQuIS, ${libelleExtrait(p.extrait)} · ` : ''}${pluriel(l.points.length, 'échantillon')} · ${pluriel(l.parametres.CM.length, 'paramètre')}`,
+      ouvrages: l.points.map((x) => x.nom),
+      familles: famillesDe(l.parametres.CM),
+      unites: l.unites,
+      aVerifier: [
+        ...avertissements,
+        ...(p.debut ? [] : ['Date de prélèvement non trouvée : choisissez la campagne.']),
+        ...((p.matrice === 'gaz' || p.matrice === 'air') && l.mode === 'support' ? ['Résultats en masse par support : la conversion en µg/m³ (durée et débit des prélèvements) se fait dans Résultats labo.'] : []),
+      ],
+    }
+    return r
+  })
+  const entier = (r: Reconnu): Reconnu => {
+    const copie = { ...r }
+    delete copie.extrait
+    return copie
+  }
+  if (lus.length === 1) return entier(lus[0])
+  const annees = [...new Set(parties.map((p) => p.debut.slice(0, 4)).filter(Boolean))].sort()
+  const campagnes = new Set(parties.map((p) => p.debut.slice(0, 7))).size
+  // The file as a whole: what the drop shows; the parts are what the dossier records.
+  return {
+    ...entier(lus[0]),
+    resume: `Export EQuIS multi-campagnes : ${pluriel(campagnes, 'campagne')}${annees.length ? ` (${annees[0]}–${annees[annees.length - 1]})` : ''} · ${pluriel(parties.length, 'lot')} (un par campagne et matrice), rangés chacun à sa date`,
+    parties: lus,
+  }
+}
+
 async function tableur(fichier: File): Promise<Reconnu> {
   const { lireFeuilles } = await import('../fichiers.ts')
   // 1. Borehole logs (ERM workbook).
   const feuillesDates = await lireFeuilles(fichier, { cellDates: true })
+  // An EQuIS export of lab results (one row per result).
+  const { estEdd } = await import('../resultats/edd.ts')
+  // Raw cells, as the parts are later extracted from (lecture/fonctions.ts): the same dates, the same keys.
+  if (estEdd(feuillesDates)) return edd(await lireFeuilles(fichier))
   const { lireClasseurLogs, resumeForages } = await import('../modele3d/logs.ts')
   const logs = lireClasseurLogs(feuillesDates, fichier.name)
   if (logs) {

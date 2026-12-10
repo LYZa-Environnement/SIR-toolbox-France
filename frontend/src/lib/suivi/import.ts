@@ -7,6 +7,7 @@
 import { lireFeuilles } from '../fichiers.ts'
 import { lireFiches, type ParamTerrain } from '../nappe/fiches.ts'
 import { LectureImpossible, lireClasseur } from '../resultats/parse.ts'
+import { estEdd, libelleExtrait, lireEdd } from '../resultats/edd.ts'
 import { dateCampagne, dateDepuisNom, datesPrelevement, lireDate } from './dates.ts'
 import { lireHistorique, lotsHistorique, type OuvrageHistorique } from './historique.ts'
 import { nouvelId, type Lot, type Releve } from './modele.ts'
@@ -33,6 +34,51 @@ const niveaux = (n: number) => `${n} niveau${n > 1 ? 'x' : ''} d'eau`
 export async function lireFichier(f: File, deja?: { nom: string; grille: import('../resultats/parse.ts').Cell[][] }[]): Promise<FichierLu> {
   const feuilles = deja ?? (await lireFeuilles(f))
   const id = nouvelId('f')
+
+  // 0. EQuIS export (one row per result). A single campaign of one matrix reads as a lab
+  // report; several campaigns as a history of the groundwater campaigns.
+  if (estEdd(feuilles)) {
+    const { parties, avertissements } = lireEdd(feuilles)
+    const eaux = parties.filter((p) => p.matrice === 'eau').reverse()
+    const lot = (p: (typeof parties)[number]): Lot => ({
+      id: nouvelId('l'),
+      fichier: f.name,
+      lecture: p.lecture,
+      date: p.debut,
+      origineDate: p.debut ? 'rapport' : '',
+      libelle: parties.length > 1 ? libelleExtrait(p.extrait).replace(/, eaux$/, '') : '',
+      regime: null,
+    })
+    if (parties.length === 1 || !eaux.length) {
+      const p = eaux[eaux.length - 1] ?? parties[0]
+      if (parties.length > 1) avertissements.push(`Export de ${pluriel(parties.length, 'lot')} (campagnes ou matrices) : seul le plus récent est lu.`)
+      return {
+        id,
+        nom: f.name,
+        type: 'labo',
+        lots: [lot(p)],
+        releves: [],
+        ouvrages: [],
+        resume: `${pluriel(p.lecture.points.length, 'échantillon')} · ${pluriel(p.lecture.parametres.CM.length, 'paramètre')}`,
+        avertissements,
+      }
+    }
+    const autres = parties.length - eaux.length
+    if (autres) avertissements.push(`${pluriel(autres, 'lot')} d’autres matrices (sols, gaz du sol, air) non repris : le suivi porte sur les eaux souterraines.`)
+    const lots = eaux.map(lot)
+    const resultats = eaux.reduce((n, p) => n + Object.values(p.lecture.valeurs.CM).reduce((m, v) => m + Object.keys(v).length, 0), 0)
+    const annees = lots.map((l) => l.date.slice(0, 4)).filter(Boolean)
+    return {
+      id,
+      nom: f.name,
+      type: 'historique',
+      lots,
+      releves: [],
+      ouvrages: [],
+      resume: `Export EQuIS · ${pluriel(resultats, 'résultat')} sur ${pluriel(lots.length, 'campagne')}${annees.length ? ` (${annees[0]}–${annees[annees.length - 1]})` : ''}`,
+      avertissements,
+    }
+  }
 
   // 1. History table (or an export of this tool).
   const h = lireHistorique(feuilles)

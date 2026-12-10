@@ -181,7 +181,7 @@ export function controler(jeux: JeuDonnees[], ref: PointRef[], place: Map<string
   // 3. The same file under two names: same size, type, matrix and date.
   const signes = new Map<string, JeuDonnees[]>()
   for (const j of jeux) {
-    const k = `${j.taille}|${j.type}|${j.matrice}|${j.date}|${j.ouvrages.length}`
+    const k = `${j.taille}|${j.type}|${j.matrice}|${j.date}|${j.ouvrages.length}|${j.extrait ?? ''}`
     if (!signes.has(k)) signes.set(k, [])
     signes.get(k)!.push(j)
   }

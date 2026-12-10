@@ -250,7 +250,11 @@ export async function lireSourcesDossier(repertoire: Repertoire): Promise<Lectur
     try {
       let s = cache.get(cle)
       if (s === undefined) {
-        const f = await etapeAsync(`lecture du fichier ${j.fichier}`, () => lireFichierDisque(repertoire, j.source))
+        // A part of a multi-campaign export (EQuIS): that part alone.
+        const f = await etapeAsync(`lecture du fichier ${j.fichier}`, async () => {
+          const brut = await lireFichierDisque(repertoire, j.source)
+          return brut && j.extrait ? lireAuLoin('extraire', brut, j.extrait) : brut
+        })
         if (!f) {
           erreurs.push(`${j.fichier} : introuvable dans ${j.source}.`)
           continue

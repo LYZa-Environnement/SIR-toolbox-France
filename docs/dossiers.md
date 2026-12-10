@@ -40,6 +40,13 @@ L'accueil propose deux entrées :
   est marqué « À vérifier » et se corrige sur place (type, matrice, date,
   campagne, régime). Un fichier déposé dans un outil pendant que le dossier
   est ouvert est enregistré de la même façon.
+- **Export multi-campagnes** (EQuIS) : le fichier est copié une fois dans
+  `sources/`, mais donne un jeu de données par campagne et par matrice
+  (champ `extrait` du jeu, par exemple « 2018-12-07|eau »), chacun rangé à
+  sa date. Un outil ne reçoit que la partie du fichier de son jeu, sous la
+  forme d'un petit CSV aux colonnes EQuIS (`fichierDuJeu` →
+  `lecture/fonctions.ts`, `extraire`) : il la lit comme n'importe quel
+  rapport.
 - **Campagnes** (`lib/dossier/donnees.ts`) : une campagne est un mois,
   toutes matrices confondues (sols, eaux souterraines, gaz du sol, air,
   rejets). Les prélèvements, triés par date, restent
