@@ -7,7 +7,7 @@
  * converted to the first file's unit.
  */
 
-import { facteurUnite, normaliser } from './guides.ts'
+import { facteurUnite, fraction, normaliser } from './guides.ts'
 import { LectureImpossible, type Couche, type Lecture, type Mesure, type Parametre, type Point } from './parse.ts'
 
 const CAS = /^\d{2,7}-\d{2}-\d$/
@@ -60,10 +60,10 @@ export function fusionnerLectures(fichiers: { lecture: Lecture; nom: string }[])
       for (const pa of l.parametres[c]) {
         // The same parameter: by CAS number, else by name, in a unit of
         // the same kind (µg/l and mg/l, not µg/l and mg/kg).
-        const memes = (x: Parametre) => (CAS.test(pa.cas) && CAS.test(x.cas) ? x.cas === pa.cas : normaliser(x.nom) === normaliser(pa.nom))
-        let cible = parametres[c].find((x) => anterieurs.has(x) && memes(x) && (unite(x.unite) === unite(pa.unite) || facteurUnite(pa.unite, x.unite) !== null))
+        const memes = (x: Parametre) => fraction(x) === fraction(pa) && (CAS.test(pa.cas) && CAS.test(x.cas) ? x.cas === pa.cas : normaliser(x.nom) === normaliser(pa.nom))
+        let cible = parametres[c].find((x) => anterieurs.has(x) && memes(x) && (unite(x.unite) === unite(pa.unite) || facteurUnite(pa.unite, x.unite, pa.nom) !== null))
         let f = 1
-        if (cible && unite(cible.unite) !== unite(pa.unite)) f = facteurUnite(pa.unite, cible.unite)!
+        if (cible && unite(cible.unite) !== unite(pa.unite)) f = facteurUnite(pa.unite, cible.unite, pa.nom)!
         if (!cible) {
           let cle = pa.cle
           if (parametres[c].some((x) => x.cle === cle)) cle = `${pa.cle}|${unite(pa.unite)}`

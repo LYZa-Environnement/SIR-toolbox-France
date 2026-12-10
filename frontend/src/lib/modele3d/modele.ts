@@ -946,6 +946,8 @@ export interface Evolution {
   /** Mann-Kendall on the area and on the mass (4 campaigns at least). */
   tendanceAire: MannKendall | null
   tendanceMasse: MannKendall | null
+  /** The compound's unit is not a mass per litre: no dissolved mass (the unit, to say so). */
+  masseImpossible?: string
 }
 
 /**
@@ -958,7 +960,8 @@ export interface Evolution {
  */
 export function evolutionPanache(m: Modele, base: Base, compose: string, reference: number | null, porosite = 0.2, epaisseur = 5, o: OptionsPanache = {}): Evolution {
   const c = base.composes.find((x) => x.cle === compose)
-  const versMicrogrammesParLitre = c ? (facteurUnite(c.unite, 'µg/l') ?? 1) : 1
+  const facteurLu = c ? facteurUnite(c.unite, 'µg/l', c.nom) : 1
+  const versMicrogrammesParLitre = facteurLu ?? 0
   const g = m.sol
   const aireCellule = g.dx * g.dy
   const etats: EtatPanache[] = []
@@ -981,7 +984,8 @@ export function evolutionPanache(m: Modele, base: Base, compose: string, referen
   return {
     etats,
     tendanceAire: reference !== null && etats.length >= 4 ? mannKendall(etats.map((e) => e.aire!)) : null,
-    tendanceMasse: etats.length >= 4 ? mannKendall(etats.map((e) => e.masse)) : null,
+    tendanceMasse: etats.length >= 4 && facteurLu !== null ? mannKendall(etats.map((e) => e.masse)) : null,
+    ...(facteurLu === null && c ? { masseImpossible: c.unite } : {}),
   }
 }
 

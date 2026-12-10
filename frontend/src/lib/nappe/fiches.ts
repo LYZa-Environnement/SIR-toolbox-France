@@ -444,4 +444,6 @@ export function cleOuvrage(nom: string): string {
     .toLowerCase()
     .replace(/(\d)\s*m\b/g, '$1')
     .replace(/[^a-z0-9]+/g, '')
+    // Leading zeros, as everywhere else: "PZ01" is "PZ1".
+    .replace(/([a-z])0+(\d)/g, '$1$2')
 }

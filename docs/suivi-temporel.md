@@ -30,9 +30,11 @@ Un jeu d'exemple fictif (`exemple.ts`) permet d'essayer l'outil.
 
 `modele.ts` :
 
-- campagnes : fichiers prélevés à moins de 20 jours d'intervalle réunis,
-  date et régime corrigeables, un fichier déplaçable d'une campagne à
-  l'autre ;
+- campagnes : même règle que le dossier — fichiers triés par date, réunis
+  à moins de 20 jours d'intervalle sur 31 jours au plus (ou dans le même
+  mois) ; un fichier envoyé depuis un dossier garde la campagne qu'il y a
+  reçue ; date et régime corrigeables, un fichier déplaçable d'une campagne
+  à l'autre ;
 - ouvrages : rapprochés par leur nom (« PZ 01 » = « pz-1 »), rattachement
   manuel possible, blancs et doublons écartés ; position amont / au droit /
   aval proposée d'après le nom, le tableau historique ou les cotes ;
@@ -40,8 +42,9 @@ Un jeu d'exemple fictif (`exemple.ts`) permet d'essayer l'outil.
   ancien résultat ; sommes COHV, BTEX, 16 HAP et C10–C40 recalculées ;
 - niveaux : cote NGF = cote du repère − niveau statique ; sans cote du
   repère, la profondeur seule (chaque ouvrage lu pour lui-même) ; régime
-  hautes / basses eaux proposé d'après les niveaux mesurés, à défaut d'après
-  le mois.
+  hautes / basses eaux : celui saisi, sinon d'après le mois, comme dans le
+  dossier ; les niveaux mesurés n'en donnent qu'une suggestion affichée à
+  côté.
 
 ## Analyse
 

@@ -153,7 +153,7 @@ function harmoniser(parametres: Map<string, ParametreSol>, source: ParametreSol[
       continue
     }
     if (normUnite(deja.unite) === normUnite(p.unite)) continue
-    const f = facteurUnite(p.unite, deja.unite)
+    const f = facteurUnite(p.unite, deja.unite, p.nom)
     if (f !== null) renommer.set(p.cle, { cle: p.cle, facteur: f })
     else {
       const cle = `${p.cle}@${normUnite(p.unite)}`
@@ -276,19 +276,31 @@ export function assembler(sources: Source[], pointsDossier: PointRepere[] = []):
 
   // Soil gas: concentrations brought to µg/m³, each probe matched with a borehole by name.
   const parametresGaz = new Map<string, ParametreSol>()
+  const nonConvertis = new Set<string>()
   const gaz: MesureGaz[] = []
   for (const l of sources.flatMap((s) => s.gaz ?? [])) {
-    const facteurs = new Map(l.parametres.map((p) => [p.cle, facteurUnite(p.unite, 'µg/m³') ?? 1]))
-    for (const p of l.parametres) if (!parametresGaz.has(p.cle)) parametresGaz.set(p.cle, { ...p, unite: facteurUnite(p.unite, 'µg/m³') === null ? p.unite : 'µg/m³' })
+    // A unit that is not a mass per m³ (ppbv, %) stays apart, under its own key: never mixed with µg/m³.
+    const conversions = new Map(
+      l.parametres.map((p) => {
+        const f = facteurUnite(p.unite, 'µg/m³', p.nom)
+        return [p.cle, f === null ? { cle: `${p.cle}@${normUnite(p.unite)}`, f: 1, unite: p.unite } : { cle: p.cle, f, unite: 'µg/m³' }]
+      }),
+    )
+    for (const p of l.parametres) {
+      const c = conversions.get(p.cle)!
+      if (!parametresGaz.has(c.cle)) parametresGaz.set(c.cle, { ...p, cle: c.cle, unite: c.unite })
+      if (c.unite !== 'µg/m³') nonConvertis.add(`${p.nom} (${p.unite})`)
+    }
     for (const [nom, valeurs] of Object.entries(l.points)) {
       const resultats: Record<string, ValeurSol> = {}
       for (const [k, v] of Object.entries(valeurs)) {
-        const f = facteurs.get(k) ?? 1
-        resultats[k] = f === 1 || v.valeur === null ? v : { ...v, valeur: v.valeur * f, brut: `${v.inferieur ? '<' : ''}${String(Number((v.valeur * f).toPrecision(3))).replace('.', ',')}` }
+        const c = conversions.get(k) ?? { cle: k, f: 1 }
+        resultats[c.cle] = c.f === 1 || v.valeur === null ? v : { ...v, valeur: v.valeur * c.f, brut: `${v.inferieur ? '<' : ''}${String(Number((v.valeur * c.f).toPrecision(3))).replace('.', ',')}` }
       }
       gaz.push({ cle: cleOuvrage(nom), nom, fichier: l.fichier, date: l.date, resultats })
     }
   }
+  if (nonConvertis.size) avertissements.push(`Gaz du sol : unité non convertie en µg/m³, résultats montrés à part dans leur unité : ${[...nonConvertis].slice(0, 8).join(', ')}.`)
   const sansForage = gaz.filter((g) => !forages.has(g.cle)).map((g) => g.nom)
   if (sansForage.length) avertissements.push(`Gaz du sol sans forage du même nom (non placés) : ${sansForage.join(', ')}.`)
 

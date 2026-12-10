@@ -19,7 +19,9 @@
  * Pure.
  */
 
-import { cleCompose, cleOuvrage, FAMILLES, LIBELLES_FAMILLE, somme, type Famille } from '../resultats/campagnes.ts'
+import { ECART_CAMPAGNE, libelleCampagne, moisDe, rejoint } from '../dossier/donnees.ts'
+import { associer, familleParNom, type PointRef } from '../dossier/association.ts'
+import { clesComposes, cleOuvrage, FAMILLES, LIBELLES_FAMILLE, somme, type Famille } from '../resultats/campagnes.ts'
 import { positionsAuto, type Position } from '../resultats/expert/amontAval.ts'
 import { fusionnerLectures } from '../resultats/fusion.ts'
 import { facteurUnite } from '../resultats/guides.ts'
@@ -43,6 +45,8 @@ export const LIBELLES_ORIGINE_DATE: Record<OrigineDate, string> = {
 /** A lab report, or one campaign of a history table. */
 export interface Lot {
   id: string
+  /** The dossier's campaign of its file ("yyyy-mm"), when it comes from a dossier: it wins over the date. */
+  campagne?: string
   fichier: string
   lecture: Lecture
   /** Sampling date found (ISO), or ''. */
@@ -69,6 +73,10 @@ export interface NiveauPrelevement {
 export interface CampagneSaisie {
   id: string
   date: string
+  /** Last sampling date of its lots (the first is `date`). */
+  fin?: string
+  /** The dossier's campaign ("yyyy-mm") it is: its lots come from there, kept together. */
+  dossier?: string
   regime: Regime
   /** The regime was proposed from the month, not given. */
   regimeAuto: boolean
@@ -132,8 +140,10 @@ export interface Campagne {
   t: number
   regime: Regime
   regimeAuto: boolean
-  /** Where the regime comes from: given, proposed from the water levels, or from the month. */
-  regimeSource: 'saisi' | 'piezo' | 'mois'
+  /** Where the regime comes from: given, or proposed from the month (as in the dossier). */
+  regimeSource: 'saisi' | 'mois'
+  /** What the water levels suggest (4 levels per well at least), when they say otherwise than the month: a hint, not applied. */
+  regimeNiveaux?: Regime
   libelle: string
   fichiers: string[]
 }
@@ -218,8 +228,8 @@ export interface Base {
 let compteur = 0
 export const nouvelId = (prefixe: string) => `${prefixe}${Date.now().toString(36)}${(compteur++).toString(36)}`
 
-/** Lots within this many days of a campaign belong to it. */
-export const ECART_CAMPAGNE = 20
+/** Lots within this many days of a campaign belong to it (the dossier's rule, `rejoint`). */
+export { ECART_CAMPAGNE }
 
 /**
  * New lots placed in the campaigns: with a campaign dated within 20 days,
@@ -227,13 +237,20 @@ export const ECART_CAMPAGNE = 20
  */
 export function placerLots(campagnes: CampagneSaisie[], lots: Lot[]): CampagneSaisie[] {
   const suite = campagnes.map((c) => ({ ...c, lots: [...c.lots] }))
-  for (const l of lots) {
-    const proche = l.date
-      ? suite.filter((c) => c.date && ecartJours(c.date, l.date) <= ECART_CAMPAGNE).sort((a, b) => ecartJours(a.date, l.date) - ecartJours(b.date, l.date))[0]
-      : undefined
+  // By date, so that the result does not depend on the order the files were dropped in.
+  const tries = [...lots].sort((a, b) => (a.date && b.date ? a.date.localeCompare(b.date) : a.date ? -1 : b.date ? 1 : 0))
+  for (const l of tries) {
+    // A lot of a dossier campaign goes to that campaign, whatever its date.
+    let proche = l.campagne ? suite.find((c) => c.dossier === l.campagne) : undefined
+    if (!proche && !l.campagne && l.date) {
+      proche = suite
+        .filter((c) => c.date && (rejoint(c.date, c.fin ?? c.date, l.date) || moisDe(c.date) === moisDe(l.date)))
+        .sort((a, b) => ecartJours(a.date, l.date) - ecartJours(b.date, l.date))[0]
+    }
     if (proche) {
       proche.lots.push(l.id)
-      if (l.date < proche.date) proche.date = l.date
+      if (l.date && (!proche.date || l.date < proche.date)) proche.date = l.date
+      if (l.date && l.date > (proche.fin ?? proche.date)) proche.fin = l.date
       if (l.regime && proche.regimeAuto) {
         proche.regime = l.regime
         proche.regimeAuto = false
@@ -243,10 +260,12 @@ export function placerLots(campagnes: CampagneSaisie[], lots: Lot[]): CampagneSa
     suite.push({
       id: nouvelId('c'),
       date: l.date,
+      ...(l.date ? { fin: l.date } : {}),
+      ...(l.campagne ? { dossier: l.campagne } : {}),
       regime: l.regime ?? (l.date ? regimePropose(l.date) : null),
       regimeAuto: !l.regime,
       lots: [l.id],
-      libelle: l.libelle,
+      libelle: l.libelle || (l.campagne ? libelleCampagne(l.campagne) : ''),
     })
   }
   return suite.filter((c) => c.lots.length).sort((a, b) => (a.date && b.date ? a.date.localeCompare(b.date) : a.date ? -1 : b.date ? 1 : 0))
@@ -281,8 +300,9 @@ function positionsParCharges(niveaux: Niveau[]): Record<string, Position> {
  * High or low water read on the levels themselves: for each well, its
  * level at the campaign against its median level over the history; the
  * campaign is "high water" when the wells stand above their median on
- * average. Applied only to campaigns whose regime was not given, and only
- * with 4 levels at least per well.
+ * average. A hint shown next to the regime (`regimeNiveaux`), never applied:
+ * the regime is the dossier's everywhere. Only for campaigns whose regime
+ * was not given, with 4 levels at least per well.
  */
 function regimesPiezometriques(campagnes: Campagne[], niveaux: Niveau[]) {
   const parOuvrage = new Map<string, Niveau[]>()
@@ -305,8 +325,9 @@ function regimesPiezometriques(campagnes: Campagne[], niveaux: Niveau[]) {
     const es = ecarts.get(c.id)
     if (!c.regimeAuto || !es?.length) continue
     const m = es.reduce((a, b) => a + b, 0) / es.length
-    c.regime = m >= 0 ? 'HE' : 'BE'
-    c.regimeSource = 'piezo'
+    // Only a hint: the regime stays the dossier's (given, else the month), the same in every tool.
+    const suggere = m >= 0 ? 'HE' : 'BE'
+    if (suggere !== c.regime) c.regimeNiveaux = suggere
   }
 }
 
@@ -319,7 +340,7 @@ export interface Entrees {
   /** Wells described in a history table (position, coordinates). */
   ouvragesDecrits: { nom: string; position: Position | null; x: number | null; y: number | null; repere: number | null }[]
   /** Investigation points of the open dossier: Lambert 93 and measuring point, matched by name. */
-  pointsDossier?: { nom: string; x93: number; y93: number; repere?: number }[]
+  pointsDossier?: { nom: string; x93: number; y93: number; repere?: number; famille?: string }[]
   corrections: Corrections
 }
 
@@ -341,9 +362,14 @@ export function construireBase(e: Entrees): Base {
   }))
 
   const ouvrages = new Map<string, { cle: string; noms: Map<string, number> }>()
+  // With the dossier's points, a sample goes to its point as the dossier matches it ("ERM_PZ03_260310",
+  // "PZ1-HE" → PZ1); a suffix (duplicate "PZ1-D", "PZ1bis") keeps it apart, as without points.
+  const ref: PointRef[] = (e.pointsDossier ?? []).map((p) => ({ nom: p.nom, famille: p.famille ?? familleParNom(p.nom) }))
   const cleDe = (nom: string) => {
     const k = cleOuvrage(nom)
-    return e.corrections.rattachements[k] ?? k
+    if (e.corrections.rattachements[k]) return e.corrections.rattachements[k]
+    const a = ref.length ? associer(nom, 'eau', ref) : null
+    return a && !a.suffixe ? cleOuvrage(a.point) : k
   }
   const noterOuvrage = (cle: string, nom: string) => {
     let o = ouvrages.get(cle)
@@ -370,6 +396,7 @@ export function construireBase(e: Entrees): Base {
     resultats.set(id, { ...r, id, exclu: !!e.corrections.exclus[id] })
   }
 
+  const cleDeCompose = clesComposes(e.lots.flatMap((l) => l.lecture.parametres.CM))
   for (const c of campagnes) {
     const saisie = datees.find((x) => x.id === c.id)!
     const lots = saisie.lots.map((id) => parLot.get(id)).filter((l): l is Lot => !!l)
@@ -399,11 +426,11 @@ export function construireBase(e: Entrees): Base {
       for (const pa of lecture.parametres.CM) {
         const m = valeurs[pa.cle]
         if (!m || m.valeur === null) continue
-        let cle = cleCompose(pa)
+        let cle = cleDeCompose(pa)
         let comp = composes.get(cle)
         let facteur = 1
         if (comp && normUnite(comp.unite) !== normUnite(pa.unite)) {
-          const f = facteurUnite(pa.unite, comp.unite)
+          const f = facteurUnite(pa.unite, comp.unite, pa.nom)
           if (f === null) {
             cle = `${cle}@${normUnite(pa.unite)}`
             comp = composes.get(cle)

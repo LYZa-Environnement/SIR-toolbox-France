@@ -130,6 +130,22 @@ const ecart = (a: string, b: string) => Math.abs(Date.parse(`${a}T00:00:00Z`) - 
 
 /** Samples closer than this (days) belong to one campaign, even across a month's end. */
 export const ECART_CAMPAGNE = 20
+/** A campaign lasts at most this many days from its first sampling to its last: weekly monitoring is not one campaign. */
+export const DUREE_MAX_CAMPAGNE = 31
+
+/**
+ * The one rule of campaigns, for the dossier and for the tools (Suivi
+ * temporel, modèle 3D): a sampling on `date` joins a campaign sampled from
+ * `debut` to `fin` when it is at most ECART_CAMPAGNE days from it and the
+ * campaign then lasts at most DUREE_MAX_CAMPAGNE days. Campaigns of the same
+ * month are one (a campaign is named after its month).
+ */
+export function rejoint(debut: string, fin: string, date: string, finDate = date): boolean {
+  const ecartAvant = date < debut ? ecart(date, debut) : date > fin ? ecart(date, fin) : 0
+  const premier = date < debut ? date : debut
+  const dernier = finDate > fin ? finDate : fin
+  return ecartAvant <= ECART_CAMPAGNE && ecart(premier, dernier) <= DUREE_MAX_CAMPAGNE
+}
 
 export const estDonneeDuSite = (j: Pick<JeuDonnees, 'type' | 'campagne'>) => j.campagne === SITE || (j.campagne === null && TYPES_SITE.includes(j.type))
 
@@ -165,7 +181,7 @@ export function regimeDuMois(id: string): 'HE' | 'BE' | null {
 
 /**
  * The campaign each dataset falls in. Dated datasets are grouped by
- * proximity (less than ECART_CAMPAGNE days from the previous one); a group
+ * proximity (`rejoint`: close in time, a month at most); a group
  * is named after the month of its first date, and groups of the same month
  * make one campaign. A campaign chosen by hand always wins.
  */
@@ -180,12 +196,16 @@ export function campagneDe(jeux: JeuDonnees[]): Map<string, string | null> {
   }
   dates.sort((a, b) => a.date.localeCompare(b.date))
   let groupe: string | null = null
+  let debut = ''
   let derniere = ''
   for (const j of dates) {
-    if (!groupe || ecart(derniere, j.date) > ECART_CAMPAGNE) groupe = moisDe(j.date)
     // A file spanning several days extends the group to its last date.
     const fin = j.dateFin && j.dateFin > j.date ? j.dateFin : j.date
-    if (!derniere || fin > derniere) derniere = fin
+    if (!groupe || !rejoint(debut, derniere, j.date, fin)) {
+      groupe = moisDe(j.date)
+      debut = j.date
+      derniere = fin
+    } else if (fin > derniere) derniere = fin
     resultat.set(j.id, groupe)
   }
   return resultat

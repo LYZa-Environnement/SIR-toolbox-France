@@ -9,7 +9,7 @@ import { Figure } from './Figure'
 const LIBELLES_NIVEAU: Record<NiveauFait, string> = { alerte: 'Alerte', vigilance: 'Vigilance', favorable: 'Favorable', info: 'À noter' }
 
 /** The key facts, most important first; a click opens the series. */
-export function Faits({ faits, onChoisir, limite = 12 }: { faits: Fait[]; onChoisir: (f: Fait) => void; limite?: number }) {
+export function Faits({ faits, onChoisir, limite = 5 }: { faits: Fait[]; onChoisir: (f: Fait) => void; limite?: number }) {
   const [tous, setTous] = useState(false)
   const [filtre, setFiltre] = useState<NiveauFait | null>(null)
   const liste = faits.filter((f) => !filtre || f.niveau === filtre)

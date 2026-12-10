@@ -35,6 +35,7 @@ import { conversionAir, type Milieu } from '../lib/rejets/unites'
 import { lireFeuilles } from '../lib/fichiers'
 import ZoneDepot from '../components/ZoneDepot'
 import { jourIso, nombreFr } from '../lib/format'
+import Chapo from '../components/Chapo'
 
 const MILIEUX: { id: Milieu; titre: string; detail: string }[] = [
   {
@@ -449,11 +450,11 @@ export default function ConformiteRejets() {
         <div className="container">
           <p className="eyebrow">Rejets d'une installation de traitement</p>
           <h1 style={{ maxWidth: '26ch' }}>Conformité des rejets à l'arrêté du 2 février 1998</h1>
-          <p className="lede">
+          <Chapo>
             Comparez les analyses en sortie d'une unité de traitement d'air ou d'eau aux valeurs limites générales de l'arrêté du 2 février
             1998 modifié : seuils de flux, sommes de composés, conditions normales et oxygène de référence, résultats inférieurs à la LQ et
             tolérance de l'autosurveillance. Les données restent dans votre navigateur.
-          </p>
+          </Chapo>
 
           <h2 className="etape">
             <span>1</span> Type de rejet

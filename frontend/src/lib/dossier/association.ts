@@ -220,7 +220,7 @@ function motifOuvrage(ouvrage: string): RegExp {
  * ("MW1-2") are not taken for depths.
  */
 export function profondeurDe(echantillon: string, ouvrage: string): ProfondeurEchantillon | null {
-  const sans = echantillon.normalize('NFD').replace(/[̀-ͯ]/g, '')
+  const sans = enMetres(echantillon.normalize('NFD').replace(/[̀-ͯ]/g, ''))
   const m = motifOuvrage(ouvrage).exec(sans)
   const reste = m ? sans.slice(m.index + m[0].length) : sans
   const i = INTERVALLE.exec(reste)
@@ -237,6 +237,15 @@ export function profondeurDe(echantillon: string, ouvrage: string): ProfondeurEc
     }
   }
   return null
+}
+
+const cm = (x: string) => String(Number(x.replace(',', '.')) / 100)
+
+/** Depths written in centimetres, in metres: "S1 (150-200 cm)" → "S1 (1.5-2 m)". */
+export function enMetres(nom: string): string {
+  return nom
+    .replace(/(\d+(?:[.,]\d+)?)\s*(?:cm)?\s*(-|–|—|à|a|\/|to)\s*(\d+(?:[.,]\d+)?)\s*cm\b/gi, (_t, a: string, _s, b: string) => `${cm(a)}-${cm(b)} m`)
+    .replace(/(\d+(?:[.,]\d+)?)\s*cm\b/gi, (_t, a: string) => `${cm(a)} m`)
 }
 
 const nettoyer = (s: string) => s.replace(/[\s_.\-/()[\]]+/g, ' ').trim()

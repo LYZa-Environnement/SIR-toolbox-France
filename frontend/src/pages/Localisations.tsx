@@ -17,6 +17,7 @@ import { centre, cleNom, pointsPourDossier, synthese, systemeDe, type Conflit, t
 import { courtSysteme, LAMBERT93, nomSysteme, PAR_CODE, SYSTEMES, WGS84 } from '../lib/localisations/systemes'
 import type { Couche, Famille, Format } from '../lib/localisations/types'
 import type { Site } from '../types/site'
+import Chapo from '../components/Chapo'
 
 const FORMAT: Record<Format, string> = {
   equis: 'EQuIS (EDD)',
@@ -413,11 +414,11 @@ export default function Localisations() {
         <div className="container">
           <p className="eyebrow">Dossier d’étude</p>
           <h1 style={{ maxWidth: '24ch' }}>Les points d’investigation</h1>
-          <p className="lede">
+          <Chapo>
             Comme le site, les points de l’étude — sondages, piézomètres, piézairs, vapor pins, prélèvements d’air — se chargent une fois pour le dossier : les outils
             les reprennent ensuite par leur nom. Déposez les fichiers tels qu’ils arrivent (classeur EQuIS, export ArcGIS Field Maps, tableau du géomètre, relevé
             GPS, couche SIG) : les points sont convertis en Lambert 93 et en WGS 84, réunis sur une carte et les doublons entre fichiers repérés.
-          </p>
+          </Chapo>
           <ZoneDepot
             titre="Déposez ici un ou plusieurs fichiers de localisation"
             aide={

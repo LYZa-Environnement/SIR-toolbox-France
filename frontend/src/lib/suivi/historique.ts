@@ -18,7 +18,7 @@
  * Pure for reading (grids in); the blank template is built with ExcelJS.
  */
 
-import { facteurUnite } from '../resultats/guides.ts'
+import { versMicrogrammes } from '../unites.ts'
 import { lireMesure, type Cell, type Lecture, type Mesure, type Parametre, type Point } from '../resultats/parse.ts'
 import type { Position } from '../resultats/expert/amontAval.ts'
 import { jourIso } from '../format.ts'
@@ -198,10 +198,6 @@ export function lireHistorique(feuilles: { nom: string; grille: Cell[][] }[]): H
   return trouve ? { lignes, ouvrages, niveaux, ignorees } : null
 }
 
-const versMicrogrammes = (unite: string) => {
-  const f = facteurUnite(unite, 'µg/l')
-  return f ?? 1
-}
 
 export interface LotHistorique {
   /** Label of the campaign (its "Campagne" cell, else the date). */

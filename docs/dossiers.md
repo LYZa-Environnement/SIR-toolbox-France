@@ -19,7 +19,11 @@ L'accueil propose deux entrées :
 
 - **Travailler dans un dossier** : toutes les données d'un site au même
   endroit, rangées par campagne, reprises par les analyses, les exports et
-  le modèle 3D (page `/dossier`, `frontend/src/pages/Dossier.tsx`).
+  le modèle 3D (page `/dossier`, `frontend/src/pages/Dossier.tsx`). Le
+  dossier ouvert y montre où en est l'étude, étape par étape (Préparer,
+  Investiguer, Interpréter, Synthétiser, Vérifier), d'après ce qu'il
+  contient, avec l'outil qui fait avancer chaque étape
+  (`lib/dossier/parcours.ts`, `components/dossier/Parcours.tsx`).
 - **Outil à la volée** : un fichier, un résultat, rien n'est enregistré,
   même si un dossier est ouvert dans l'onglet. Le bandeau l'indique
   (« À la volée ») et propose **Ajouter au dossier…** : les fichiers
@@ -38,11 +42,17 @@ L'accueil propose deux entrées :
   est ouvert est enregistré de la même façon.
 - **Campagnes** (`lib/dossier/donnees.ts`) : une campagne est un mois,
   toutes matrices confondues (sols, eaux souterraines, gaz du sol, air,
-  rejets). Les prélèvements à moins de 20 jours les uns des autres restent
-  ensemble et prennent le mois où ils commencent (« 28 mars – 3 avril » =
-  mars). Une campagne choisie à la main l'emporte. Logs, points, documents
+  rejets). Les prélèvements, triés par date, restent
+  ensemble tant que l'écart avec le précédent ne dépasse pas 20 jours et que
+  l'ensemble tient en 31 jours ; ils prennent le mois où ils commencent
+  (« 28 mars – 3 avril » = mars). Une campagne choisie à la main l'emporte.
+  Cette règle est la seule du site : le Suivi temporel et le modèle 3D
+  l'appliquent aux fichiers déposés hors dossier, et reprennent telle quelle
+  la campagne du dossier pour les fichiers qui en viennent. Logs, points, documents
   et tableaux historiques sont des **données du site**, hors campagne. Le
-  régime (hautes / basses eaux) est proposé d'après le mois, modifiable.
+  régime (hautes / basses eaux) est proposé d'après le mois, modifiable ;
+  le Suivi et le modèle 3D font de même, les niveaux d'eau ne donnant qu'une
+  suggestion.
 - **Analyser et exporter** : on coche des campagnes, des matrices et, au
   besoin, des fichiers ; chaque sortie dit si elle est possible avec ces
   données, ou ce qui manque (`lib/dossier/sorties.ts`). « Ouvrir avec ces
@@ -120,8 +130,11 @@ L'accueil propose deux entrées :
   sont pas contrôlés.
 - **Réglages** (`reglages` de `dossier.json`) : métaux des sols sur / hors
   site, valeurs repères de l'air, début du titre et sous-titre des tableaux,
-  ouvrages de référence amont. Repris par les livrables, la fiche ouvrage et
-  Résultats labo ouvert depuis le dossier.
+  ouvrages de référence amont. Repris par les livrables, la fiche ouvrage,
+  Résultats labo et le modèle 3D (valeurs de comparaison des sols et des gaz
+  du sol) dès qu'un dossier est ouvert (`lib/dossier/reglages.ts`) ; le
+  choix des valeurs de comparaison fait dans Résultats labo est enregistré
+  dans les réglages. Un outil utilisé à la volée garde ses propres choix.
 - **Préparer les livrables** (détail d'une campagne, `lib/dossier/livrables.ts`) :
   le tableau de résultats de chaque matrice (eaux, sols, gaz du sol en
   µg/m³), mis en forme et comparé aux valeurs guides comme dans Résultats

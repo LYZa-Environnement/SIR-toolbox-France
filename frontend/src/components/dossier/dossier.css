@@ -1364,3 +1364,85 @@
   gap: 0.6rem;
   padding-bottom: 0.8rem;
 }
+
+/* Home page: where the study of the open dossier stands. */
+.parcours {
+  margin: 0.75rem 0 0.25rem;
+}
+.parcours__etapes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.15rem;
+}
+.parcours__etape {
+  display: grid;
+  grid-template-columns: 1.4rem 1fr;
+  gap: 0.6rem;
+  padding: 0.45rem 0;
+  position: relative;
+}
+.parcours__etape:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  left: 0.68rem;
+  top: 1.9rem;
+  bottom: -0.35rem;
+  width: 2px;
+  background: var(--cat-trait);
+}
+.parcours__marque {
+  width: 1.4rem;
+  height: 1.4rem;
+  border-radius: 50%;
+  border: 2px solid var(--cat);
+  color: #fff;
+  font-size: 0.8rem;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  background: #fff;
+}
+.parcours__etape--fait .parcours__marque {
+  background: var(--cat);
+}
+.parcours__etape--en-cours .parcours__marque {
+  background: var(--cat-soft);
+  color: var(--cat);
+}
+.parcours__etape--facultatif .parcours__marque {
+  border-style: dashed;
+}
+.parcours__corps {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;
+}
+.parcours__titre {
+  font-weight: 700;
+  color: var(--cat);
+}
+.parcours__etat {
+  font-weight: 500;
+  font-size: 0.78rem;
+  color: var(--color-muted);
+  margin-left: 0.3rem;
+}
+.parcours__detail {
+  font-size: 0.88rem;
+}
+.parcours__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.9rem;
+  font-size: 0.85rem;
+}
+.parcours__alerte {
+  margin: 0.5rem 0 0;
+  font-size: 0.85rem;
+  padding: 0.45rem 0.6rem;
+  border-radius: 6px;
+  background: #fff5e0;
+}

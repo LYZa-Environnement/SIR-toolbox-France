@@ -75,7 +75,7 @@ export default function Evolution(p: Props) {
         {p.reference !== null && (
           <Courbe titre={`Surface au-dessus de ${fr(p.reference)} ${p.unite}`} unite="m²" points={e.etats.map((x) => ({ campagne: x.campagne, date: x.date, v: x.aire ?? 0 }))} campagne={p.campagne} />
         )}
-        <Courbe titre="Masse dissoute (ordre de grandeur)" unite="kg" points={e.etats.map((x) => ({ campagne: x.campagne, date: x.date, v: x.masse }))} campagne={p.campagne} />
+        {!e.masseImpossible && <Courbe titre="Masse dissoute (ordre de grandeur)" unite="kg" points={e.etats.map((x) => ({ campagne: x.campagne, date: x.date, v: x.masse }))} campagne={p.campagne} />}
       </div>
       <p>
         {p.reference !== null && (
@@ -83,7 +83,13 @@ export default function Evolution(p: Props) {
             Surface du panache : <strong>{lectureTendance(e.tendanceAire)}</strong>.{' '}
           </>
         )}
-        Masse dissoute : <strong>{lectureTendance(e.tendanceMasse)}</strong>.
+        {e.masseImpossible ? (
+          <>Masse dissoute non calculée : l’unité « {e.masseImpossible} » n’est pas une masse par litre.</>
+        ) : (
+          <>
+            Masse dissoute : <strong>{lectureTendance(e.tendanceMasse)}</strong>.
+          </>
+        )}
       </p>
       <div className="m3d-evolution__hypotheses">
         <label className="champ">
@@ -103,7 +109,7 @@ export default function Evolution(p: Props) {
               <th>Ouvrages</th>
               <th>{`Concentration maximale (${p.unite})`}</th>
               {p.reference !== null && <th>Surface &gt; valeur (m²)</th>}
-              <th>Masse dissoute (kg)</th>
+              {!e.masseImpossible && <th>Masse dissoute (kg)</th>}
             </tr>
           </thead>
           <tbody>
@@ -113,7 +119,7 @@ export default function Evolution(p: Props) {
                 <td>{x.n}</td>
                 <td>{x.cmax === null ? '< LQ' : fr(x.cmax)}</td>
                 {p.reference !== null && <td>{fr(x.aire ?? 0)}</td>}
-                <td>{fr(x.masse)}</td>
+                {!e.masseImpossible && <td>{fr(x.masse)}</td>}
               </tr>
             ))}
           </tbody>

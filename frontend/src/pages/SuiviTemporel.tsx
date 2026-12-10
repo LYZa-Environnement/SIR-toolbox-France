@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import type { OptionsSuivi } from '../lib/dossier/sorties'
 import ZoneDepot from '../components/ZoneDepot'
 import { analyser, CLASSES, fr, LIBELLES_CENSURE, REGLAGES_DEFAUT, type Analyse, type AnalyseSerie, type Censure, type Fait, type Reglages } from '../lib/suivi/analyse'
 import { formatDate, moisAnnee, regimePropose } from '../lib/suivi/dates'
@@ -17,6 +18,7 @@ import { FichesOuvrages, LegendeClasses, MatriceTendances, TableauTendances } fr
 import type { PointDossier } from '../lib/dossier/points'
 import { usePointsDossier, useSynchroDossier } from '../lib/dossier/useSynchroDossier'
 import { useTransmission } from '../lib/dossier/useSynchroDossier'
+import Chapo from '../components/Chapo'
 
 /** No dossier points: one empty list, so that the base is not rebuilt for nothing. */
 const AUCUN_POINT: PointDossier[] = []
@@ -104,14 +106,18 @@ export default function SuiviTemporel() {
 
   // ---- Files ----------------------------------------------------------------------------------
 
-  async function charger(liste: File[]) {
+  /** `dossier`: what the dossier knows of the files (date, regime, sample → point), over what is read in them. */
+  async function charger(liste: File[], dossier?: OptionsSuivi | null) {
     if (!liste.length) return
     setChargement(true)
     const lus: FichierLu[] = []
     const errs: string[] = []
-    for (const f of liste) {
+    for (const [i, f] of liste.entries()) {
       try {
-        lus.push(await lireFichier(f))
+        const lu = await lireFichier(f)
+        const meta = dossier?.fichiers[i]
+        if (meta && lu.lots.length === 1) lu.lots = lu.lots.map((l) => ({ ...l, ...(meta.date ? { date: meta.date } : {}), ...(meta.regime ? { regime: meta.regime } : {}), ...(meta.campagne ? { campagne: meta.campagne } : {}) }))
+        lus.push(lu)
       } catch (e) {
         errs.push(e instanceof LectureImpossible ? e.message : `« ${f.name} » : ${(e as Error).message}`)
       }
@@ -297,7 +303,12 @@ export default function SuiviTemporel() {
   const sansDate = campagnes.filter((c) => !c.date)
 
   // Files handed by the dossier ("Analyser et exporter").
-  useTransmission('suivi-temporel', (t) => void charger(t.fichiers))
+  useTransmission<OptionsSuivi | null>('suivi-temporel', (t) => {
+    // The dossier's sample → point choices become the tool's attachments ('' : left without a well, kept as read).
+    const rattachements = Object.fromEntries(Object.entries(t.options?.associations ?? {}).filter(([, p]) => p).map(([e, p]) => [cleOuvrage(e), cleOuvrage(p)]))
+    if (Object.keys(rattachements).length) setCorrections((c) => ({ ...c, rattachements: { ...c.rattachements, ...rattachements } }))
+    void charger(t.fichiers, t.options)
+  })
 
   return (
     <>
@@ -305,11 +316,11 @@ export default function SuiviTemporel() {
         <div className="container">
           <p className="eyebrow">Bilan quadriennal · surveillance des eaux souterraines</p>
           <h1 style={{ maxWidth: '26ch' }}>Suivi temporel des résultats d'analyses</h1>
-          <p className="lede">
+          <Chapo>
             Chargez les rapports du laboratoire de toutes les campagnes (et, si vous l'avez, l'historique déjà consolidé et les fiches de prélèvement) : chaque ouvrage et chaque
             composé est suivi dans le temps — tendances (Mann-Kendall, pente de Sen), ruptures, dépassements, déchloration, lien avec la piézométrie — avec les faits marquants en
             direct et un classeur Excel complet, graphiques prêts pour le rapport.
-          </p>
+          </Chapo>
 
           <h2 className="etape">
             <span>1</span> Données
@@ -396,6 +407,17 @@ export default function SuiviTemporel() {
               <h2 className="etape">
                 <span>2</span> Campagnes et période analysée
               </h2>
+              <details className="card repli-tableau" open={sansDate.length > 0 || campagnes.length <= 3 || undefined}>
+              <summary>
+                <strong>
+                  {campagnes.length} campagne{campagnes.length > 1 ? 's' : ''}
+                </strong>
+                {(() => {
+                  const dates = campagnes.map((c) => c.date).filter(Boolean).sort()
+                  return dates.length ? ` du ${formatDate(dates[0])} au ${formatDate(dates[dates.length - 1])}` : ''
+                })()}
+                <span className="st-note"> — vérifier les dates, les régimes, déplacer un fichier</span>
+              </summary>
               <p className="st-note" style={{ maxWidth: '60rem' }}>
                 Les fichiers prélevés à moins de 20 jours d'intervalle sont réunis en une campagne. Vérifiez les dates et le régime hydrologique (proposé d'après le mois — hautes eaux de
                 décembre à mai, basses eaux de juin à novembre — à confirmer sur la piézométrie) ; un fichier peut être déplacé vers une autre campagne.
@@ -429,8 +451,9 @@ export default function SuiviTemporel() {
                             <option value="HE">Hautes eaux</option>
                             <option value="BE">Basses eaux</option>
                           </select>
-                          {c.regimeAuto && regimes.get(c.id)?.regime && (
-                            <span className="st-note"> {regimes.get(c.id)!.regimeSource === 'piezo' ? "d'après les niveaux" : "d'après le mois"}</span>
+                          {c.regimeAuto && regimes.get(c.id)?.regime && <span className="st-note"> d'après le mois</span>}
+                          {regimes.get(c.id)?.regimeNiveaux && (
+                            <span className="st-note"> · les niveaux d'eau suggèrent {regimes.get(c.id)!.regimeNiveaux === 'HE' ? 'les hautes eaux' : 'les basses eaux'}</span>
                           )}
                         </td>
                         <td>
@@ -471,6 +494,7 @@ export default function SuiviTemporel() {
                   </tbody>
                 </table>
               </div>
+              </details>
 
               {base && base.campagnes.length > 0 && (
                 <div className="st-periode">

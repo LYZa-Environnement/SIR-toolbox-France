@@ -10,6 +10,7 @@ import { lireSections } from '../lib/livrables/structure'
 import type { Point, Source } from '../lib/livrables/controles'
 import ZoneDepot from '../components/ZoneDepot'
 import { jourIso } from '../lib/format'
+import Chapo from '../components/Chapo'
 
 /** A source as a link, or as plain text when it has no public page (the standard). */
 function LienSource({ s }: { s: Source }) {
@@ -254,12 +255,12 @@ export default function VerificationLivrables() {
         <div className="container">
           <p className="eyebrow">Sites et sols pollués</p>
           <h1 style={{ maxWidth: '24ch' }}>Vérification de livrables réglementés</h1>
-          <p className="lede">
+          <Chapo>
             Contrôlez un livrable avant diffusion — attestation ATTES, déclaration IOTA, rapport d’étude ou de travaux, offre — au regard
             des textes, de la norme NF X31-620 et du référentiel de certification LNE SSP : chaque exigence est recherchée dans le
             document, avec sa source, et l’outil indique où trouver l’information manquante ou comment corriger. Le document est lu dans
             votre navigateur et n’est envoyé nulle part.
-          </p>
+          </Chapo>
 
           <h2 className="etape">
             <span>1</span> Type de livrable

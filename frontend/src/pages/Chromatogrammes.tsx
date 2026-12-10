@@ -17,6 +17,7 @@ import { lireFeuilles, telechargerBlob } from '../lib/fichiers'
 import { jourIso, nombreFr } from '../lib/format'
 import { useSynchroDossier } from '../lib/dossier/useSynchroDossier'
 import { useTransmission } from '../lib/dossier/useSynchroDossier'
+import Chapo from '../components/Chapo'
 
 type Source =
   | { type: 'image'; nom: string; image: ImageData; pdf?: { doc: PDFDocumentProxy; page: number; suggerees: number[] } }
@@ -467,13 +468,13 @@ export default function Chromatogrammes() {
         <div className="container">
           <p className="eyebrow">Hydrocarbures pétroliers — sols et eaux</p>
           <h1 style={{ maxWidth: '24ch' }}>Lecture des chromatogrammes</h1>
-          <p className="lede">
+          <Chapo>
             Tirer d’un chromatogramme d’hydrocarbures C10–C40 du rapport de laboratoire la nature probable du produit, son origine (pétrolière ou non), son état
             d’altération et un âge approché du déversement, en suivant la démarche du rapport BRGM RP-64174-FR
             <Cite ids={['brgm2014']} />.
-          </p>
+          </Chapo>
 
-          <details className="pfas-intro" open={!source}>
+          <details className="pfas-intro">
             <summary>Ce qu’un chromatogramme dit, et ce qu’il ne dit pas</summary>
             <div className="grid grid--3" style={{ marginTop: '1rem' }}>
               <div className="card">
@@ -519,17 +520,22 @@ export default function Chromatogrammes() {
                 <button type="button" className="btn" onClick={choisir} disabled={chargement}>
                   Choisir un fichier
                 </button>
-                {exemples().map((ex) => (
-                  <button
-                    key={ex.id}
-                    type="button"
-                    className="btn btn--ghost btn--petit"
-                    title={ex.description}
-                    onClick={() => nouvelleSource({ type: 'trace', nom: `Exemple — ${ex.nom}`, trace: ex.trace, calage: ex.calage }, ex.calage, !!ex.etalons)}
-                  >
-                    {ex.nom}
-                  </button>
-                ))}
+                <select
+                  className="select-exemple"
+                  value=""
+                  aria-label="Essayer avec un exemple"
+                  onChange={(e) => {
+                    const ex = exemples().find((x) => x.id === e.target.value)
+                    if (ex) nouvelleSource({ type: 'trace', nom: `Exemple — ${ex.nom}`, trace: ex.trace, calage: ex.calage }, ex.calage, !!ex.etalons)
+                  }}
+                >
+                  <option value="">Essayer avec un exemple…</option>
+                  {exemples().map((ex) => (
+                    <option key={ex.id} value={ex.id} title={ex.description}>
+                      {ex.nom}
+                    </option>
+                  ))}
+                </select>
               </div>
             )}
           />
@@ -711,7 +717,7 @@ export default function Chromatogrammes() {
             </div>
           )}
 
-          <details className="card chromato-saisie" open={!source || !composes}>
+          <details className="card chromato-saisie" open={!!labo || undefined}>
             <summary>
               <strong>2. Résultats d’analyses du laboratoire</strong> <span className="pfas-note">— HAP, BTEX, indices : en complément du chromatogramme, ou à sa place</span>
             </summary>
@@ -963,7 +969,11 @@ export default function Chromatogrammes() {
 
       <section className="section">
         <div className="container">
-          <h2>Méthode et références</h2>
+          <details className="repli-section">
+          <summary>
+            <h2>Méthode et références</h2>
+            <span>Numérisation, produits, stades d’altération, datation</span>
+          </summary>
           <div className="pfas-note" style={{ maxWidth: '52rem' }}>
             <p>
               Numérisation : la trace est lue colonne par colonne dans le cadre choisi (point le plus haut de la couleur de la courbe ; lignes de grille et repères
@@ -980,6 +990,7 @@ export default function Chromatogrammes() {
             <p>Ces lectures aident l’interprétation ; elles ne remplacent ni l’examen du chromatogramme par l’ingénieur, ni l’historique du site, ni une expertise de forensie environnementale.</p>
           </div>
           <Bibliographie />
+          </details>
         </div>
       </section>
     </>

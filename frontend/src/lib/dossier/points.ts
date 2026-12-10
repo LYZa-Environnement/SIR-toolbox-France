@@ -37,17 +37,23 @@ export interface PointDossier {
 
 /**
  * Key for matching a point's name across tools and files written by
- * different hands: "PZ 01", "pz-1" and "Pz1" are one. The same reading as
- * `cleOuvrage` of resultats/campagnes.ts (Résultats labo, Suivi temporel),
- * kept here so that the standalone pages do not load the lab code.
+ * different hands: "PZ 01", "pz-1" and "Pz1" are one; "S1-1" and "S11" are
+ * two. The only definition: every tool imports it from here (a module with
+ * no dependency, also loaded by the standalone pages).
  */
 export function cleOuvrage(nom: string): string {
-  return nom
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toUpperCase()
-    .replace(/[\s_.\-/]+/g, '')
-    .replace(/(\D)0+(\d)/g, '$1$2')
+  return (
+    nom
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toUpperCase()
+      .trim()
+      // A separator between two numbers stays: "S1-1" (sample 1 of S1) is not "S11".
+      .replace(/(\d)[\s_.\-/]+(?=\d)/g, '$1~')
+      .replace(/[\s_.\-/]+/g, '')
+      .replace(/~/g, '-')
+      .replace(/(\D)0+(\d)/g, '$1$2')
+  )
 }
 
 /** The point of a name, found as written or as `cleOuvrage` reads it. */

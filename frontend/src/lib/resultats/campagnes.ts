@@ -6,8 +6,9 @@
  * of the organic families (COHV, BTEX, PAH, petroleum hydrocarbons).
  */
 
+import { cleOuvrage } from '../dossier/points.ts'
 import { CHAINES, compact as compactDiag, diagnosticHCT } from './expert/diagnostics.ts'
-import { normaliser } from './guides.ts'
+import { fraction, normaliser } from './guides.ts'
 import type { Lecture, Mesure, Parametre } from './parse.ts'
 
 export type Regime = 'HE' | 'BE' | null
@@ -41,25 +42,19 @@ export function libelleCourt(c: Campagne, i: number): string {
   return c.regime ? `${date} (${c.regime})` : date
 }
 
-/** Well name as written across files: "PZ 01", "pz-1" and "Pz1" are one. */
-export function cleOuvrage(nom: string): string {
-  return nom
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
-    .toUpperCase()
-    .replace(/[\s_.\-/]+/g, '')
-    .replace(/(\D)0+(\d)/g, '$1$2')
-}
+/** Well name as written across files: one definition, in dossier/points.ts. */
+export { cleOuvrage }
 
 /** Wells of the first campaign, then those met only later, each matched
- *  by name in every campaign. Blanks and duplicates are left out. */
-export function associer(campagnes: Campagne[]): Ouvrage[] {
+ *  by name in every campaign (`cleDe`: the dossier's matching, when a
+ *  dossier is open). Blanks and duplicates are left out. */
+export function associer(campagnes: Campagne[], cleDe: (nom: string) => string = cleOuvrage): Ouvrage[] {
   const ouvrages: Ouvrage[] = []
   const parCle = new Map<string, Ouvrage>()
   campagnes.forEach((c, i) => {
     for (const p of c.lecture.points) {
       if (c.controles.includes(p.nom)) continue
-      const k = cleOuvrage(p.nom)
+      const k = cleDe(p.nom)
       let o = parCle.get(k)
       if (!o || o.echantillons[i] !== null) {
         o = { nom: p.nom, echantillons: campagnes.map(() => null) }
@@ -84,7 +79,34 @@ export function ordreChronologique(campagnes: Campagne[]): number[] {
 // ---- Compounds across files -----------------------------------------------------------
 
 /** One compound across labs: by CAS number when given, else by name. */
-export const cleCompose = (p: Parametre) => (p.cas && /^\d{2,7}-\d{2}-\d$/.test(p.cas) ? p.cas : `nom:${normaliser(p.nom)}`)
+export const cleCompose = (p: Parametre) => {
+  const base = p.cas && /^\d{2,7}-\d{2}-\d$/.test(p.cas.trim()) ? p.cas.trim() : `nom:${normaliser(p.nom)}`
+  // Total and dissolved metals, leachate: same CAS number, different measurements.
+  const f = fraction(p)
+  return f ? `${base}|${f}` : base
+}
+
+/**
+ * The compound key across files where some give a CAS number and others not
+ * (a history table, another lab): a row without CAS takes the CAS number the
+ * other files give to the same name. Without it, "Tétrachloroéthylène" with
+ * and without CAS would be two series.
+ */
+export function clesComposes(tous: Parametre[]): (p: Parametre) => string {
+  const casParNom = new Map<string, string | null>()
+  for (const p of tous) {
+    const k = cleCompose(p)
+    if (k.startsWith('nom:')) continue
+    const n = `nom:${normaliser(p.nom)}|${fraction(p)}`
+    const deja = casParNom.get(n)
+    casParNom.set(n, deja === undefined || deja === k ? k : null) // two CAS for one name: no guess
+  }
+  return (p) => {
+    const k = cleCompose(p)
+    if (!k.startsWith('nom:')) return k
+    return casParNom.get(`nom:${normaliser(p.nom)}|${fraction(p)}`) ?? k
+  }
+}
 
 const estMasseVolume = (unite: string) => /g\s*\/\s*l/i.test(unite)
 

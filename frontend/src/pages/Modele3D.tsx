@@ -11,14 +11,13 @@ import Legende from '../components/modele3d/Legende'
 import Conditions from '../components/modele3d/Conditions'
 import CoupeSaisie from '../components/modele3d/CoupeSaisie'
 import EchelleCouleurs from '../components/modele3d/EchelleCouleurs'
-import DiagnosticPanache3D from '../components/modele3d/DiagnosticPanache3D'
 import MethodeLimites from '../components/modele3d/Methode'
 import { dansRampe, divergente, RAMPE_INCERTITUDE, RAMPE_PID } from '../components/modele3d/palettes'
 import Points from '../components/modele3d/Points'
 import Schema from '../components/modele3d/Schema'
 import Tableaux from '../components/modele3d/Tableaux'
 import Vue3D from '../components/modele3d/Vue3D'
-import type { Colonne, Couches, Coupe, MarqueurEaux, MarqueurGaz, MarqueurSol, Mesure, NomCouche, Outil, Rendu3D, Vue } from '../components/modele3d/rendu'
+import type { Colonne, Couches, Coupe, MarqueurEaux, MarqueurGaz, MarqueurSol, Mesure, NomCouche, Outil, Rendu3D } from '../components/modele3d/rendu'
 import { useCalcul } from '../components/modele3d/useCalcul'
 import type { Repertoire } from '../lib/dossier/acces'
 import type { PointDossier } from '../lib/dossier/points'
@@ -28,240 +27,36 @@ import { jourIso } from '../lib/format'
 import { ringsOfGeometry, toLambert93 } from '../lib/geo'
 import { chargerCibles, type Cibles } from '../lib/modele3d/cibles'
 import { centreBatiment, centrePoints, positionHydraulique, schemaConceptuel, schemaSvg } from '../lib/modele3d/conceptuel'
-import type { Systeme } from '../lib/modele3d/coordonnees'
 import { bordPanache, couleursZones, familleDe, LIBELLES_ZONAGE, lectureZones, recoupement, zonesNappe, type ModeZonage } from '../lib/modele3d/conditions'
 import { couleurChamp, couleurValeur, etendue, type Echelle, type Palier } from '../lib/modele3d/couleurs'
 import { lireSourcesDossier } from '../lib/modele3d/dossier'
 import { arreterDiagnostic, demarrerDiagnostic, etape as mesurer, etapeAsync, noter } from '../lib/diagnostic'
 import { lire as lireAuLoin } from '../lib/lecture/lire'
-import type { Base } from '../lib/suivi/modele'
-import { EXTRAPOLE, styleClasse3D, LIBELLES_ORIGINE_PROFONDEUR, MARGE_VERTICALE, LIBELLES_STATUT_3D, seuilClasse, type LigneBilan3D, type Panache3D } from '../lib/modele3d/panache3d'
+import { styleClasse3D, LIBELLES_ORIGINE_PROFONDEUR, seuilClasse } from '../lib/modele3d/panache3d'
 import type { Proposition } from '../lib/modele3d/delimitation'
-import { aquifereDe, HYDRO_DEFAUT, hypothesesDe, masqueAquifere, RAPPORT_ANISOTROPIE, type ReglagesHydro } from '../lib/modele3d/hydrogeologie'
+import { aquifereDe, HYDRO_DEFAUT, hypothesesDe, masqueAquifere, RAPPORT_ANISOTROPIE } from '../lib/modele3d/hydrogeologie'
 import { exemple } from '../lib/modele3d/exemple'
 import { FILIERES, ORDRE_FILIERES } from '../lib/modele3d/filieres'
 import { fr, frM } from '../lib/modele3d/format'
-import { motsCles, type ConfigFormations } from '../lib/modele3d/formations'
+import { motsCles } from '../lib/modele3d/formations'
 import { chargerMnt, FONDS, urlFond, type FondSol } from '../lib/modele3d/ign'
 import { valeurEn, type Grille } from '../lib/modele3d/interpolation'
 import { LIBELLES_METHODE, type Methode } from '../lib/modele3d/krigeage'
 import { CLASSES_LITHO } from '../lib/modele3d/lithologie'
-import {
-  couchesDuTexte,
-  type CoucheTexte,
-  isolignes,
-  limitesCoursDEau,
-  nappeCampagne,
-  nappeForation,
-  nappeNiveaux,
-  niveauxIsolignes,
-  panache,
-  pointsSol,
-  predicatEmprise,
-  relevesSansCampagne,
-  type Representation,
-  type SaisiePoint,
-} from '../lib/modele3d/modele'
+import { couchesDuTexte, isolignes, limitesCoursDEau, nappeCampagne, nappeForation, nappeNiveaux, niveauxIsolignes, panache, pointsSol, predicatEmprise, relevesSansCampagne, type Representation } from '../lib/modele3d/modele'
 import type { Source } from '../lib/modele3d/types'
 import { compterUsages, ORDRE_USAGES, USAGES } from '../lib/modele3d/usages'
-import { valeurGuideEn } from '../lib/resultats/guides'
+import { valeurGuideEn, type OptionsGuides } from '../lib/resultats/guides'
+import { optionsGuidesDossier } from '../lib/dossier/reglages'
 import { LectureImpossible } from '../lib/resultats/parse'
 import { CLASSES, reference } from '../lib/suivi/analyse'
 import { formatDate } from '../lib/suivi/dates'
 import type { Compose, Niveau } from '../lib/suivi/modele'
 import { anneeDecimale } from '../lib/suivi/stats'
+import Chapo from '../components/Chapo'
+import DetailPanache3D from '../components/modele3d/DetailPanache3D'
 
-interface Reglages {
-  couches: Couches
-  fond: FondSol
-  opaciteSol: number
-  /** null: chosen from the model's proportions. */
-  exag: number | null
-  classesMasquees: string[]
-  pointsMasques: string[]
-  /** null: the compound that exceeds most often; '': none. */
-  compose: string | null
-  panache: boolean
-  parametreSol: string | null
-  seuilSol: string
-  enveloppe: boolean
-  coupe: { axe: Coupe['axe']; valeur: number | null; inverse: boolean }
-  /** null: the latest date. */
-  etape: number | null
-  /** Date compared with the one shown (index), or null. */
-  comparaison: number | null
-  solsALaDate: boolean
-  etendre: boolean
-  systeme: Systeme | 'auto'
-  saisies: Record<string, SaisiePoint>
-  methode: Methode
-  representation: Representation
-  formations: ConfigFormations | null
-  /** Exploded view: metres between formations. */
-  ecart: number
-  parametreGaz: string | null
-  incertitude: boolean
-  /** Water table coloured by the probability of exceeding the comparison value. */
-  probabilite: boolean
-  /** Water table coloured by the zones of the groundwater conditions (oxygen, redox, redox indicators). */
-  conditions: boolean
-  zonage: ModeZonage
-  /** Site's geological section typed in the tool (depths below ground, as typed): for the points without a log. */
-  couchesGeol: CoucheTexte[]
-  /** Groundwater plume in depth (each result at its sampling depth, kriged in three dimensions). */
-  panacheVolume: boolean
-  /** A vertical metre weighs this many horizontal ones in the plume in depth. */
-  anisotropieVerticale: number
-  /** Number of wells proposed to delineate the plume. */
-  propositions: number
-  /** Hydrogeology and behaviour of the compound for the plume and its delineation. */
-  hydro: ReglagesHydro
-  limitesCoursEau: boolean
-  revanche: number
-  porosite: number
-  epaisseur: number
-  densite: number
-  valeursSurvol: boolean
-  /** Neighbouring buildings raised to their height (else flat footprints). */
-  voisinsEnVolume: boolean
-  /** Items of the conceptual model kept or set aside by the user. */
-  schema: Record<string, boolean>
-  /** Colour scales of the groundwater set by hand, by compound key (absent: automatic). */
-  echellesEaux: Record<string, Palier[]>
-}
-
-const COUCHES_DEFAUT: Couches = {
-  sol: true,
-  geologie: true,
-  forages: true,
-  equipement: true,
-  pid: false,
-  observations: true,
-  nappe: true,
-  isopiezes: true,
-  eaux: true,
-  echantillons: true,
-  enveloppe: true,
-  panache3d: true,
-  filieres: false,
-  gaz: true,
-  delimitation: true,
-  batiments: false,
-  coursdeau: true,
-  etiquettes: true,
-  cadre: true,
-}
-
-const REGLAGES_DEFAUT: Reglages = {
-  couches: COUCHES_DEFAUT,
-  fond: 'aucun',
-  opaciteSol: 0.45,
-  exag: null,
-  classesMasquees: [],
-  pointsMasques: [],
-  compose: null,
-  panache: true,
-  parametreSol: null,
-  seuilSol: '',
-  enveloppe: false,
-  coupe: { axe: 'aucune', valeur: null, inverse: false },
-  etape: null,
-  comparaison: null,
-  solsALaDate: false,
-  etendre: false,
-  systeme: 'auto',
-  saisies: {},
-  methode: 'krigeage',
-  representation: 'formations',
-  formations: null,
-  ecart: 0,
-  parametreGaz: null,
-  incertitude: false,
-  probabilite: false,
-  conditions: false,
-  zonage: 'etat',
-  couchesGeol: [],
-  panacheVolume: true,
-  anisotropieVerticale: 10,
-  propositions: 3,
-  hydro: HYDRO_DEFAUT,
-  limitesCoursEau: false,
-  revanche: 0.5,
-  porosite: 0.2,
-  epaisseur: 5,
-  densite: 1.8,
-  valeursSurvol: false,
-  voisinsEnVolume: true,
-  schema: {},
-  echellesEaux: {},
-}
-
-const LIBELLES_COUCHES: [NomCouche, string][] = [
-  ['sol', 'Surface du sol'],
-  ['geologie', 'Géologie'],
-  ['forages', 'Forages (lithologie)'],
-  ['equipement', 'Crépines et tubes'],
-  ['pid', 'Mesures PID'],
-  ['observations', 'Observations organoleptiques'],
-  ['nappe', 'Surface de la nappe'],
-  ['isopiezes', 'Isopièzes'],
-  ['eaux', 'Ouvrages : niveau et concentration'],
-  ['echantillons', 'Échantillons de sol'],
-  ['gaz', 'Gaz du sol'],
-  ['filieres', 'Terres par filière'],
-  ['delimitation', 'Délimitation du panache (limite des ouvrages, emplacements proposés)'],
-  ['batiments', 'Bâtiments et usages (BD TOPO)'],
-  ['coursdeau', 'Cours d’eau (BD TOPO)'],
-  ['etiquettes', 'Noms des forages'],
-  ['cadre', 'Cadre, cotes, parcelles et nord'],
-]
-
-const VUES: [Vue, string][] = [
-  ['3d', 'Perspective'],
-  ['dessus', 'Plan'],
-  ['sud', 'Depuis le sud'],
-  ['est', 'Depuis l’est'],
-]
-
-type Preset = 'geologie' | 'nappe' | 'sols' | 'cibles' | 'ensemble'
-
-const PRESETS: Record<Preset, { libelle: string; couches: Partial<Couches>; opaciteSol: number; coupe: Reglages['coupe']; vue: Vue }> = {
-  geologie: {
-    libelle: 'Géologie',
-    couches: { geologie: true, forages: true, nappe: false, isopiezes: false, eaux: false, echantillons: false, gaz: false, filieres: false, observations: false, pid: false, batiments: false, delimitation: false },
-    opaciteSol: 0.25,
-    coupe: { axe: 'y', valeur: null, inverse: false },
-    vue: 'sud',
-  },
-  nappe: {
-    libelle: 'Nappe et panache',
-    couches: { geologie: false, forages: true, equipement: true, nappe: true, isopiezes: true, eaux: true, echantillons: false, gaz: false, filieres: false, observations: false, pid: false, coursdeau: true, delimitation: true },
-    opaciteSol: 0.35,
-    coupe: { axe: 'aucune', valeur: null, inverse: false },
-    vue: '3d',
-  },
-  sols: {
-    libelle: 'Sols et gaz',
-    couches: { geologie: false, forages: true, nappe: false, isopiezes: false, eaux: false, echantillons: true, gaz: true, observations: true, pid: true, filieres: false, delimitation: false },
-    opaciteSol: 0.3,
-    coupe: { axe: 'aucune', valeur: null, inverse: false },
-    vue: '3d',
-  },
-  cibles: {
-    libelle: 'Bâtiments et usages',
-    couches: { geologie: false, forages: true, equipement: false, nappe: true, isopiezes: false, eaux: true, echantillons: false, gaz: false, filieres: false, observations: false, pid: false, batiments: true, coursdeau: true },
-    opaciteSol: 0.6,
-    coupe: { axe: 'aucune', valeur: null, inverse: false },
-    vue: '3d',
-  },
-  ensemble: {
-    libelle: 'Vue d’ensemble',
-    couches: { ...COUCHES_DEFAUT, batiments: false },
-    opaciteSol: 0.45,
-    coupe: { axe: 'aucune', valeur: null, inverse: false },
-    vue: '3d',
-  },
-}
+import { COUCHES_DEFAUT, LIBELLES_COUCHES, PRESETS, REGLAGES_DEFAUT, VUES, type Preset, type Reglages } from '../lib/modele3d/reglages'
 
 type Onglet = 'calques' | 'geologie' | 'eaux' | 'sols' | 'vue'
 const ONGLETS: [Onglet, string][] = [
@@ -281,11 +76,11 @@ const lireNombre = (s: string) => {
 const AUCUN_POINT: PointDossier[] = []
 const pluriel = (n: number, mot: string) => `${n} ${mot}${n > 1 ? 's' : ''}`
 
-/** Soil guide values (ERM, sur site) by soil parameter key. */
-function guidesSol(parametres: { cle: string; nom: string; cas: string; unite: string; famille: string }[]) {
+/** Soil guide values (ERM, metals as the dossier's settings say) by soil parameter key. */
+function guidesSol(parametres: { cle: string; nom: string; cas: string; unite: string; famille: string }[], options: OptionsGuides) {
   const m = new Map<string, { valeur: number; source: string }>()
   for (const p of parametres) {
-    const g = valeurGuideEn('sol', { cle: p.cle, famille: p.famille, nom: p.nom, cas: p.cas, unite: p.unite, versMicrogrammes: 1, somme: false }, { metaux: 'sur site', repere: 'r1' }, p.unite)
+    const g = valeurGuideEn('sol', { cle: p.cle, famille: p.famille, nom: p.nom, cas: p.cas, unite: p.unite, versMicrogrammes: 1, somme: false }, options, p.unite)
     if (g) m.set(p.cle, g)
   }
   return m
@@ -740,7 +535,9 @@ export default function Modele3D() {
 
   // ---- Soils and gas -----------------------------------------------------------------------
   const parametresSol = useMemo(() => donnees?.parametresSol ?? [], [donnees])
-  const guides = useMemo(() => guidesSol(parametresSol), [parametresSol])
+  // Comparison values as the dossier's settings say (metals on or off site, air reference level).
+  const { metaux, repere } = optionsGuidesDossier()
+  const guides = useMemo(() => guidesSol(parametresSol, { metaux, repere }), [parametresSol, metaux, repere])
   const parametreAuto = useMemo(() => {
     if (!modele || !parametresSol.length) return null
     let meilleur = parametresSol[0].cle
@@ -777,11 +574,11 @@ export default function Modele3D() {
   const guidesGaz = useMemo(() => {
     const m = new Map<string, number>()
     for (const p of parametresGaz) {
-      const g = valeurGuideEn('air', { cle: p.cle, famille: p.famille, nom: p.nom, cas: p.cas, unite: p.unite, versMicrogrammes: 1, somme: false }, { metaux: 'sur site', repere: 'r1' }, p.unite)
+      const g = valeurGuideEn('air', { cle: p.cle, famille: p.famille, nom: p.nom, cas: p.cas, unite: p.unite, versMicrogrammes: 1, somme: false }, { metaux, repere }, p.unite)
       if (g) m.set(p.cle, g.valeur)
     }
     return m
-  }, [parametresGaz])
+  }, [parametresGaz, metaux, repere])
   const gazAuto = useMemo(() => {
     let meilleur: string | null = null
     let max = -1
@@ -1101,14 +898,12 @@ export default function Modele3D() {
         <div className="container">
           <p className="eyebrow">Synthèse · modèle conceptuel du site</p>
           <h1 style={{ maxWidth: '24ch' }}>Modèle 3D du site</h1>
-          <p className="lede">
+          <Chapo>
             Les logs de forage, la géologie, les eaux souterraines et les résultats d’analyses réunis dans une même vue en trois dimensions : formations géologiques continues
             dans les parcelles du site, nappe krigée et sens d’écoulement à chaque date, panache, son évolution et sa délimitation, sols par filière, gaz du sol, schéma conceptuel. On choisit
             ce qu’on affiche, on coupe le modèle, on compare deux dates.
-          </p>
-          <p className="aide">
-            La page se bloque ? Rouvrez l’outil et ouvrez le <Link to="/diagnostic">diagnostic</Link> : il montre l’étape en cause.
-          </p>
+            {' '}La page se bloque ? Rouvrez l’outil et ouvrez le <Link to="/diagnostic">diagnostic</Link> : il montre l’étape en cause.
+          </Chapo>
 
           <h2 className="etape">
             <span>1</span> Données
@@ -1631,66 +1426,7 @@ export default function Modele3D() {
                                         {calculPanache3d.enCours && !panache3d ? (
                                           <p className="st-note">Calcul du panache en volume…</p>
                                         ) : panache3d ? (
-                                          <>
-                                            <p className="st-note">
-                                              {panache3d.blocs
-                                                ? <>
-                                                    Volume d’aquifère au-dessus de {fr(panache3d.seuil)} {compose.unite} : <strong>{fr(panache3d.volume)} m³</strong>.{' '}
-                                                    {panache3d.bornes ? (
-                                                      <>Couleurs des {panache3d.bornes.length} paliers réglés à la main. </>
-                                                    ) : (
-                                                      <>
-                                                        Couleurs du dixième de la valeur (étendue élargie, très clair) à cent fois la valeur, puis la source potentielle en foncé
-                                                        {panache3d.source ? ` (au moins ${fr(panache3d.source.seuil)} ${compose.unite}, autour du maximum mesuré : ${fr(panache3d.source.max)} ${compose.unite} à ${panache3d.source.ouvrage}, ${panache3d.source.profondeur})` : ''}.{' '}
-                                                      </>
-                                                    )}
-                                                  </>
-                                                : `Aucun bloc au-dessus de ${panache3d.seuil ? `${fr(panache3d.seuil)} ${compose.unite}` : 'la valeur de comparaison'} entre les profondeurs prélevées à cette date. `}
-                                              {(panache3d.volumes?.[EXTRAPOLE] ?? 0) > 0 && (
-                                                <>
-                                                  Au-delà des profondeurs prélevées, {fr(panache3d.volumes![EXTRAPOLE])} m³ encore au-dessus de la valeur : extrapolé, en violet pâle, aucune mesure ne le contraint.{' '}
-                                                </>
-                                              )}
-                                              {panache3d.profondeurs && `Prélèvements de ${fr(panache3d.profondeurs.de)} à ${fr(panache3d.profondeurs.a)} m sous le sol ; nappe estimée jusqu’à ${fr(panache3d.profondeurs.fond)} m (base du modèle). `}
-                                              {panache3d.methode === 'krigeage' ? 'Krigeage ordinaire en 3D' : 'Inverse distance en 3D'} du logarithme des concentrations sur toute l’épaisseur de la zone saturée, interpolé à {MARGE_VERTICALE} m au plus
-                                              des profondeurs prélevées des ouvrages voisins : un ordre de grandeur pour orienter les investigations, pas une cubature.
-                                            </p>
-                                            <details className="sous-volet">
-                                              <summary>Profondeur de prélèvement retenue pour chaque échantillon ({panache3d.points.length})</summary>
-                                              <table className="tableau">
-                                                <thead>
-                                                  <tr>
-                                                    <th>Ouvrage / échantillon</th>
-                                                    <th>Profondeur (m)</th>
-                                                    <th>D’après</th>
-                                                    <th>Résultat</th>
-                                                  </tr>
-                                                </thead>
-                                                <tbody>
-                                                  {panache3d.points.map((p, i) => (
-                                                    <tr key={i}>
-                                                      <td>{p.nom}</td>
-                                                      <td>
-                                                        {fr(p.profHaut)} – {fr(p.profBas)}
-                                                      </td>
-                                                      <td>{LIBELLES_ORIGINE_PROFONDEUR[p.origine]}</td>
-                                                      <td>
-                                                        {p.inferieur ? '<' : ''}
-                                                        {fr(p.valeur)} {compose.unite}
-                                                      </td>
-                                                    </tr>
-                                                  ))}
-                                                </tbody>
-                                              </table>
-                                              {panache3d.ignores.length > 0 && <p className="st-note">Sans profondeur connue (ni nom, ni fiche, ni crépine, ni niveau d’eau), non placés : {panache3d.ignores.join(', ')}.</p>}
-                                              <p className="st-note">
-                                                Profondeur lue dans le nom de l’échantillon (« MW1 (5-9 m) »), sinon la profondeur de prélèvement de la fiche de prélèvement de la
-                                                campagne, sinon la crépine notée sur la fiche, sinon la crépine du log, sous la nappe.
-                                              </p>
-                                            </details>
-                                            {compose && base && <BilanPanache3D p={panache3d} compose={compose} base={base} campagne={campagnePanache3d} />}
-                                            {compose && <DiagnosticPanache3D p={panache3d} unite={compose.unite} />}
-                                          </>
+                                          <DetailPanache3D p={panache3d} compose={compose} base={base} campagne={campagnePanache3d} />
                                         ) : null}
                                       </>
                                     )}
@@ -1922,7 +1658,7 @@ export default function Modele3D() {
                 </div>
 
                 {evolution && compose && evolution.etats.length >= 2 && (
-                  <details className="m3d-tableaux" open>
+                  <details className="m3d-tableaux">
                     <summary>Évolution du panache · {compose.nom}</summary>
                     <Evolution
                       evolution={evolution}
@@ -1939,7 +1675,7 @@ export default function Modele3D() {
                 )}
 
                 {compose && !compose.terrain && (
-                  <details className="m3d-tableaux" open>
+                  <details className="m3d-tableaux">
                     <summary>
                       Délimitation du panache · {compose.nom}
                       {etape ? ` · ${etape.libelle}` : ''}
@@ -2072,86 +1808,4 @@ function groupes<T extends { famille: string }>(liste: T[]): [string, T[]][] {
     m.get(f)!.push(x)
   }
   return [...m]
-}
-
-/**
- * Every sample of the compound at the campaign, used for the plume in depth or not, and why: where a
- * sample is lost on its way (set aside, a well the model does not know, no coordinates, no depth).
- */
-function BilanPanache3D({ p, compose, base, campagne }: { p: Panache3D; compose: { nom: string; unite: string }; base: Base; campagne: string | null }) {
-  const bilan = p.bilan ?? []
-  const libelle = (id: string) => base.campagnes.find((c) => c.id === id)?.libelle ?? id
-  const nUtilises = bilan.filter((l) => l.statut === 'utilise').length
-  const nAlertes = bilan.filter((l) => l.alerte).length
-  const parStatut = new Map<LigneBilan3D['statut'], number>()
-  for (const l of bilan) parStatut.set(l.statut, (parStatut.get(l.statut) ?? 0) + 1)
-  const autres = (p.campagnesAnalysees ?? []).filter((c) => c !== campagne)
-  const [copie, setCopie] = useState(false)
-  const texte = [
-    `Panache en volume — ${compose.nom} — campagne ${campagne ? libelle(campagne) : '?'}`,
-    `${nUtilises} échantillon(s) utilisé(s) sur ${bilan.length}`,
-    ...bilan.map((l) => [l.echantillon, l.ouvrage ?? '—', l.valeur ?? '—', LIBELLES_STATUT_3D[l.statut], l.detail, l.fiche ?? '', l.alerte ? `À vérifier : ${l.alerte}` : '', l.fichier].join('\t')),
-  ].join('\n')
-  return (
-    <details className="sous-volet" open={nUtilises < 3 || nAlertes > 0}>
-      <summary>
-        Bilan des échantillons : {nUtilises} utilisé{nUtilises > 1 ? 's' : ''} sur {bilan.length}
-        {nUtilises < 3 ? ' (il en faut au moins 3 pour le krigeage)' : ''}
-      </summary>
-      {!bilan.length ? (
-        <p className="st-note">
-          Aucun résultat de {compose.nom} à cette campagne.
-          {autres.length ? ` Analysé aux campagnes : ${autres.map(libelle).join(', ')} — choisissez l’une d’elles dans la frise.` : ' Composé analysé à aucune campagne.'}
-        </p>
-      ) : (
-        <>
-          <p className="st-note">
-            {[...parStatut.entries()].map(([s, n]) => `${n} ${LIBELLES_STATUT_3D[s]}`).join(' · ')}
-            {nAlertes > 0 && ` · ${nAlertes} à vérifier`}
-          </p>
-          <table className="tableau">
-            <thead>
-              <tr>
-                <th>Échantillon</th>
-                <th>Ouvrage</th>
-                <th>Résultat</th>
-                <th>Prise en compte</th>
-                <th>Fiche de prélèvement</th>
-              </tr>
-            </thead>
-            <tbody>
-              {bilan.map((l, i) => (
-                <tr key={i} title={l.fichier}>
-                  <td>{l.echantillon}</td>
-                  <td>{l.ouvrage ?? '—'}</td>
-                  <td>{l.valeur !== null ? `${l.valeur} ${compose.unite}` : '—'}</td>
-                  <td>
-                    <strong>{LIBELLES_STATUT_3D[l.statut]}</strong>
-                    {l.detail ? ` : ${l.detail}` : ''}
-                    {l.alerte && <span className="m3d-alerte"> ⚠ À vérifier : {l.alerte}</span>}
-                  </td>
-                  <td>{l.fiche ?? '—'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </>
-      )}
-      <p>
-        <button
-          type="button"
-          className="btn btn--petit btn--ghost"
-          onClick={() =>
-            navigator.clipboard.writeText(texte).then(
-              () => setCopie(true),
-              () => setCopie(false),
-            )
-          }
-        >
-          Copier le bilan
-        </button>{' '}
-        {copie && <span role="status">Copié.</span>}
-      </p>
-    </details>
-  )
 }
