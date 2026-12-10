@@ -16,6 +16,7 @@ import {
   creer,
   definirAuteur,
   demarrer,
+  emplacementCreation,
   enVolee,
   fermer,
   initialiser,
@@ -138,6 +139,8 @@ interface EtatMenu {
   message: { texte: string; erreur: boolean } | null
   aInitialiser: Repertoire | null
   recents: Recent[]
+  /** Folder where new dossiers go on this computer, once chosen. */
+  emplacement: string | null
   occupe: boolean
 }
 
@@ -146,10 +149,11 @@ export function monterBandeau(conteneur: HTMLElement, options: { flottant?: bool
   injecterStyle()
   const racine = h('div', { class: options.flottant ? 'sird sird--flottant' : 'sird' })
   conteneur.append(racine)
-  const menu: EtatMenu = { ouvert: false, nom: '', affaire: '', auteur: auteur(), message: null, aInitialiser: null, recents: [], occupe: false }
+  const menu: EtatMenu = { ouvert: false, nom: '', affaire: '', auteur: auteur(), message: null, aInitialiser: null, recents: [], emplacement: null, occupe: false }
 
   const chargerRecents = async () => {
     menu.recents = await listerRecents().catch(() => [])
+    menu.emplacement = await emplacementCreation().catch(() => null)
     rendre()
   }
 
@@ -169,6 +173,23 @@ export function monterBandeau(conteneur: HTMLElement, options: { flottant?: bool
       menu.occupe = false
       await chargerRecents()
     }
+  }
+
+  /** « Créer le dossier »: in the usual folder, or in another one (`ailleurs`). Every outcome is said. */
+  function creerDossier(ailleurs: boolean) {
+    void agir(async () => {
+      const r = await creer(menu.nom.trim(), menu.affaire.trim(), ailleurs)
+      if (r.etat === 'annule') return 'Aucun emplacement choisi : le dossier n’a pas été créé.'
+      if (r.etat === 'deja-un-dossier') {
+        await ouvrirRepertoire(r.repertoire)
+        return `« ${r.repertoire.name} » est déjà un dossier d’étude : il a été ouvert. Pour en créer un nouveau, choisissez le dossier qui range vos études.`
+      }
+      menu.nom = ''
+      menu.affaire = ''
+      // A new dossier: its page asks for the site's address, then the files.
+      versPageDossier()
+      return null
+    })
   }
 
   const fermerMenu = () => {
@@ -278,28 +299,27 @@ export function monterBandeau(conteneur: HTMLElement, options: { flottant?: bool
             class: 'sird-btn sird-btn--plein',
             'data-requiert': 'auteur nom',
             disabled: menu.occupe || sansAuteur || (!menu.nom.trim() && !menu.affaire.trim()),
-            onclick: () =>
-              agir(async () => {
-                const r = await creer(menu.nom.trim(), menu.affaire.trim())
-                if (r.etat === 'annule') return null
-                if (r.etat === 'deja-un-dossier') {
-                  await ouvrirRepertoire(r.repertoire)
-                  return null
-                }
-                menu.nom = ''
-                menu.affaire = ''
-                // A new dossier: its page asks for the site's address, then the files.
-                versPageDossier()
-                return null
-              }),
+            onclick: () => creerDossier(false),
           },
-          "Choisir l'emplacement…",
+          menu.occupe ? 'Création…' : menu.emplacement ? 'Créer le dossier' : "Choisir l'emplacement…",
         ),
-        h(
-          'p',
-          { class: 'sird-aide' },
-          'Choisissez le dossier qui range vos études, par exemple « OneDrive - ERM › Études » : le dossier y est créé (un dossier vide choisi est utilisé tel quel). Le navigateur refuse Documents, Bureau et Téléchargements eux-mêmes : choisissez un de leurs sous-dossiers.',
-        ),
+        menu.emplacement
+          ? h(
+              'p',
+              { class: 'sird-aide' },
+              `Créé dans « ${menu.emplacement} », comme les précédents. `,
+              h(
+                'button',
+                { type: 'button', class: 'sird-lien', 'data-requiert': 'auteur nom', disabled: menu.occupe || sansAuteur || (!menu.nom.trim() && !menu.affaire.trim()), onclick: () => creerDossier(true) },
+                'Créer ailleurs…',
+              ),
+            )
+          : h(
+              'p',
+              { class: 'sird-aide' },
+              'Choisissez une fois le dossier qui range vos études, par exemple « OneDrive - ERM › Études » : chaque nouveau dossier y sera créé. Le navigateur refuse Documents, Bureau et Téléchargements eux-mêmes : choisissez un de leurs sous-dossiers.',
+            ),
+        !menu.nom.trim() && !menu.affaire.trim() && !sansAuteur ? h('p', { class: 'sird-aide' }, "Indiquez un n° d'affaire ou un nom pour créer le dossier.") : null,
       ),
     )
     const recents = menu.recents.filter((r) => s.etat !== 'ouvert' || r.id !== s.dossier.fiche.id)
@@ -402,7 +422,8 @@ export function monterBandeau(conteneur: HTMLElement, options: { flottant?: bool
         sansAuteur ? h('p', { class: 'sird-aide sird-aide--attention' }, 'Indiquez votre nom ou vos initiales pour ouvrir ou créer un dossier.') : null,
       ),
     )
-    if (menu.message) contenu.push(h('p', { class: `sird-message${menu.message.erreur ? ' sird-message--erreur' : ''}`, role: 'alert' }, menu.message.texte))
+    // The outcome first: at the bottom of a long menu it could be out of view.
+    if (menu.message) contenu.unshift(h('p', { class: `sird-message${menu.message.erreur ? ' sird-message--erreur' : ''}`, role: 'alert' }, menu.message.texte))
     return h('div', { class: 'sird-menu', role: 'dialog', 'aria-label': 'Dossiers' }, ...contenu)
   }
 

@@ -170,11 +170,15 @@ L'accueil propose deux entrées :
   pages autonomes), donne le dossier ouvert (son nom mène à la page du
   dossier), l'état de l'enregistrement de l'outil affiché, et un menu :
   nouveau dossier, ouvrir un dossier, dossiers récents, fermer.
-- **Nouveau dossier** : n° d'affaire et nom, puis choisir où le ranger (par
-  exemple « OneDrive - ERM › Études ») ; un sous-dossier « n° nom » y est
-  créé. Un dossier vide choisi est utilisé tel quel. Le navigateur refuse les
-  dossiers Documents, Bureau et Téléchargements eux-mêmes (pas leurs
-  sous-dossiers).
+- **Nouveau dossier** : n° d'affaire et nom. La première fois, on choisit
+  le dossier qui range les études (par exemple « OneDrive - ERM › Études ») ;
+  il est retenu sur ce poste (`lireEmplacement`, `retenirEmplacement` dans
+  `acces.ts`) et les dossiers suivants y sont créés directement, en
+  sous-dossier « n° nom » (« Créer ailleurs… » pour un autre endroit). Un
+  dossier vide tout juste créé dans la fenêtre de choix est utilisé tel quel.
+  Le navigateur refuse les dossiers Documents, Bureau et Téléchargements
+  eux-mêmes (pas leurs sous-dossiers). Choix annulé, dossier choisi qui est
+  déjà un dossier d'étude : le menu le dit, en tête.
 - **Ouvrir un dossier** : choisir le dossier ; un dossier sans `dossier.json`
   peut devenir un dossier d'étude, ses fichiers restent en place.
 - **Dossiers récents** : ceux ouverts sur ce poste, aussi sur l'accueil.
