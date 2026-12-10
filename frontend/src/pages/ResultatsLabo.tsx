@@ -56,7 +56,7 @@ import TableauPrelevements from '../components/resultats/TableauPrelevements'
 import ApercuResultats from '../components/resultats/ApercuResultats'
 import DepotFiches from '../components/resultats/DepotFiches'
 import FichierExport from '../components/resultats/FichierExport'
-import { avertissementMatrice, finaliser, lireBrut } from '../lib/resultats/lectureFichier'
+import { avertissementMatrice, finaliser, lireBrutCampagnes, type CampagneFichier } from '../lib/resultats/lectureFichier'
 import { SAISIE_VIDE as vide, saisiesFiches, versPrelevement, type Saisie } from '../lib/resultats/saisiePrelevement'
 
 type MilieuAir = 'gaz du sol' | 'air ambiant' | 'air intérieur'
@@ -83,6 +83,9 @@ function libelleMatrice(m: Matrice, milieu: MilieuAir): string {
 function dansLa(libelle: string): string {
   return libelle.startsWith('air') ? `l'${libelle}` : `les ${libelle}`
 }
+/** Earlier campaigns of a multi-campaign export compared with the one shown (four campaigns in all). */
+const MAX_ANTERIEURES = 3
+
 export default function ResultatsLabo() {
   const [matrice, setMatrice] = useState<Matrice | null>(null)
   const [milieu, setMilieu] = useState<MilieuAir>('gaz du sol')
@@ -91,6 +94,8 @@ export default function ResultatsLabo() {
   /** The campaign's lab files, as read: one or more, merged into `lecture`. */
   const [fichiers, setFichiers] = useState<{ nom: string; lecture: Lecture }[]>([])
   const [notesFusion, setNotesFusion] = useState<string[]>([])
+  /** A multi-campaign export (EQuIS): its campaigns of the matrix, and the one shown. */
+  const [multi, setMulti] = useState<{ fichier: File; campagnes: CampagneFichier[]; choisie: string } | null>(null)
   const inputAjout = useRef<HTMLInputElement>(null)
   const [erreur, setErreur] = useState<string | null>(null)
   const [chargement, setChargement] = useState(false)
@@ -150,31 +155,41 @@ export default function ResultatsLabo() {
     setErreur(null)
     setSurcharges({})
     setParFamille({})
+    setMulti(null)
   }
 
   /** Reads each file; those that cannot be read are reported, the others kept. */
-  async function lireTous(fs: File[], m: Matrice): Promise<{ lus: { nom: string; lecture: Lecture }[]; erreurs: string[]; derniere: unknown }> {
+  async function lireTous(
+    fs: File[],
+    m: Matrice,
+    extrait?: string,
+  ): Promise<{ lus: { nom: string; lecture: Lecture }[]; erreurs: string[]; derniere: unknown; multi: { fichier: File; campagnes: CampagneFichier[]; choisie: string } | null }> {
     const lus: { nom: string; lecture: Lecture }[] = []
     const erreurs: string[] = []
     let derniere: unknown = null
+    let multi: { fichier: File; campagnes: CampagneFichier[]; choisie: string } | null = null
     for (const f of fs) {
       try {
-        lus.push({ nom: f.name, lecture: await lireBrut(f, m) })
+        const lu = await lireBrutCampagnes(f, m, extrait)
+        // A multi-campaign export: its campaign is named after it.
+        const c = lu.campagnes.find((x) => x.extrait === lu.choisie)
+        lus.push({ nom: c ? `${f.name} (${c.libelle})` : f.name, lecture: lu.lecture })
+        if (lu.campagnes.length) multi ??= { fichier: f, campagnes: lu.campagnes, choisie: lu.choisie }
       } catch (e) {
         derniere = e
         erreurs.push(messageLecture(f, e))
       }
     }
-    return { lus, erreurs, derniere }
+    return { lus, erreurs, derniere, multi }
   }
 
   /** The campaign's lab files — one, or several chosen together. */
-  async function charger(fs: File[]) {
+  async function charger(fs: File[], extrait?: string) {
     if (!fs.length || !matrice) return
     setChargement(true)
     setErreur(null)
     try {
-      const { lus, erreurs, derniere } = await lireTous(fs, matrice)
+      const { lus, erreurs, derniere, multi: plusieurs } = await lireTous(fs, matrice, extrait)
       if (!lus.length) {
         if (fs.length === 1) throw derniere
         throw new LectureImpossible(erreurs.join(' '))
@@ -201,9 +216,30 @@ export default function ResultatsLabo() {
       setSeuilDoublon(matrice === 'sol' ? 50 : 30)
       setCoucheApercu('CM')
       setOuvragesManuels(null)
+      // One multi-campaign export alone: the campaign shown, and for groundwater the earlier ones compared with it.
+      const seul = fs.length === 1 ? plusieurs : null
+      // The earlier campaigns of a previous export go with it.
+      if (multi && !seul) setAutres([])
+      setMulti(seul)
+      if (seul) {
+        const i = seul.campagnes.findIndex((c) => c.extrait === seul.choisie)
+        const c = seul.campagnes[i]
+        setInfoPrincipale({ date: c?.date ?? '', regime: null })
+        if (matrice === 'eau') {
+          setAutres(
+            seul.campagnes.slice(i + 1, i + 1 + MAX_ANTERIEURES).map((a) => {
+              const la = finaliser(a.lecture, 'eau')
+              const q = qualifierAuto(la.points)
+              const nom = `${seul.fichier.name} (${a.libelle})`
+              return { date: a.date, regime: null, lecture: la, fichier: nom, controles: la.points.filter((p) => estControle(q[p.nom])).map((p) => p.nom), bruts: [{ nom, lecture: a.lecture }] }
+            }),
+          )
+        }
+      }
     } catch (e) {
       setLecture(null)
       setFichiers([])
+      setMulti(null)
       setErreur(
         e instanceof LectureImpossible
           ? `${e.message}${matrice === 'air' ? ' Pour des eaux ou des sols, choisissez la matrice correspondante.' : ''} Si ce fichier vient bien d'un laboratoire, transmettez-le pour que son format soit pris en charge.`
@@ -943,6 +979,27 @@ export default function ResultatsLabo() {
                 <p style={{ margin: '0.35rem 0 0', fontSize: '0.85rem', color: 'var(--color-muted)' }}>
                   Lignes non converties (unité autre qu'une masse par support) : {lecture.lignesIgnorees.join(', ')}
                 </p>
+              )}
+              {multi && (
+                <div style={{ margin: '0.75rem 0 0', fontSize: '0.9rem' }}>
+                  <label>
+                    Export multi-campagnes : {multi.campagnes.length} campagnes dans ce fichier. Campagne mise en forme{' '}
+                    <select value={multi.choisie} disabled={chargement} onChange={(e) => void charger([multi.fichier], e.target.value)}>
+                      {multi.campagnes.map((c) => (
+                        <option key={c.extrait} value={c.extrait}>
+                          {c.libelle} — {c.lecture.points.length} échantillon{c.lecture.points.length > 1 ? 's' : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <p style={{ margin: '0.35rem 0 0', fontSize: '0.85rem', color: 'var(--color-muted)' }}>
+                    {matrice === 'eau' && autres.length > 0
+                      ? `Elle est comparée ${autres.length > 1 ? `aux ${autres.length} campagnes précédentes` : 'à la campagne précédente'} (volet Campagnes). `
+                      : ''}
+                    Pour suivre toutes les campagnes dans le temps, ouvrez ce fichier dans Suivi temporel ; dans un dossier d’étude, chaque campagne
+                    du fichier est rangée à sa date.
+                  </p>
+                </div>
               )}
               {notesFusion.map((n) => (
                 <p key={n} style={{ margin: '0.35rem 0 0', fontSize: '0.85rem' }}>

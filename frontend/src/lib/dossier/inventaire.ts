@@ -15,6 +15,7 @@
 import { listerFichiers, messageErreur, lireFichierDisque, lireTexte, ecrire, supprimer, type Repertoire } from './acces'
 import { APPLICATION, encoder, FORMAT, lireEnveloppe, nouvelIdentifiant, REPERTOIRE_EXPORTS, type Trace } from './format'
 import type { JeuDonnees } from './donnees'
+import type { Reconnu } from './reconnaissance'
 import { abonner as abonnerSession, copierSource, dossierOuvert, dossierReel, enregistrerSurDepot, signature, type DossierOuvert } from './session'
 
 export const REPERTOIRE_DONNEES = 'donnees'
@@ -80,6 +81,7 @@ export function lireJeu(texte: string, nom: string): JeuDonnees {
     id: d.id ?? nom.replace(/\.json$/, ''),
     fichier: d.fichier ?? '',
     source: d.source ?? '',
+    ...(d.extrait ? { extrait: d.extrait } : {}),
     taille: d.taille ?? 0,
     type: d.type ?? 'autre',
     matrice: d.matrice ?? null,
@@ -243,11 +245,18 @@ export async function supprimerDefinitivement(j: JeuRetire): Promise<void> {
   if (etat.etat === 'pret') poser({ ...etat, corbeille: etat.corbeille.filter((x) => x.id !== j.id) })
 }
 
-/** The dropped file of a dataset, read back from sources/. */
+/** The dropped file of a dataset, read back from sources/ — for a part of a multi-campaign export, that part alone. */
 export async function fichierDuJeu(j: JeuDonnees): Promise<File | null> {
   const d = dossierReel()
   if (!d || !j.source) return null
-  return lireFichierDisque(d.repertoire, j.source)
+  return partieDuFichier(await lireFichierDisque(d.repertoire, j.source), j)
+}
+
+/** A dataset's own part of its file (the file itself, unless it is a part of a multi-campaign export). */
+export async function partieDuFichier(f: File | null, j: Pick<JeuDonnees, 'extrait'>): Promise<File | null> {
+  if (!f || !j.extrait) return f
+  const { lire } = await import('../lecture/lire')
+  return lire('extraire', f, j.extrait)
 }
 
 export async function fichierExport(nom: string): Promise<File | null> {
@@ -327,8 +336,7 @@ export function ajouterAuDossier(fichiers: { fichier: File; source?: string }[],
         continue
       }
       if (!source) continue
-      const deja = existants.find((j) => j.source === source)
-      let reconnu
+      let reconnu: Reconnu
       try {
         reconnu = await reconnaitre(fichier)
       } catch (e) {
@@ -348,19 +356,24 @@ export function ajouterAuDossier(fichiers: { fichier: File; source?: string }[],
         }
       }
       const t = trace()
-      const j: JeuDonnees = deja
-        ? // A file dropped again: what was read is updated, what was set by hand is kept.
-          { ...deja, ...reconnu, campagne: deja.campagne ?? reconnu.campagne, regime: deja.regime ?? reconnu.regime, taille: fichier.size, modifie: t }
-        : { id: nouvelIdentifiant(), fichier: fichier.name, source, taille: fichier.size, ...reconnu, ajoute: t, modifie: t }
-      try {
-        await ecrireJeu(d, j)
-      } catch (e) {
-        refuses.push({ fichier: depose.name, raison: `enregistrement dans le dossier impossible. ${messageErreur(e)}` })
-        surProgres?.(++fait)
-        continue
+      // A multi-campaign export: one dataset per campaign and matrix, all on the same file.
+      const { parties, ...seul } = reconnu
+      const lus: (Reconnu & { extrait?: string })[] = parties?.length ? parties : [seul]
+      for (const r of lus) {
+        const deja = existants.find((j) => j.source === source && (j.extrait ?? '') === (r.extrait ?? ''))
+        const j: JeuDonnees = deja
+          ? // A file dropped again: what was read is updated, what was set by hand is kept.
+            { ...deja, ...r, campagne: deja.campagne ?? r.campagne, regime: deja.regime ?? r.regime, taille: fichier.size, modifie: t }
+          : { id: nouvelIdentifiant(), fichier: fichier.name, source, taille: fichier.size, ...r, ajoute: t, modifie: t }
+        try {
+          await ecrireJeu(d, j)
+        } catch (e) {
+          refuses.push({ fichier: depose.name, raison: `enregistrement dans le dossier impossible. ${messageErreur(e)}` })
+          break
+        }
+        await noter(d.repertoire, { quoi: 'depot', fichier: j.fichier, detail: deja ? 'déposé à nouveau, relu' : `${j.resume || j.type}` }).catch(() => undefined)
+        ajoutes.push(j)
       }
-      await noter(d.repertoire, { quoi: 'depot', fichier: j.fichier, detail: deja ? 'déposé à nouveau, relu' : `${j.resume || j.type}` }).catch(() => undefined)
-      ajoutes.push(j)
       surProgres?.(++fait)
     }
     if (dossierReel() === d) {

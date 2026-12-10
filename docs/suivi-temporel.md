@@ -20,6 +20,10 @@ Les fichiers sont déposés en vrac et reconnus par leur contenu
 - **fiches de prélèvement** (`lib/nappe/fiches.ts`) : date, niveau statique
   initial, cote du repère quand elle est donnée, paramètres de fin de purge
   (pH, redox, oxygène, conductivité, température) ;
+- **export EQuIS multi-campagnes** (`lib/resultats/edd.ts`, voir
+  [Résultats labo](resultats-labo.md#lecture-du-fichier-du-laboratoire)) :
+  chaque campagne d'eaux souterraines du fichier devient un lot daté ; les
+  lots d'autres matrices sont signalés et laissés de côté ;
 - **tableau historique** au format du modèle téléchargeable (onglets
   Résultats, Ouvrages, Niveaux, colonnes reconnues par leur en-tête), ou
   l'onglet « Données consolidées » d'un export précédent (`historique.ts`).

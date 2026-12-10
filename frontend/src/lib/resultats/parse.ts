@@ -25,6 +25,7 @@
 
 import { versMicrogrammes } from '../unites.ts'
 import { jourIso } from '../format.ts'
+import { estEdd, lectureEddPourMode } from './edd.ts'
 
 export type Cell = string | number | boolean | Date | null | undefined
 export type Couche = 'CM' | 'CC'
@@ -77,7 +78,7 @@ export interface Lecture {
 }
 
 const UNITE_CONCENTRATION_AIR = /^\s*([nµμum]|mc)?g\s*\/\s*N?m\s*[3³]/i
-const UNITE_SUPPORT = /^\s*([nµμum]|mc)?g\s*\/\s*(support|supp?\.?|[ée]ch\.?|[ée]chantillon|tube|cartouche|badge|filtre|t[êe]te|m[ée]dia|cassette)\b/i
+const UNITE_SUPPORT = /^\s*([nµμum]|mc)?g\s*\/\s*(support|supp?\.?|[ée]ch\.?|[ée]chantillon|sample|tube|cartouche|badge|filtre|t[êe]te|m[ée]dia|cassette)\b/i
 // "mg O2/l", "mg N/l", "mg NO3/l", "mg P/l", "µg F/l": parameters given as an element or an ion.
 const UNITE = /^\s*(([nµμum]|mc)?g\s*(o\s*2|n-?no\s*[23]|no\s*[23]|p-?po\s*4|po\s*4|so\s*4|n|p|pt|f)?\s*\/\s*\S+|%|‰|°\s*c|ms\/m|µs\/cm|us\/cm|mv|upH|unit[ée]s?\s*ph|ntu|ufc)/i
 const EN_TETE_UNITE = /^(unit[ée]s?|units?)$/i
@@ -412,8 +413,10 @@ export function lireGrille(brute: Cell[][], mode: Mode, feuille?: string): Lectu
   }
 }
 
-/** Picks, among a workbook's sheets, the one that reads best. */
+/** Picks, among a workbook's sheets, the one that reads best. An EQuIS
+ *  export (one row per result) is read by edd.ts: its most recent campaign. */
 export function lireClasseur(feuilles: { nom: string; grille: Cell[][] }[], mode: Mode): Lecture {
+  if (estEdd(feuilles)) return lectureEddPourMode(feuilles, mode)
   let meilleure: Lecture | null = null
   let erreur: Error | null = null
   const score = (l: Lecture) => l.points.length * (l.parametres.CM.length + l.parametres.CC.length)

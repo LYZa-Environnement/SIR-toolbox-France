@@ -76,6 +76,12 @@ export interface JeuDonnees {
   fichier: string
   /** Path of the copy in the dossier ("sources/rapport.xlsx"). */
   source: string
+  /**
+   * One part of a multi-campaign export (EQuIS): its key in the file
+   * ("2018-12-07|eau", edd.ts). The file holds several datasets, one per
+   * campaign and matrix; the tools are handed that part alone.
+   */
+  extrait?: string
   taille: number
   type: TypeJeu
   matrice: Matrice | null
