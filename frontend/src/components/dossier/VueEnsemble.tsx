@@ -105,7 +105,7 @@ export default function VueEnsemble({
           onFichiers={deposer}
         />
       </div>
-      {erreurDepot && <p className="alerte">{erreurDepot}</p>}
+      {erreurDepot && <p className="alerte" style={{ whiteSpace: 'pre-line' }}>{erreurDepot}</p>}
 
       {depot && depot.ids.length > 0 && (
         <section className="dos-carte dos-carte--depot" aria-labelledby="titre-depot">

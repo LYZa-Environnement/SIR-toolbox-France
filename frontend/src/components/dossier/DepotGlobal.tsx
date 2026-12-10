@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { LIBELLES_MATRICE, LIBELLES_TYPE, type Matrice, type TypeJeu } from '../../lib/dossier/donnees'
-import { ajouterAuDossier } from '../../lib/dossier/inventaire'
+import { ajouterAuDossier, DepotPartiel } from '../../lib/dossier/inventaire'
+import { messageErreur } from '../../lib/dossier/acces'
 import type { Reconnu } from '../../lib/dossier/reconnaissance'
 import { dossierOuvert } from '../../lib/dossier/session'
 import type { OptionsResultats } from '../../lib/dossier/sorties'
@@ -116,7 +117,7 @@ export default function DepotGlobal() {
       fermer()
       navigate('/dossier')
     } catch (e) {
-      setMessage(`Rangement impossible : ${(e as Error).message}`)
+      setMessage(e instanceof DepotPartiel ? e.message : `Rangement impossible : ${messageErreur(e)}`)
     } finally {
       setOccupe(false)
     }
