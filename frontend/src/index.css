@@ -5610,3 +5610,44 @@ svg .halo {
 .repli-tableau[open] > summary {
   margin-bottom: 0.75rem;
 }
+
+/* ---- Points d'investigation : correspondance avec les ouvrages du dossier ---- */
+
+.loc__corresp-entete {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem 1.2rem;
+  margin: 0.8rem 0;
+  font-size: 0.9rem;
+}
+
+.loc__corresp-tableau select,
+.loc__corresp-tableau input {
+  max-width: 26rem;
+  font: inherit;
+  font-size: 0.84rem;
+}
+
+.loc__corresp-choix {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.loc__corresp-source {
+  display: block;
+  font-weight: 400;
+  font-size: 0.76rem;
+  color: var(--color-muted);
+  overflow-wrap: anywhere;
+}
+
+.loc__corresp-proposition {
+  margin: 0.35rem 0 0;
+  font-size: 0.82rem;
+}
+
+.loc__corresp-annuler {
+  margin-left: 0.4rem;
+}

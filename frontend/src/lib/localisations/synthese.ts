@@ -5,7 +5,8 @@
  * points whose positions disagree between files set apart for the reader.
  */
 
-import type { PointDossier } from '../dossier/points'
+import { cleOuvrage, type PointDossier } from '../dossier/points'
+import { familleRetenue, type Corrections, type OuvrageConnu } from './correspondance'
 import { depuisWgs84, enFrance, LAMBERT93, versWgs84, WGS84 } from './systemes'
 import type { Couche, Famille, FormeLue, PointLu } from './types'
 
@@ -138,16 +139,29 @@ function completer(p: PointSitue, autres: PointSitue[]): PointSitue {
   return q
 }
 
+/** A point of the files under the name and kind the user chose for it (correspondance.ts). */
+export function corriger(p: PointLu, corrections: Corrections, connus: OuvrageConnu[] = []): PointLu {
+  const c = corrections[cleNom(p.nom)]
+  if (!c || (c.nom === undefined && c.famille === undefined)) return p
+  const nom = c.nom?.trim() || p.nom
+  const ouvrage = connus.find((o) => cleOuvrage(o.nom) === cleOuvrage(nom)) ?? null
+  const famille = c.famille ?? familleRetenue(p.famille, ouvrage)
+  if (nom === p.nom && famille === p.famille) return p
+  return { ...p, nom, famille, ...(nom !== p.nom ? { nomFichier: p.nom } : {}) }
+}
+
 /**
  * Every visible layer, merged. When a point is in several files, the one of
  * the file loaded last is kept, unless `choix` names another version (by id);
- * the others complete what it lacks.
+ * the others complete what it lacks. `corrections` renames points first: a
+ * point renamed to another's name merges with it.
  */
-export function synthese(couches: Couche[], choix: Record<string, string> = {}): Synthese {
+export function synthese(couches: Couche[], choix: Record<string, string> = {}, corrections: Corrections = {}, connus: OuvrageConnu[] = []): Synthese {
   const visibles = couches.filter((c) => !c.masquee)
   const parNom = new Map<string, PointSitue[]>()
   for (const c of visibles) {
-    c.points.forEach((p, i) => {
+    c.points.forEach((brut, i) => {
+      const p = corriger(brut, corrections, connus)
       const s = situer(c, p, i)
       const k = cleNom(p.nom)
       parNom.set(k, [...(parNom.get(k) ?? []), s])

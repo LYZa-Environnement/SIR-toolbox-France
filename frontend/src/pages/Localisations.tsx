@@ -6,7 +6,7 @@ import ZoneDepot from '../components/ZoneDepot'
 import { BASE_LAYERS } from '../lib/basemap'
 import { ouvrirMenuDossier } from '../components/dossier/bandeau'
 import { FICHIER_POINTS, OUTIL_POINTS, publierPoints, type PointDossier } from '../lib/dossier/points'
-import { useDossier, useSynchroDossier } from '../lib/dossier/useSynchroDossier'
+import { useDossier, useInventaire, useSynchroDossier } from '../lib/dossier/useSynchroDossier'
 import { useTransmission } from '../lib/dossier/useSynchroDossier'
 import { telechargerBlob, telechargerClasseurExcel } from '../lib/fichiers'
 import { jourIso } from '../lib/format'
@@ -18,6 +18,8 @@ import { courtSysteme, LAMBERT93, nomSysteme, PAR_CODE, SYSTEMES, WGS84 } from '
 import type { Couche, Famille, Format } from '../lib/localisations/types'
 import type { Site } from '../types/site'
 import Chapo from '../components/Chapo'
+import Correspondance from '../components/localisations/Correspondance'
+import { ouvragesConnus, type Corrections } from '../lib/localisations/correspondance'
 
 const FORMAT: Record<Format, string> = {
   equis: 'EQuIS (EDD)',
@@ -53,6 +55,7 @@ const echapper = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<'
 
 function popup(p: PointSitue): string {
   const lignes: [string, string][] = [['Type', p.typeOrigine || FAMILLE[p.famille].libelle]]
+  if (p.nomFichier) lignes.push(['Nom dans le fichier', p.nomFichier])
   if (p.description) lignes.push(['Description', p.description])
   if (p.x93 !== null) lignes.push(['Lambert 93', `${fr(p.x93, 2)} ; ${fr(p.y93!, 2)}`])
   if (p.systemeUtilise && p.systemeUtilise !== LAMBERT93 && p.systemeUtilise !== WGS84 && p.x !== null) lignes.push([courtSysteme(p.systemeUtilise), `${fr(p.x, 2)} ; ${fr(p.y!, 2)}`])
@@ -277,7 +280,7 @@ function TableauPoints({ points }: { points: PointSitue[] }) {
   const [tout, setTout] = useState(false)
   const filtres = useMemo(() => {
     const q = recherche.trim().toLowerCase()
-    const liste = q ? points.filter((p) => `${p.nom} ${p.description} ${p.typeOrigine} ${p.source}`.toLowerCase().includes(q)) : points
+    const liste = q ? points.filter((p) => `${p.nom} ${p.nomFichier ?? ''} ${p.description} ${p.typeOrigine} ${p.source}`.toLowerCase().includes(q)) : points
     return [...liste].sort((a, b) => a.nom.localeCompare(b.nom, 'fr', { numeric: true }))
   }, [points, recherche])
   const affiches = tout ? filtres : filtres.slice(0, LIMITE)
@@ -306,7 +309,10 @@ function TableauPoints({ points }: { points: PointSitue[] }) {
           <tbody>
             {affiches.map((p) => (
               <tr key={p.id}>
-                <th>{p.nom}</th>
+                <th>
+                  {p.nom}
+                  {p.nomFichier && <span className="loc__corresp-source">fichier : {p.nomFichier}</span>}
+                </th>
                 <td>
                   <span className="loc__symbole" dangerouslySetInnerHTML={{ __html: symbole(FAMILLE[p.famille], 12) }} /> {FAMILLE[p.famille].libelle}
                 </td>
@@ -342,8 +348,13 @@ export default function Localisations() {
   const [masquees, setMasquees] = useState<Set<Famille>>(new Set())
   const [etiquettes, setEtiquettes] = useState<boolean | null>(null)
   const [systemeEdd, setSystemeEdd] = useState<string | null>(null)
+  // Names and kinds chosen for the points of the files, matched to the dossier's wells (correspondance.ts).
+  const [corrections, setCorrections] = useState<Corrections>({})
+  const inventaire = useInventaire()
+  const jeux = inventaire.etat === 'pret' ? inventaire.jeux : null
+  const connus = useMemo(() => (jeux ? ouvragesConnus(jeux) : []), [jeux])
 
-  const s = useMemo(() => synthese(couches, choix), [couches, choix])
+  const s = useMemo(() => synthese(couches, choix, corrections, connus), [couches, choix, corrections, connus])
   // The dossier's points, for the other tools: every point of the files shown, whatever kinds are hidden here.
   const partages = useMemo(() => pointsPourDossier(s), [s])
 
@@ -351,8 +362,8 @@ export default function Localisations() {
   // in each file, systems chosen by the reader), the versions chosen between
   // files, and the resulting points that the other tools read. Display
   // choices are not saved.
-  const sauve = useMemo(() => ({ couches, choix, points: partages }), [couches, choix, partages])
-  const synchro = useSynchroDossier<{ couches: Couche[]; choix: Record<string, string>; points: PointDossier[] }>({
+  const sauve = useMemo(() => ({ couches, choix, corrections, points: partages }), [couches, choix, corrections, partages])
+  const synchro = useSynchroDossier<{ couches: Couche[]; choix: Record<string, string>; corrections?: Corrections; points: PointDossier[] }>({
     outil: OUTIL_POINTS,
     version: 1,
     etat: sauve,
@@ -360,6 +371,7 @@ export default function Localisations() {
     appliquer: (d) => {
       setCouches(d.couches)
       setChoix(d.choix ?? {})
+      setCorrections(d.corrections ?? {})
     },
   })
   const dossier = useDossier()
@@ -571,6 +583,8 @@ export default function Localisations() {
                 </div>
               </aside>
             </div>
+
+            {dossier.etat === 'ouvert' && <Correspondance couches={couches} connus={connus} corrections={corrections} onChange={setCorrections} />}
 
             <h2 className="loc__titre">Fichiers chargés</h2>
             <Fichiers couches={couches} onModifier={modifier} onRetirer={retirer} />
