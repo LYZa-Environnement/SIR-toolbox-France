@@ -27,6 +27,42 @@ Les noms sont rapprochés comme dans Résultats labo : casse, accents,
 espaces, « _ », « - », « . » et zéros en tête ne comptent pas (« PZ01 » =
 « Pz1 », « HPC_S2 » = « HPC S2 »).
 
+## Correspondance avec les ouvrages du dossier
+
+Fichier : `frontend/src/lib/localisations/correspondance.ts` ; tableau :
+`frontend/src/components/localisations/Correspondance.tsx`.
+
+Un levé de géomètre ou un export Field Maps nomme souvent les points à sa
+façon (« Piezo 01 », « SC-03 », « Pair 2 ») alors que les logs et le
+laboratoire disent « PZ1 », « S3 », « PA2 ». Comme les outils rapprochent les
+points par leur nom, un point mal nommé ici devient un ouvrage sans
+coordonnées ailleurs. Avec un dossier ouvert, la section « Correspondance
+avec les ouvrages du dossier » confronte chaque point des fichiers aux
+ouvrages déjà nommés dans le dossier :
+
+- **ouvrages connus** : forages des logs (leur type : piézomètre s'il est
+  crépiné, sondage sinon ; un piézair reste un piézair), ouvrages des
+  résultats d'analyses (rattachements choisis, sinon racine du nom des
+  échantillons, comme l'harmonisation au dépôt ; blancs et doublons
+  écartés) et des fiches de prélèvement, avec leur origine (« logs ;
+  résultats eaux 2023, 2024 ») ;
+- **retrouvé** : même nom (à la casse, aux séparateurs et aux zéros près) ;
+- **à confirmer** : même racine (« PZ 01 (nouveau) » → PZ1), sinon un seul
+  ouvrage du même numéro et du même type ou aux lettres proches (« Piezo 01 »
+  → PZ1 plutôt que PA1, « P7 » → PZ7) ; jamais appliqué sans clic
+  (« Accepter », ou « Accepter les propositions ») ;
+- **inconnu du dossier** : aucun ouvrage proche.
+
+Chaque point peut être associé à un ouvrage du dossier, garder son nom ou
+recevoir un autre nom, et changer de type ; « Annuler » revient au fichier.
+Les choix sont enregistrés dans `points.json` (`corrections`, par nom du
+fichier) sans modifier les fichiers déposés, et appliqués avant la réunion
+des fichiers : un point renommé comme un autre est fusionné avec lui (ou
+signalé si les positions diffèrent). La carte, le tableau, les exports et les
+autres outils lisent les noms corrigés ; le nom d'origine reste affiché
+(« fichier : Piezo 01 », bulle de la carte). Les ouvrages du dossier qu'aucun
+point ne localise sont listés sous le tableau.
+
 ## Formats lus
 
 | Format | Ce qui est lu |

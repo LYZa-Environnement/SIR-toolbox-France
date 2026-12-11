@@ -36,6 +36,8 @@ export interface PointLu {
   date?: string
   /** Other columns of the file worth keeping (floor, cover, remarks…). */
   attributs: Record<string, Valeur>
+  /** Name in the file, when the user matched the point to another name (correspondance.ts). */
+  nomFichier?: string
 }
 
 /** A line or polygon (site outline, zone, network) from a GIS file. */
