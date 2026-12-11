@@ -9,6 +9,7 @@ import Analyser from '../components/dossier/Analyser'
 import { SELECTION_DEFAUT, type Selection } from '../lib/dossier/selection'
 import { SORTIES } from '../lib/dossier/sorties'
 import { ListeControles, ListeOuvrages } from '../components/dossier/Controles'
+import Harmonisation from '../components/dossier/Harmonisation'
 import VueEnsemble from '../components/dossier/VueEnsemble'
 import { formatSurface } from '../lib/cadastre'
 import { campagneDe, ranger, type JeuDonnees as Jeu } from '../lib/dossier/donnees'
@@ -211,7 +212,8 @@ export default function Dossier() {
               <FicheOuvrage nom={ouvrage} jeux={jeux} place={place} points={pointsDossier} reglages={reglages} refPoints={ref} fermer={() => voirOuvrage(null)} />
             ) : (
               <>
-                <ListeOuvrages ouvrages={ouvrages} jeux={jeux} points={pointsDossier} controles={controles} voir={voirOuvrage} />
+                <Harmonisation />
+                <ListeOuvrages ouvrages={ouvrages} jeux={jeux} points={ref} controles={controles} voir={voirOuvrage} />
                 {jeux.length > 0 && <ListeControles controles={controles} voirOuvrage={voirOuvrage} titre="Échantillons et ouvrages" />}
               </>
             )

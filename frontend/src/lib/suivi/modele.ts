@@ -21,6 +21,7 @@
 
 import { ECART_CAMPAGNE, libelleCampagne, moisDe, rejoint } from '../dossier/donnees.ts'
 import { associer, familleParNom, type PointRef } from '../dossier/association.ts'
+import { cleOuvrageHarmonisee } from '../dossier/harmonisation.ts'
 import { clesComposes, cleOuvrage, FAMILLES, LIBELLES_FAMILLE, somme, type Famille } from '../resultats/campagnes.ts'
 import { positionsAuto, type Position } from '../resultats/expert/amontAval.ts'
 import { fusionnerLectures } from '../resultats/fusion.ts'
@@ -369,7 +370,8 @@ export function construireBase(e: Entrees): Base {
     const k = cleOuvrage(nom)
     if (e.corrections.rattachements[k]) return e.corrections.rattachements[k]
     const a = ref.length ? associer(nom, 'eau', ref) : null
-    return a && !a.suffixe ? cleOuvrage(a.point) : k
+    // Without a point: the well-like root of the name ("Pz9-20241217-J1-1200" → PZ9).
+    return a && !a.suffixe ? cleOuvrage(a.point) : cleOuvrageHarmonisee(nom)
   }
   const noterOuvrage = (cle: string, nom: string) => {
     let o = ouvrages.get(cle)

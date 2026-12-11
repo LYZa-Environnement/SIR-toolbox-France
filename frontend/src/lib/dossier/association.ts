@@ -54,10 +54,22 @@ export function familleParNom(nom: string): string {
   return 'autre'
 }
 
+/** Kind of a well named by no point: from its name, else from the matrix sampled there. */
+export function familleDeNom(nom: string, matrices: (Matrice | null)[]): string {
+  const f = familleParNom(nom)
+  if (f !== 'autre') return f
+  if (matrices.includes('eau')) return 'piezometre'
+  if (matrices.includes('gaz')) return 'gaz-sol'
+  if (matrices.includes('air')) return 'air'
+  if (matrices.includes('sol')) return 'sondage'
+  return 'autre'
+}
+
 /**
  * The dossier's points: those of Points d'investigation first (their kind
  * as read there), then the boreholes of the logs (a well when screened),
- * then the names met nowhere else are left out.
+ * then the wells samples were attached to by hand or by the harmonisation
+ * of names; the names met nowhere else are left out.
  */
 export function referentiel(points: PointRef[], jeux: JeuDonnees[]): PointRef[] {
   const parCle = new Map<string, PointRef>()
@@ -67,6 +79,12 @@ export function referentiel(points: PointRef[], jeux: JeuDonnees[]): PointRef[] 
     for (const nom of j.ouvrages) {
       const cle = cleOuvrage(nom)
       if (!parCle.has(cle)) parCle.set(cle, { nom, famille: j.typesOuvrages?.[nom] ?? familleParNom(nom) })
+    }
+  }
+  // Wells samples were attached to without being points (names harmonised at import, harmonisation.ts).
+  for (const j of jeux) {
+    for (const nom of Object.values(j.associations ?? {})) {
+      if (nom && !parCle.has(cleOuvrage(nom))) parCle.set(cleOuvrage(nom), { nom, famille: familleDeNom(nom, [j.matrice]) })
     }
   }
   return [...parCle.values()]

@@ -100,6 +100,24 @@ L'accueil propose deux entrées :
   montre « échantillon → point » et permet de corriger ; le choix est gardé
   dans le fichier de données et repris par la fiche ouvrage, les livrables
   et le modèle 3D.
+- **Harmonisation des noms d'ouvrages** (`lib/dossier/harmonisation.ts`,
+  `components/dossier/Harmonisation.tsx`) : un import de plusieurs campagnes
+  d'un coup (export EQuIS, pile de rapports) écrit souvent un même ouvrage
+  de plusieurs façons (« PZ1 », « Pz1 », « Pz9-20241217-J1-1200 » pour un
+  essai de pompage) ou nomme un blanc d'après un ouvrage (« BlancTerrain
+  Pz5 »). Les échantillons qu'aucun point du dossier ni aucun choix ne
+  rattache sont alors proposés, dès le dépôt (et dans l'onglet Ouvrages tant
+  qu'il en reste), sur un ouvrage lu dans leur nom : sa racine — lettres et
+  numéro, « PZ 01 » = PZ1, suffixe collé gardé (« MW2D », « AP20bis ») ;
+  date, heure, profondeur, code de campagne ou du laboratoire laissés de
+  côté. Une même racine fait un seul ouvrage, nommé comme le dossier le
+  nomme déjà (point, choix antérieur), sinon comme la plupart des
+  échantillons l'écrivent. Blancs et doublons sont laissés sans ouvrage ; une
+  lettre séparée après le nom (« PZ2-D ») est signalée. Chaque ligne se
+  corrige ; « Appliquer » écrit les associations de tous les fichiers du
+  dossier, et les ouvrages ainsi nommés rejoignent la liste des ouvrages du
+  dossier (`referentiel`) : contrôles, fiches ouvrage, outils et modèle 3D
+  les reprennent, et les campagnes déposées ensuite s'y rattachent.
 - **Plusieurs échantillons d'un même ouvrage à plusieurs profondeurs** (les
   MW1 à MW6 d'un piézomètre ou d'un sondage, par exemple) : la profondeur
   est lue dans le nom de l'échantillon après celui de l'ouvrage — « MW1

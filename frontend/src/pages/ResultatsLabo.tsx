@@ -29,6 +29,7 @@ import { useSynchroDossier } from '../lib/dossier/useSynchroDossier'
 import { useTransmission } from '../lib/dossier/useSynchroDossier'
 import type { OptionsResultats } from '../lib/dossier/sorties'
 import { cleOuvrage as cleOuvrageDossier, ouvrageDeEchantillon } from '../lib/dossier/controles'
+import { cleOuvrageHarmonisee } from '../lib/dossier/harmonisation'
 import { dossierOuvert } from '../lib/dossier/session'
 import { associer as associerAuPoint, familleParNom } from '../lib/dossier/association'
 import { lireEtatPoints } from '../lib/dossier/points'
@@ -393,7 +394,8 @@ export default function ResultatsLabo() {
       const choisi = associationsDossier[nom]
       if (choisi) return cleOuvrageDossier(choisi)
       const a = ref.length && choisi === undefined ? associerAuPoint(nom, 'eau', ref) : null
-      return a && !a.suffixe ? cleOuvrageDossier(a.point) : cleOuvrageDossier(nom)
+      // Matched to no point: the well-like root of the name ("Pz9-20241217-J1-1200" → PZ9, harmonisation.ts).
+      return a && !a.suffixe ? cleOuvrageDossier(a.point) : cleOuvrageHarmonisee(nom)
     }
   }, [etatPoints, associationsDossier])
   const ouvrages = useMemo(() => ouvragesManuels ?? associer(campagnes, cleDe), [ouvragesManuels, campagnes, cleDe])

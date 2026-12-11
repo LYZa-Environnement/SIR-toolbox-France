@@ -11,6 +11,7 @@ import { pointsDesJeux } from '../../lib/dossier/ouvrage'
 import { fichierDuJeu, fichierExport, modifierJeu, rafraichirInventaire, type FichierExport } from '../../lib/dossier/inventaire'
 import { enregistrerSite } from '../../lib/dossier/session'
 import { ListeControles } from './Controles'
+import Harmonisation from './Harmonisation'
 
 const pluriel = (n: number, mot: string) => `${n} ${mot}${n > 1 ? 's' : ''}`
 
@@ -119,6 +120,7 @@ export default function VueEnsemble({
           </div>
           <p className="dos-note">Vérifiez ceux marqués « À vérifier » ; tout reste modifiable plus tard.</p>
           <ul className="dos-jeux">{deposes.map(ligne)}</ul>
+          <Harmonisation cible={depot.ids} />
           <ListeControles controles={controlesDepot} voirOuvrage={voirOuvrage} titre="Contrôles de ce dépôt" />
         </section>
       )}
