@@ -39,7 +39,9 @@ Un jeu d'exemple fictif (`exemple.ts`) permet d'essayer l'outil.
   mois) ; un fichier envoyé depuis un dossier garde la campagne qu'il y a
   reçue ; date et régime corrigeables, un fichier déplaçable d'une campagne
   à l'autre ;
-- ouvrages : rapprochés par leur nom (« PZ 01 » = « pz-1 »), rattachement
+- ouvrages : rapprochés par leur nom (« PZ 01 » = « pz-1 » ; sans point du
+  dossier, par la racine du nom : « Pz9-20241217-J1-1200 » = PZ9, mais
+  « PZ1-D » ou « MW1 (5-9 m) » restent à part, `cleOuvrageHarmonisee`), rattachement
   manuel possible, blancs et doublons écartés ; position amont / au droit /
   aval proposée d'après le nom, le tableau historique ou les cotes ;
 - composés : par n° CAS, sinon par nom, ramenés à l'unité de leur plus
