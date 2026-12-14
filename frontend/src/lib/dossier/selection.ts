@@ -1,5 +1,5 @@
 /** What « Analyser et exporter » takes from the dossier: campaigns, matrices, site data, files set aside. */
-import { MATRICES, SITE, type JeuDonnees as Jeu, type Matrice } from './donnees'
+import { SITE, type JeuDonnees as Jeu, type Matrice } from './donnees'
 
 
 export interface Selection {
@@ -9,7 +9,8 @@ export interface Selection {
   exclus: string[]
 }
 
-export const SELECTION_DEFAUT: Selection = { campagnes: null, matrices: MATRICES, site: true, exclus: [] }
+/** Nothing chosen on arrival: the user ticks what they want. */
+export const SELECTION_DEFAUT: Selection = { campagnes: [], matrices: [], site: false, exclus: [] }
 
 export function dansSelection(j: Jeu, place: Map<string, string | null>, s: Selection, toutes: string[]): boolean {
   const c = place.get(j.id) ?? null
