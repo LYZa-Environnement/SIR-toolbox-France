@@ -40,7 +40,7 @@ export default function Analyser({
   /** Output chosen on arrival (link « ?vue=analyser&sortie=… » of the home page). */
   sortieInitiale?: IdSortie
 }) {
-  const [sortie, setSortie] = useState<IdSortie>(sortieInitiale ?? 'resultats-labo')
+  const [sortie, setSortie] = useState<IdSortie | null>(sortieInitiale ?? null)
   const [ouverture, setOuverture] = useState<{ enCours: boolean; erreur: string | null }>({ enCours: false, erreur: null })
   const toutes = rangement.campagnes.map((c) => c.id)
   const campagnes = selection.campagnes ?? [...toutes, '']
@@ -48,8 +48,8 @@ export default function Analyser({
   const choisis = candidats.filter((j) => !selection.exclus.includes(j.id))
   const basculer = <T,>(liste: T[], v: T) => (liste.includes(v) ? liste.filter((x) => x !== v) : [...liste, v])
   const preparations = new Map(SORTIES.map((s) => [s.id, preparer(s.id, choisis, place)]))
-  const courante = SORTIES.find((s) => s.id === sortie)!
-  const prep = preparations.get(sortie)!
+  const courante = sortie ? SORTIES.find((s) => s.id === sortie) ?? null : null
+  const prep = courante ? preparations.get(courante.id)! : null
   const groupes = (Object.keys(LIBELLES_GROUPE) as GroupeSortie[]).map((g) => ({ g, sorties: SORTIES.filter((s) => s.groupe === g) }))
 
   async function ouvrir(s: Sortie) {
@@ -214,10 +214,18 @@ export default function Analyser({
       <section className="dos-barre" aria-label="Sortie choisie">
         <div className="dos-barre__texte">
           <p className="dos-barre__eyebrow">Sortie choisie</p>
-          <p className="dos-barre__titre">{courante.titre}</p>
-          <p className="dos-barre__detail">{prep.possible ? prep.resume : `Pas encore possible : ${prep.raison}`}</p>
+          <p className="dos-barre__titre">{courante ? courante.titre : 'Aucune'}</p>
+          <p className="dos-barre__detail">
+            {!courante || !prep
+              ? 'Cochez les données (étape 1) puis choisissez ce que vous voulez en faire (étape 2).'
+              : !choisis.length
+                ? 'Aucune donnée retenue : cochez des campagnes, des matrices ou les données du site.'
+                : prep.possible
+                  ? prep.resume
+                  : `Pas encore possible : ${prep.raison}`}
+          </p>
         </div>
-        {prep.possible && (
+        {courante && prep?.possible && choisis.length > 0 && (
           <button type="button" className="btn" disabled={ouverture.enCours} onClick={() => void ouvrir(courante)}>
             {ouverture.enCours ? 'Ouverture…' : courante.id === 'modele-3d' ? 'Ouvrir le modèle' : 'Ouvrir avec ces données'}
           </button>

@@ -12,7 +12,7 @@ import { ListeControles, ListeOuvrages } from '../components/dossier/Controles'
 import Harmonisation from '../components/dossier/Harmonisation'
 import VueEnsemble from '../components/dossier/VueEnsemble'
 import { formatSurface } from '../lib/cadastre'
-import { campagneDe, ranger, type JeuDonnees as Jeu } from '../lib/dossier/donnees'
+import { campagneDe, MATRICES, ranger, type JeuDonnees as Jeu } from '../lib/dossier/donnees'
 import { Contexte } from '../components/dossier/contexte'
 import { referentiel } from '../lib/dossier/association'
 import { controler } from '../lib/dossier/controles'
@@ -203,7 +203,7 @@ export default function Dossier() {
               reglages={reglages}
               voirOuvrage={voirOuvrage}
               analyser={(campagne) => {
-                setSelection({ ...SELECTION_DEFAUT, campagnes: [campagne], site: true })
+                setSelection({ ...SELECTION_DEFAUT, campagnes: [campagne], matrices: MATRICES, site: true })
                 allerA('analyser')
               }}
             />
