@@ -1,0 +1,125 @@
+import { beforeAll, describe, expect, test } from 'vitest'
+import { preparerDonnees } from '../modele3d/calcul'
+import { exemple } from '../modele3d/exemple'
+import { cadrer, camembertSvg, carteSvg, courbeSvg, denominateur, domaine, FORMATS, longueurEchelle, mppPour, placerVignettes, versFeuille, versTerrain, type OptionsCarte } from './carte'
+import { camemberts, donneesCarto, facteursParts, famillesParts, parametreParDefaut, principaux, series, type DonneesCarto, type JeuCarto, type ParametreCarto } from './donnees'
+import { lireBss, SUPERPOSITIONS, urlCouche } from './fonds'
+import { isopiezesCarte } from './isopiezes'
+
+const param = (cle: string, unite = 'µg/l', ref: number | null = null, somme = false): ParametreCarto => ({ cle, nom: cle.toUpperCase(), famille: 'COHV', unite, somme, concentration: true, reference: ref === null ? null : { valeur: ref, source: 'test' }, quantifies: 1 })
+const jeu: JeuCarto = {
+  matrice: 'eau',
+  points: [{ cle: 'PZ1', nom: 'PZ1', x: 0, y: 0 }],
+  sansCoordonnees: [],
+  campagnes: ['c1', 'c2'].map((id, i) => ({ id, date: `202${4 + i}-03-01`, libelle: id })),
+  parametres: [param('a', 'µg/l', 50), param('b', 'mg/l'), param('ph', '-')],
+  mesures: [
+    { point: 'PZ1', parametre: 'a', campagne: 'c1', date: '2024-03-01', valeur: 100, inferieur: false },
+    { point: 'PZ1', parametre: 'b', campagne: 'c1', date: '2024-03-01', valeur: 0.3, inferieur: false },
+    { point: 'PZ1', parametre: 'a', campagne: 'c2', date: '2025-03-01', valeur: 20, inferieur: false },
+    { point: 'PZ1', parametre: 'b', campagne: 'c2', date: '2025-03-01', valeur: 0.01, inferieur: true },
+  ],
+}
+const toutes = new Set(['c1', 'c2'])
+
+describe('valeurs de la carte', () => {
+  test('camembert : unités réunies, non quantifié compté zéro, dépassement', () => {
+    const [a, b] = jeu.parametres
+    const max = camemberts(jeu, [a, b], toutes, 'max').get('PZ1')!
+    expect(max.parts.map((p) => p.valeur)).toEqual([100, 300])
+    expect(max.total).toBe(400)
+    expect(max.parts[0].depasse).toBe(true)
+    const d = camemberts(jeu, [a, b], toutes, 'derniere').get('PZ1')!
+    expect(d).toMatchObject({ date: '2025-03-01', total: 20 })
+    expect(d.parts[1]).toMatchObject({ quantifie: false, valeur: 0 })
+    expect(d.parts[0].depasse).toBe(false)
+    expect(camemberts(jeu, [a, b], toutes, 'moyenne').get('PZ1')!.total).toBe(60 + 150)
+  })
+  test('une unité qui ne s’additionne pas est écartée ; les campagnes choisies seules', () => {
+    expect(facteursParts(jeu.parametres).get('ph')).toBeNull()
+    expect(camemberts(jeu, jeu.parametres, new Set(['c1']), 'derniere').get('PZ1')!.total).toBe(400)
+    expect(series(jeu, 'a', new Set(['c2'])).get('PZ1')).toHaveLength(1)
+  })
+})
+
+describe('géométrie', () => {
+  test('échelle imprimée et aller-retour', () => {
+    const v = { cx: 650000, cy: 6860000, mpp: mppPour(500) }
+    expect(denominateur(v)).toBe(500)
+    // 297 mm at 1/500: 148.5 m.
+    expect(FORMATS.paysage.l * v.mpp).toBeCloseTo(148.5)
+    const [X, Y] = versFeuille(v, 'paysage', 650010, 6860020)
+    const [x, y] = versTerrain(v, 'paysage', X, Y)
+    expect([x, y].map(Math.round)).toEqual([650010, 6860020])
+    expect(Y).toBeLessThan(FORMATS.paysage.h / 2)
+    expect([0.05, 0.125, 0.3].map(longueurEchelle)).toEqual([10, 20, 50])
+  })
+  test('graphiques placés sans se recouvrir, ceux posés à la main gardés', () => {
+    const v = [0, 1, 2, 3, 4, 5].map((i) => ({ cle: `P${i}`, X: 560 + i * 14, Y: 400 + (i % 2) * 20, l: 176, h: 112 }))
+    const d = placerVignettes(v, v.map((p) => [p.X, p.Y]), [], FORMATS.paysage, { surPoint: false, fixes: { P0: { dx: -300, dy: 5 } } })
+    expect(d.P0).toEqual({ dx: -300, dy: 5 })
+    const b = v.map((p) => ({ x: p.X + d[p.cle].dx, y: p.Y + d[p.cle].dy }))
+    for (let i = 0; i < 6; i++) for (let j = 0; j < i; j++) expect(Math.abs(b[i].x - b[j].x) >= 175 || Math.abs(b[i].y - b[j].y) >= 111).toBe(true)
+  })
+  test('valeur de comparaison sur l’axe, sauf très au-dessus des valeurs', () => {
+    expect(domaine([1, 8], 10, { log: false, zero: true })).toMatchObject({ min: 0, refVisible: true })
+    expect(domaine([1, 8], 1000, { log: false, zero: true }).refVisible).toBe(false)
+    expect(domaine([1, 8], 1000, { log: true, zero: true }).refVisible).toBe(true)
+    expect(domaine([5, 5], null, { log: false, zero: false }).max).toBeGreaterThan(5)
+  })
+})
+
+describe('sur l’exemple', () => {
+  let d: DonneesCarto
+  const donnees = () => preparerDonnees([exemple()], [])!
+  beforeAll(() => {
+    d = donneesCarto(donnees(), { metaux: 'sur site', repere: 'r1' })
+  })
+  test('trois matrices placées, paramètres et familles proposés', () => {
+    expect(d.georef).toBe(true)
+    expect(Object.keys(d.jeux).sort()).toEqual(['eau', 'gaz', 'sol'])
+    const eau = d.jeux.eau!
+    expect(eau.points.length).toBeGreaterThan(3)
+    expect(eau.campagnes.length).toBeGreaterThan(5)
+    expect(eau.parametres.find((p) => p.cle === parametreParDefaut(eau))!.reference).not.toBeNull()
+    const f = famillesParts(eau)
+    expect(f.length).toBeGreaterThan(0)
+    expect(principaux(eau, f[0], 7).length).toBeGreaterThan(1)
+  })
+  test('carte complète : XML bien formé, noms échappés, nord et échelle', () => {
+    const eau = d.jeux.eau!
+    const p = eau.parametres.find((x) => x.cle === parametreParDefaut(eau))!
+    const m = series(eau, p.cle, new Set(eau.campagnes.map((c) => c.id)))
+    const [cle, l] = [...m][0]
+    const o: OptionsCarte = {
+      vue: cadrer(eau.points, [], 'paysage'), format: 'paysage', points: eau.points, decalages: {}, parcelles: [], isopiezes: null, titre: 'A & <B>', sousTitre: '', legende: [{ type: 'texte', texte: 'x' }], nord: true, echelle: true, georef: true, sources: [],
+      vignettes: [{ cle, l: 176, h: 112, svg: courbeSvg('PZ<1>', l, { parametre: p, taille: 'moyenne', log: false, commun: null, debut: l[0].date, fin: l[l.length - 1].date }) }],
+    }
+    const svg = carteSvg(o, [{ href: 'https://a.fr/?a=1&b=2', opacite: 1, emprise: { xmin: 0, ymin: 0, xmax: 1, ymax: 1 } }])
+    expect(svg).toContain('A &amp; &lt;B&gt;')
+    expect(svg).toContain('a=1&amp;b=2')
+    expect(svg).toMatch(/imprimé en A4/)
+    expect(svg).not.toMatch(/NaN|Infinity|undefined/)
+  })
+  test('camembert vide et plein sans valeur aberrante', () => {
+    const o = { tranches: [{ parametre: param('a'), couleur: 0 }], taille: 'moyenne' as const, unite: 'µg/l', maxTotal: 0 }
+    expect(camembertSvg('PZ1', { parts: [{ parametre: 'a', valeur: 0, quantifie: false, depasse: false }], total: 0, date: '' }, o)).toContain('non quantifié')
+    expect(camembertSvg('PZ1', { parts: [{ parametre: 'a', valeur: 4, quantifie: true, depasse: true }], total: 4, date: '' }, { ...o, maxTotal: 4 })).not.toMatch(/NaN|undefined/)
+  })
+  test('isopièzes en Lambert 93, au droit des ouvrages', () => {
+    const src = donnees()
+    const i = isopiezesCarte(src, src.base!.campagnes[src.base!.campagnes.length - 1].id)!
+    expect(i.n).toBeGreaterThan(2)
+    const s = i.lignes.flatMap((l) => l.segments)
+    expect(s.length).toBeGreaterThan(0)
+    const p = d.jeux.eau!.points[0]
+    expect(Math.hypot(s[0][0] - p.x, s[0][1] - p.y)).toBeLessThan(1000)
+  })
+})
+
+test('services publics : adresse d’une couche, lecture d’un ouvrage de la BSS', () => {
+  const u = new URL(urlCouche(SUPERPOSITIONS.bss, { xmin: 0, ymin: 0, xmax: 200, ymax: 100 }, true))
+  expect(Object.fromEntries(u.searchParams)).toMatchObject({ SRS: 'EPSG:2154', WIDTH: '1800', HEIGHT: '900', TRANSPARENT: 'TRUE' })
+  expect(lireBss("bss_id = 'BSS001ABCD'\nindice = '04817X1698'\nprof_atteinte = '12'\ncoupe_geologique = 'présente'")).toMatchObject({ id: 'BSS001ABCD', profondeur: '12', log: true })
+  expect(lireBss('no features were found')).toBeNull()
+})

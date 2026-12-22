@@ -1,0 +1,518 @@
+/**
+ * The 2D results map drawn as SVG text, for the screen and the exports
+ * alike: site limit, water table contours, a chart per point (curve over
+ * time or pie), title, legend, north cross, scale and sources. The images
+ * of the public maps go under it (fonds.ts).
+ *
+ * Coordinates: metres (Lambert 93) for the data, sheet units for the
+ * drawing — the sheet is an A4 page, so that the printed scale is known.
+ */
+
+import { nombreFr } from '../format.ts'
+import { echapper } from '../suivi/graphique.ts'
+import type { Camembert, MesureCarto, ParametreCarto, PointCarto } from './donnees.ts'
+import type { Emprise } from './fonds.ts'
+import type { Isopiezes } from './isopiezes.ts'
+
+export type Format = 'paysage' | 'portrait'
+/** Sheet in drawing units: A4, 4 units per millimetre. */
+export const FORMATS: Record<Format, { l: number; h: number; libelle: string }> = {
+  paysage: { l: 1188, h: 840, libelle: 'A4 paysage' },
+  portrait: { l: 840, h: 1188, libelle: 'A4 portrait' },
+}
+const UNITES_PAR_METRE_PAPIER = 4000
+
+export interface Vue {
+  /** Centre of the sheet (m). */
+  cx: number
+  cy: number
+  /** Metres per drawing unit. */
+  mpp: number
+}
+
+export type Taille = 'petite' | 'moyenne' | 'grande'
+export const ECHELLES = [100, 200, 250, 500, 1000, 1500, 2000, 2500, 5000, 10000, 25000]
+export const denominateur = (v: Vue) => v.mpp * UNITES_PAR_METRE_PAPIER
+export const mppPour = (denom: number) => denom / UNITES_PAR_METRE_PAPIER
+
+/** Slices: fixed order; red is kept for the exceedances. */
+export const COULEURS_PARTS = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2']
+export const MAX_PARTS = COULEURS_PARTS.length
+export const ROUGE = '#c62828'
+const BLEU = '#257de0'
+const ENCRE = '#191919'
+const GRIS = '#5b5b5b'
+const POLICE = 'font-family="Figtree, Arial, Helvetica, sans-serif"'
+
+const f1 = (x: number) => (Math.round(x * 10) / 10).toString()
+export const nombre = (x: number) => nombreFr(x, 6)
+const largeurTexte = (t: string, corps: number) => t.length * corps * 0.56
+
+export const versFeuille = (v: Vue, f: Format, x: number, y: number): [number, number] => [(x - v.cx) / v.mpp + FORMATS[f].l / 2, FORMATS[f].h / 2 - (y - v.cy) / v.mpp]
+export const versTerrain = (v: Vue, f: Format, X: number, Y: number): [number, number] => [v.cx + (X - FORMATS[f].l / 2) * v.mpp, v.cy - (Y - FORMATS[f].h / 2) * v.mpp]
+
+export function empriseVue(v: Vue, f: Format): Emprise {
+  const [w, h] = [(FORMATS[f].l / 2) * v.mpp, (FORMATS[f].h / 2) * v.mpp]
+  return { xmin: v.cx - w, xmax: v.cx + w, ymin: v.cy - h, ymax: v.cy + h }
+}
+
+/** The view that shows every point and the site, with room around for the charts. */
+export function cadrer(points: { x: number; y: number }[], parcelles: [number, number][][], f: Format): Vue {
+  const xs = [...points.map((p) => p.x), ...parcelles.flat().map((p) => p[0])]
+  const ys = [...points.map((p) => p.y), ...parcelles.flat().map((p) => p[1])]
+  if (!xs.length) return { cx: 0, cy: 0, mpp: 0.25 }
+  const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]
+  const mpp = Math.max((x1 - x0) / (FORMATS[f].l * 0.7), (y1 - y0) / (FORMATS[f].h * 0.7), 0.02)
+  // A usual scale, the first one that holds everything.
+  const denom = ECHELLES.find((e) => mppPour(e) >= mpp)
+  return { cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, mpp: denom ? mppPour(denom) : mpp }
+}
+
+// ---- Boxes and placement -----------------------------------------------------------------------
+
+export interface Boite {
+  x: number
+  y: number
+  l: number
+  h: number
+}
+
+const recouvrement = (a: Boite, b: Boite) => Math.max(0, Math.min(a.x + a.l, b.x + b.l) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y))
+
+export interface Decalage {
+  dx: number
+  dy: number
+}
+
+/**
+ * Where each chart goes: the offset of its centre from its point, near it,
+ * without covering another chart, a point or the map's own boxes. The most
+ * crowded points choose first. `fixes`: charts moved by hand.
+ */
+export function placerVignettes(
+  vignettes: { cle: string; X: number; Y: number; l: number; h: number }[],
+  points: [number, number][],
+  obstacles: Boite[],
+  feuille: { l: number; h: number },
+  o: { surPoint: boolean; fixes: Record<string, Decalage> },
+): Record<string, Decalage> {
+  const poses: Boite[] = []
+  const out: Record<string, Decalage> = {}
+  const boite = (v: { X: number; Y: number; l: number; h: number }, d: Decalage): Boite => ({ x: v.X + d.dx - v.l / 2, y: v.Y + d.dy - v.h / 2, l: v.l, h: v.h })
+  const libres = []
+  for (const v of vignettes) {
+    const d = o.fixes[v.cle]
+    if (d) {
+      out[v.cle] = d
+      poses.push(boite(v, d))
+    } else libres.push(v)
+  }
+  const voisin = (v: { cle: string; X: number; Y: number }) => Math.min(...vignettes.filter((w) => w.cle !== v.cle).map((w) => Math.hypot(w.X - v.X, w.Y - v.Y)), 1e9)
+  const ordre = libres.map((v) => ({ v, d: voisin(v) })).sort((a, b) => a.d - b.d)
+  for (const { v } of ordre) {
+    let mieux: Decalage = { dx: 0, dy: 0 }
+    let cout = Infinity
+    const essayer = (d: Decalage, distance: number) => {
+      const b = boite(v, d)
+      let c = distance * 6
+      for (const p of poses) c += recouvrement(b, p) * 4
+      for (const p of obstacles) c += recouvrement(b, p) * 3
+      const large = { x: b.x - 6, y: b.y - 6, l: b.l + 12, h: b.h + 12 }
+      for (const [X, Y] of points) if ((X !== v.X || Y !== v.Y || !o.surPoint) && X > large.x && X < large.x + large.l && Y > large.y && Y < large.y + large.h) c += 2500
+      c += (b.l * b.h - recouvrement(b, { x: 6, y: 6, l: feuille.l - 12, h: feuille.h - 12 })) * 8
+      if (c < cout) {
+        cout = c
+        mieux = d
+      }
+    }
+    if (o.surPoint) essayer({ dx: 0, dy: 0 }, 0)
+    for (let k = 0; k < 9; k++) {
+      const marge = 16 + k * 32
+      for (let a = 0; a < 16; a++) {
+        const t = (a * Math.PI) / 8
+        // The nearest edge of the chart at `marge` from the point, whatever the side.
+        const [ux, uy] = [Math.cos(t), Math.sin(t)]
+        const bord = Math.min(Math.abs(ux) > 1e-6 ? v.l / 2 / Math.abs(ux) : Infinity, Math.abs(uy) > 1e-6 ? v.h / 2 / Math.abs(uy) : Infinity)
+        essayer({ dx: ux * (bord + marge), dy: uy * (bord + marge) }, marge)
+      }
+    }
+    out[v.cle] = mieux
+    poses.push(boite(v, mieux))
+  }
+  return out
+}
+
+// ---- Charts ------------------------------------------------------------------------------------
+
+export interface OptionsCourbe {
+  parametre: ParametreCarto
+  taille: Taille
+  log: boolean
+  /** Common vertical axis: the values of every point. */
+  commun: MesureCarto[] | null
+  /** Time axis, the same for every point (ISO dates). */
+  debut: string
+  fin: string
+}
+
+export const DIMENSIONS_COURBE: Record<Taille, { l: number; h: number; corps: number }> = {
+  petite: { l: 132, h: 84, corps: 8.5 },
+  moyenne: { l: 176, h: 112, corps: 10 },
+  grande: { l: 232, h: 146, corps: 11.5 },
+}
+export const RAYONS: Record<Taille, { r: number; corps: number }> = { petite: { r: 22, corps: 9 }, moyenne: { r: 32, corps: 10.5 }, grande: { r: 46, corps: 12 } }
+
+const temps = (iso: string) => Date.parse(`${iso}T12:00:00Z`)
+const moisCourt = (iso: string) => `${iso.slice(5, 7)}/${iso.slice(0, 4)}`
+
+/** Vertical domain of a curve, and whether the comparison value is on it (left off when far above the values). */
+export function domaine(valeurs: number[], ref: number | null, o: { log: boolean; zero: boolean }): { min: number; max: number; refVisible: boolean } {
+  let min = Math.min(...valeurs)
+  let max = Math.max(...valeurs)
+  const log = o.log && min > 0
+  const refVisible = ref !== null && (log ? ref > 0 : ref <= max * 5)
+  if (refVisible) {
+    min = Math.min(min, ref)
+    max = Math.max(max, ref)
+  }
+  if (log) {
+    if (max / min < 1.5) return { min: min / 2, max: max * 2, refVisible }
+    return { min: min / 1.25, max: max * 1.25, refVisible }
+  }
+  if (o.zero) return { min: 0, max: max * 1.08 || 1, refVisible }
+  const marge = (max - min) * 0.12 || Math.abs(max) * 0.05 || 1
+  return { min: min - marge, max: max + marge, refVisible }
+}
+
+/** A point's curve over time, from its top left corner. */
+export function courbeSvg(nom: string, mesures: MesureCarto[], o: OptionsCourbe): string {
+  const { l, h, corps } = DIMENSIONS_COURBE[o.taille]
+  const p = o.parametre
+  const ref = p.reference?.valeur ?? null
+  const valeurs = (o.commun ?? mesures).map((m) => m.valeur)
+  const log = o.log && p.concentration && valeurs.every((v) => v > 0)
+  const d = domaine(valeurs, ref, { log, zero: p.concentration })
+  const hautTxt = nombre(Math.max(...valeurs))
+  const gauche = Math.max(largeurTexte(hautTxt, corps * 0.9), largeurTexte(nombre(Math.min(...valeurs)), corps * 0.9)) + 9
+  const [x0, x1, y0, y1] = [gauche, l - 9, h - corps - 7, corps + 13]
+  const [t0, t1] = [temps(o.debut), temps(o.fin)]
+  const X = (iso: string) => (t1 > t0 ? x0 + 3 + ((temps(iso) - t0) / (t1 - t0)) * (x1 - x0 - 6) : (x0 + x1) / 2)
+  const Y = (v: number) => (log ? y0 - ((Math.log(v) - Math.log(d.min)) / (Math.log(d.max) - Math.log(d.min))) * (y0 - y1) : y0 - ((v - d.min) / (d.max - d.min)) * (y0 - y1))
+  const axe = (v: number) => `<text x="${f1(x0 - 4)}" y="${f1(Y(v) + corps * 0.32)}" text-anchor="end" font-size="${f1(corps * 0.9)}" fill="${GRIS}">${nombre(v)}</text><line x1="${f1(x0)}" x2="${f1(x1)}" y1="${f1(Y(v))}" y2="${f1(Y(v))}" stroke="#e7e7e7" stroke-width="0.7"/>`
+  const haut = Math.max(...valeurs)
+  const bas = p.concentration && !log ? 0 : Math.min(...valeurs)
+  const dernier = mesures[mesures.length - 1]
+  const s: string[] = []
+  s.push(`<rect width="${l}" height="${h}" rx="4" fill="#ffffff" fill-opacity="0.94" stroke="#8a9693" stroke-width="0.8"/>`)
+  s.push(`<text x="7" y="${f1(corps + 4)}" font-size="${f1(corps * 1.12)}" font-weight="700" fill="${ENCRE}">${echapper(nom)}</text>`)
+  const valeurTxt = `${dernier.inferieur ? '&lt; ' : ''}${nombre(dernier.valeur)}`
+  const depasseDernier = ref !== null && !dernier.inferieur && dernier.valeur > ref
+  s.push(`<text x="${l - 7}" y="${f1(corps + 4)}" text-anchor="end" font-size="${corps}" ${depasseDernier ? `font-weight="700" fill="${ROUGE}"` : `fill="${ENCRE}"`}>${valeurTxt}</text>`)
+  s.push(axe(haut))
+  if (Math.abs(Y(bas) - Y(haut)) > corps) s.push(axe(bas))
+  s.push(`<line x1="${f1(x0)}" x2="${f1(x1)}" y1="${f1(y0)}" y2="${f1(y0)}" stroke="#c2c2c2" stroke-width="0.8"/>`)
+  s.push(`<text x="${f1(x0)}" y="${f1(h - 4)}" font-size="${f1(corps * 0.88)}" fill="${GRIS}">${moisCourt(o.debut)}</text>`)
+  if (t1 > t0) s.push(`<text x="${f1(x1)}" y="${f1(h - 4)}" text-anchor="end" font-size="${f1(corps * 0.88)}" fill="${GRIS}">${moisCourt(o.fin)}</text>`)
+  if (ref !== null && d.refVisible) {
+    s.push(`<line x1="${f1(x0)}" x2="${f1(x1)}" y1="${f1(Y(ref))}" y2="${f1(Y(ref))}" stroke="${ROUGE}" stroke-width="1.2" stroke-dasharray="5 3"><title>Valeur de comparaison : ${nombre(ref)} ${echapper(p.unite)}</title></line>`)
+    // Its value above the line, or below it at the top of the chart.
+    const yVc = Y(ref) - y1 < corps ? Y(ref) + corps * 0.95 : Y(ref) - 2.5
+    s.push(`<text x="${f1(x1)}" y="${f1(yVc)}" text-anchor="end" font-size="${f1(corps * 0.8)}" fill="${ROUGE}" paint-order="stroke" stroke="#ffffff" stroke-width="2.4">VC ${nombre(ref)}</text>`)
+  } else if (ref !== null) s.push(`<text x="${f1(x1)}" y="${f1(y1 - 1)}" text-anchor="end" font-size="${f1(corps * 0.8)}" fill="${ROUGE}">VC ${nombre(ref)} ↑</text>`)
+  if (mesures.length > 1) s.push(`<polyline points="${mesures.map((m) => `${f1(X(m.date))},${f1(Y(m.valeur))}`).join(' ')}" fill="none" stroke="${BLEU}" stroke-width="1.8" stroke-linejoin="round"/>`)
+  const r = o.taille === 'petite' ? 2.1 : 2.7
+  for (const m of mesures) {
+    const depasse = ref !== null && !m.inferieur && m.valeur > ref
+    const c = depasse ? ROUGE : BLEU
+    s.push(
+      `<circle cx="${f1(X(m.date))}" cy="${f1(Y(m.valeur))}" r="${depasse ? r + 0.4 : r}" fill="${m.inferieur ? '#ffffff' : c}" stroke="${m.inferieur ? c : '#ffffff'}" stroke-width="${m.inferieur ? 1.2 : 0.7}"><title>${echapper(nom)} · ${moisCourt(m.date)} : ${m.inferieur ? '&lt; ' : ''}${nombre(m.valeur)} ${echapper(p.unite)}${m.detail ? ` (${echapper(m.detail)})` : ''}</title></circle>`,
+    )
+  }
+  return s.join('')
+}
+
+export interface TrancheCarte {
+  parametre: ParametreCarto
+  /** Slot of COULEURS_PARTS: a parameter keeps its colour and number when another is removed. */
+  couleur: number
+}
+
+export interface OptionsCamembert {
+  tranches: TrancheCarte[]
+  taille: Taille
+  unite: string
+  /** Highest total of the map: the surfaces follow the totals; null: all alike. */
+  maxTotal: number | null
+}
+
+const rayon = (c: Camembert, o: OptionsCamembert) => {
+  const { r } = RAYONS[o.taille]
+  return o.maxTotal && o.maxTotal > 0 ? r * Math.max(0.45, Math.sqrt(c.total / o.maxTotal)) : r
+}
+
+export function dimensionsCamembert(nom: string, c: Camembert, o: OptionsCamembert): { l: number; h: number; r: number; centre: number } {
+  const { corps } = RAYONS[o.taille]
+  const r = rayon(c, o)
+  const l = Math.max(2 * r + 10, largeurTexte(nom, corps * 1.1) + 6, largeurTexte(texteTotal(c, o.unite), corps * 0.95) + 6)
+  return { l, h: 2 * r + corps * 2.6 + 8, r, centre: corps * 1.2 + 4 + r }
+}
+
+const texteTotal = (c: Camembert, unite: string) => (c.total > 0 ? `${nombre(c.total)} ${unite}` : 'non quantifié')
+
+/** A point's pie, from the top left corner of its box: name above, total below. */
+export function camembertSvg(nom: string, c: Camembert, o: OptionsCamembert): string {
+  const { corps } = RAYONS[o.taille]
+  const { l, h, r, centre } = dimensionsCamembert(nom, c, o)
+  const cx = l / 2
+  const depasse = c.parts.some((p) => p.depasse)
+  const s: string[] = []
+  const halo = 'paint-order="stroke" stroke="#ffffff" stroke-width="3.2" stroke-linejoin="round"'
+  s.push(`<rect width="${f1(l)}" height="${f1(h)}" fill="transparent"/>`)
+  s.push(`<text x="${f1(cx)}" y="${f1(corps * 1.05)}" text-anchor="middle" font-size="${f1(corps * 1.1)}" font-weight="700" fill="${ENCRE}" ${halo}>${echapper(nom)}</text>`)
+  if (depasse) s.push(`<circle cx="${f1(cx)}" cy="${f1(centre)}" r="${f1(r + 2.6)}" fill="none" stroke="${ROUGE}" stroke-width="2.4"/>`)
+  const fond = `<circle cx="${f1(cx)}" cy="${f1(centre)}" r="${f1(r + 0.8)}" fill="#ffffff"/>`
+  if (c.total <= 0) s.push(`${fond}<circle cx="${f1(cx)}" cy="${f1(centre)}" r="${f1(r * 0.8)}" fill="#efefef" stroke="#8a9693" stroke-dasharray="3 2"/>`)
+  else {
+    s.push(fond)
+    let a = -Math.PI / 2
+    for (const t of o.tranches) {
+      const part = c.parts.find((p) => p.parametre === t.parametre.cle)
+      if (!part || part.valeur <= 0) continue
+      const frac = part.valeur / c.total
+      const b = a + frac * 2 * Math.PI
+      const coul = COULEURS_PARTS[t.couleur]
+      const bulle = `<title>${echapper(nom)} · ${echapper(t.parametre.nom)} : ${nombre(part.valeur)} ${echapper(o.unite)} (${nombreFr(frac * 100, 1)} %)${part.depasse ? ' — au-dessus de la valeur de comparaison' : ''}</title>`
+      const P = (ang: number, ray: number) => `${f1(cx + Math.cos(ang) * ray)} ${f1(centre + Math.sin(ang) * ray)}`
+      s.push(
+        frac > 0.9995
+          ? `<circle cx="${f1(cx)}" cy="${f1(centre)}" r="${f1(r)}" fill="${coul}">${bulle}</circle>`
+          : `<path d="M${f1(cx)} ${f1(centre)}L${P(a, r)}A${f1(r)} ${f1(r)} 0 ${frac > 0.5 ? 1 : 0} 1 ${P(b, r)}Z" fill="${coul}" stroke="#ffffff" stroke-width="1.2" stroke-linejoin="round">${bulle}</path>`,
+      )
+      // The number of the legend on the slices wide enough: the colour is never alone.
+      if (frac * r > 3.4) {
+        const m = frac > 0.9995 ? [cx, centre] : [cx + Math.cos((a + b) / 2) * r * 0.62, centre + Math.sin((a + b) / 2) * r * 0.62]
+        s.push(`<text x="${f1(m[0])}" y="${f1(m[1] + corps * 0.33)}" text-anchor="middle" font-size="${f1(corps * 0.92)}" font-weight="700" fill="${t.couleur === 3 ? '#0b0b0b' : '#ffffff'}" pointer-events="none">${t.couleur + 1}</text>`)
+      }
+      a = b
+    }
+  }
+  s.push(`<text x="${f1(cx)}" y="${f1(h - corps * 0.35)}" text-anchor="middle" font-size="${f1(corps * 0.95)}" fill="${depasse ? ROUGE : ENCRE}" ${halo}>${echapper(texteTotal(c, o.unite))}</text>`)
+  return s.join('')
+}
+
+// ---- The sheet ---------------------------------------------------------------------------------
+
+export interface VignetteCarte {
+  cle: string
+  l: number
+  h: number
+  /** Drawing from the top left corner. */
+  svg: string
+}
+
+export type LigneLegende =
+  | { type: 'texte'; texte: string; gras?: boolean }
+  | { type: 'part'; couleur: number; texte: string }
+  | { type: 'symbole'; symbole: 'courbe' | 'vide' | 'depasse' | 'reference' | 'anneau' | 'parcelle' | 'isopieze' | 'point' | 'ecoulement'; texte: string; azimut?: number }
+
+export interface OptionsCarte {
+  vue: Vue
+  format: Format
+  points: PointCarto[]
+  vignettes: VignetteCarte[]
+  decalages: Record<string, Decalage>
+  parcelles: [number, number][][]
+  isopiezes: Isopiezes | null
+  titre: string
+  sousTitre: string
+  legende: LigneLegende[]
+  nord: boolean
+  echelle: boolean
+  georef: boolean
+  sources: string[]
+}
+
+const CORPS = 12
+
+/** Long legend lines cut at the spaces. */
+function couper(t: string, max: number): string[] {
+  const out: string[] = []
+  let l = ''
+  // French punctuation stays with its word.
+  for (const mot of t.replace(/ ([:;?!–])/g, '\u00a0$1').split(' ')) {
+    if (l && l.length + mot.length + 1 > max) {
+      out.push(l)
+      l = mot
+    } else l = l ? `${l} ${mot}` : mot
+  }
+  if (l) out.push(l)
+  return out
+}
+
+interface LignePosee {
+  ligne: LigneLegende
+  texte: string
+  tete: boolean
+}
+const lignesLegende = (l: LigneLegende[]): LignePosee[] => l.flatMap((x) => couper(x.texte, x.type === 'texte' ? 50 : 44).map((texte, i) => ({ ligne: x, texte, tete: i === 0 })))
+
+/** The boxes the map writes in its corners, which the charts avoid. */
+export function cartouches(o: Pick<OptionsCarte, 'format' | 'titre' | 'sousTitre' | 'legende' | 'nord' | 'echelle'>): { titre: Boite | null; legende: Boite | null; nord: Boite | null; echelle: Boite | null } {
+  const { l, h } = FORMATS[o.format]
+  const titres = couper(o.titre, 52)
+  const sous = couper(o.sousTitre, 74)
+  const lignes = lignesLegende(o.legende)
+  const larg = (x: LignePosee) => largeurTexte(x.texte, CORPS) + (x.ligne.type === 'texte' ? 0 : 34)
+  const hl = lignes.length * 17 + 14
+  return {
+    titre: titres.length ? { x: 14, y: 14, l: Math.max(...titres.map((t) => largeurTexte(t, 19)), ...sous.map((t) => largeurTexte(t, 12.5)), 60) + 24, h: titres.length * 23 + sous.length * 16 + 14 } : null,
+    legende: lignes.length ? { x: 14, y: h - 26 - hl, l: Math.max(...lignes.map(larg)) + 24, h: hl } : null,
+    nord: o.nord ? { x: l - 88, y: 14, l: 74, h: 90 } : null,
+    echelle: o.echelle ? { x: l - 254, y: h - 26 - 48, l: 240, h: 48 } : null,
+  }
+}
+
+/** Round length for the scale bar, 200 units at most. */
+export function longueurEchelle(mpp: number): number {
+  const max = 200 * mpp
+  const p = 10 ** Math.floor(Math.log10(max))
+  return max >= 5 * p ? 5 * p : max >= 2 * p ? 2 * p : p
+}
+
+function symbole(l: LigneLegende, y: number): string {
+  if (l.type === 'part') return `<rect x="0" y="${y - 11}" width="22" height="14" rx="3" fill="${COULEURS_PARTS[l.couleur]}"/><text x="11" y="${y}" text-anchor="middle" font-size="11" font-weight="700" fill="${l.couleur === 3 ? '#0b0b0b' : '#ffffff'}">${l.couleur + 1}</text>`
+  if (l.type !== 'symbole') return ''
+  const m = y - 4
+  switch (l.symbole) {
+    case 'courbe':
+      return `<line x1="0" x2="24" y1="${m}" y2="${m}" stroke="${BLEU}" stroke-width="2"/><circle cx="12" cy="${m}" r="3.2" fill="${BLEU}"/>`
+    case 'vide':
+      return `<circle cx="12" cy="${m}" r="3.4" fill="#ffffff" stroke="${BLEU}" stroke-width="1.4"/>`
+    case 'depasse':
+      return `<circle cx="12" cy="${m}" r="3.8" fill="${ROUGE}"/>`
+    case 'reference':
+      return `<line x1="0" x2="24" y1="${m}" y2="${m}" stroke="${ROUGE}" stroke-width="1.6" stroke-dasharray="5 3"/>`
+    case 'anneau':
+      return `<circle cx="12" cy="${m}" r="6" fill="none" stroke="${ROUGE}" stroke-width="2.4"/>`
+    case 'parcelle':
+      return `<rect x="1" y="${m - 6}" width="22" height="12" fill="none" stroke="#ffffff" stroke-width="4"/><rect x="1" y="${m - 6}" width="22" height="12" fill="none" stroke="#b0008e" stroke-width="2" stroke-dasharray="9 3 2 3"/>`
+    case 'isopieze':
+      return `<line x1="0" x2="24" y1="${m}" y2="${m}" stroke="#0b4f8a" stroke-width="1.6"/>`
+    case 'point':
+      return `<circle cx="12" cy="${m}" r="4" fill="${ENCRE}" stroke="#ffffff" stroke-width="1.4"/>`
+    case 'ecoulement':
+      return `<g transform="rotate(${Math.round(l.azimut ?? 0)} 12 ${m})"><path d="M12 ${m + 8}V${m - 6}M8 ${m - 2}L12 ${m - 8}L16 ${m - 2}" fill="none" stroke="#0b4f8a" stroke-width="2"/></g>`
+  }
+}
+
+/** Everything over the public maps. Each chart is a group `data-vignette`. */
+export function contenuSvg(o: OptionsCarte): string {
+  const { l, h } = FORMATS[o.format]
+  const P = (x: number, y: number) => versFeuille(o.vue, o.format, x, y)
+  const s: string[] = []
+
+  if (o.parcelles.length) {
+    const d = o.parcelles.map((a) => `M${a.map(([x, y]) => P(x, y).map(f1).join(' ')).join('L')}Z`).join('')
+    s.push(`<path d="${d}" fill="none" stroke="#ffffff" stroke-width="5" stroke-opacity="0.8" stroke-linejoin="round"/><path d="${d}" fill="none" stroke="#b0008e" stroke-width="2.4" stroke-dasharray="14 4 3 4" stroke-linejoin="round"/>`)
+  }
+
+  for (const iso of o.isopiezes?.lignes ?? []) {
+    if (!iso.segments.length) continue
+    const d = iso.segments.map(([x1, y1, x2, y2]) => `M${P(x1, y1).map(f1).join(' ')}L${P(x2, y2).map(f1).join(' ')}`).join('')
+    s.push(`<path d="${d}" fill="none" stroke="#ffffff" stroke-width="3.4" stroke-opacity="0.65" stroke-linecap="round"/><path d="${d}" fill="none" stroke="#0b4f8a" stroke-width="1.5" stroke-linecap="round"/>`)
+    const vus = iso.segments.map((g) => P((g[0] + g[2]) / 2, (g[1] + g[3]) / 2)).filter(([X, Y]) => X > 40 && X < l - 40 && Y > 40 && Y < h - 40)
+    const m = vus[Math.floor(vus.length / 2)]
+    if (m) s.push(`<text x="${f1(m[0])}" y="${f1(m[1] + 4)}" text-anchor="middle" font-size="11" fill="#0b4f8a" font-weight="600" paint-order="stroke" stroke="#ffffff" stroke-width="3.5">${String(iso.niveau).replace('.', ',')}</text>`)
+  }
+
+  const places = o.points.map((p) => ({ p, c: P(p.x, p.y) })).filter(({ c: [X, Y] }) => X > -20 && X < l + 20 && Y > -20 && Y < h + 20)
+  const par = new Map(o.vignettes.map((v) => [v.cle, v]))
+  // Leader lines first, under the points and the charts.
+  for (const { p, c } of places) {
+    const d = o.decalages[p.cle]
+    if (par.has(p.cle) && d && (d.dx || d.dy)) {
+      const xy = `x1="${f1(c[0])}" y1="${f1(c[1])}" x2="${f1(c[0] + d.dx)}" y2="${f1(c[1] + d.dy)}"`
+      s.push(`<line ${xy} stroke="#ffffff" stroke-width="3.4" stroke-opacity="0.8"/><line ${xy} stroke="${ENCRE}" stroke-width="1.1"/>`)
+    }
+  }
+  for (const { p, c } of places) {
+    s.push(`<circle cx="${f1(c[0])}" cy="${f1(c[1])}" r="4.4" fill="${ENCRE}" stroke="#ffffff" stroke-width="1.6"><title>${echapper(p.nom)}</title></circle>`)
+    if (!par.has(p.cle)) s.push(`<text x="${f1(c[0] + 8)}" y="${f1(c[1] + 4)}" font-size="11" fill="${ENCRE}" paint-order="stroke" stroke="#ffffff" stroke-width="3.2">${echapper(p.nom)}</text>`)
+  }
+  for (const { p, c } of places) {
+    const v = par.get(p.cle)
+    if (!v) continue
+    const d = o.decalages[p.cle] ?? { dx: 0, dy: 0 }
+    s.push(`<g data-vignette="${echapper(p.cle)}" transform="translate(${f1(c[0] + d.dx - v.l / 2)} ${f1(c[1] + d.dy - v.h / 2)})">${v.svg}</g>`)
+  }
+
+  // The sheet's own boxes, over everything.
+  const b = cartouches(o)
+  const cadre = (x: Boite) => `<rect x="${f1(x.x)}" y="${f1(x.y)}" width="${f1(x.l)}" height="${f1(x.h)}" rx="3" fill="#ffffff" fill-opacity="0.93" stroke="#8a9693" stroke-width="0.8"/>`
+  if (b.titre) {
+    s.push(cadre(b.titre))
+    let y = b.titre.y + 24
+    for (const t of couper(o.titre, 52)) {
+      s.push(`<text x="${b.titre.x + 12}" y="${y}" font-size="19" font-weight="700" fill="${ENCRE}">${echapper(t)}</text>`)
+      y += 23
+    }
+    y -= 3
+    for (const t of couper(o.sousTitre, 74)) {
+      s.push(`<text x="${b.titre.x + 12}" y="${y}" font-size="12.5" fill="${GRIS}">${echapper(t)}</text>`)
+      y += 16
+    }
+  }
+  if (b.legende) {
+    s.push(cadre(b.legende), `<g transform="translate(${b.legende.x + 12} ${f1(b.legende.y)})">`)
+    lignesLegende(o.legende).forEach(({ ligne, texte, tete }, i) => {
+      const y = 21 + i * 17
+      if (tete) s.push(symbole(ligne, y))
+      s.push(`<text x="${ligne.type === 'texte' ? 0 : 34}" y="${y}" font-size="${CORPS}" ${ligne.type === 'texte' && ligne.gras ? 'font-weight="700"' : ''} fill="${ENCRE}">${echapper(texte)}</text>`)
+    })
+    s.push('</g>')
+  }
+  if (b.nord) {
+    const [x, y] = [b.nord.x + b.nord.l / 2, b.nord.y + 54]
+    s.push(
+      cadre(b.nord),
+      `<g transform="translate(${f1(x)} ${f1(y)})"><path d="M-25 0H25M0 27V-25" stroke="${ENCRE}" stroke-width="1.6"/><path d="M0 -32L-7 -11L0 -16Z" fill="${ENCRE}"/><path d="M0 -32L7 -11L0 -16Z" fill="#ffffff" stroke="${ENCRE}" stroke-width="1"/><text x="0" y="-36" text-anchor="middle" font-size="14" font-weight="700" fill="${ENCRE}">N</text></g>`,
+    )
+  }
+  if (b.echelle) {
+    const m = longueurEchelle(o.vue.mpp)
+    const w = m / o.vue.mpp
+    const [x, y] = [b.echelle.x + 14, b.echelle.y + 24]
+    s.push(cadre(b.echelle), `<rect x="${x}" y="${y}" width="${f1(w / 2)}" height="6" fill="${ENCRE}"/><rect x="${f1(x + w / 2)}" y="${y}" width="${f1(w / 2)}" height="6" fill="#ffffff" stroke="${ENCRE}" stroke-width="0.9"/>`)
+    const unite = m >= 1000 ? [m / 1000, 'km'] : [m, 'm']
+    s.push(`<text x="${x}" y="${y - 5}" font-size="11" fill="${ENCRE}">0</text><text x="${f1(x + w)}" y="${y - 5}" text-anchor="middle" font-size="11" fill="${ENCRE}">${nombre(unite[0] as number)} ${unite[1]}</text>`)
+    s.push(`<text x="${x}" y="${y + 19}" font-size="11" fill="${GRIS}">1/${Math.round(denominateur(o.vue)).toLocaleString('fr-FR')} (imprimé en A4)</text>`)
+  }
+  const sources = [o.georef ? 'Lambert 93 (nord de la grille)' : 'Coordonnées locales, non géoréférencées', ...o.sources].join(' · ')
+  s.push(`<rect x="0" y="${h - 18}" width="${l}" height="18" fill="#ffffff" fill-opacity="0.9"/><text x="14" y="${h - 5.5}" font-size="10" fill="${GRIS}">${echapper(sources)}</text>`)
+  s.push(`<rect x="0.5" y="0.5" width="${l - 1}" height="${h - 1}" fill="none" stroke="${ENCRE}"/>`)
+  return s.join('')
+}
+
+export interface ImageCarte {
+  href: string
+  opacite: number
+  emprise: Emprise
+}
+
+/** An image of a public map placed on the sheet. */
+export function cadreImage(e: Emprise, v: Vue, f: Format): Boite {
+  const [x, y] = versFeuille(v, f, e.xmin, e.ymax)
+  return { x, y, l: (e.xmax - e.xmin) / v.mpp, h: (e.ymax - e.ymin) / v.mpp }
+}
+
+/** The whole map as a stand-alone file, its size in millimetres. */
+export function carteSvg(o: OptionsCarte, images: ImageCarte[]): string {
+  const { l, h } = FORMATS[o.format]
+  const im = images
+    .map((i) => {
+      const b = cadreImage(i.emprise, o.vue, o.format)
+      return `<image href="${echapper(i.href)}" x="${f1(b.x)}" y="${f1(b.y)}" width="${f1(b.l)}" height="${f1(b.h)}" preserveAspectRatio="none" opacity="${i.opacite}"/>`
+    })
+    .join('')
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${l} ${h}" width="${l / 4}mm" height="${h / 4}mm" ${POLICE}><rect width="${l}" height="${h}" fill="#ffffff"/>${im}${contenuSvg(o)}</svg>`
+}

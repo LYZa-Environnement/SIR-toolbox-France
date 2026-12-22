@@ -171,6 +171,9 @@ export default function Dossier() {
                 {v.id === 'journal' && inventaire.etat === 'pret' && inventaire.corbeille.length ? ` (${inventaire.corbeille.length} à la corbeille)` : ''}
               </button>
             ))}
+            <Link className="dos-onglet" to="/cartographie">
+              Cartographie
+            </Link>
             <Link className="dos-onglet" to="/modele-3d">
               Modèle 3D
             </Link>
