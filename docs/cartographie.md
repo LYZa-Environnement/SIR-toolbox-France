@@ -51,9 +51,11 @@ logs restent lus pour leurs coordonnées).
   cours d'eau, géologie en transparence, BSS (un clic ouvre la fiche).
 - Croix du nord (nord de la grille Lambert 93), barre d'échelle et échelle
   numérique valable pour une impression en A4, légende, sources.
-- Les graphiques se placent seuls sans se recouvrir, les courbes hors de la
-  parcelle quand il y a la place (réglable ; les disques restent sur leur
-  point) ; on peut les glisser.
+- Les courbes se placent seules autour du site, sans se recouvrir : la
+  parcelle (à défaut, le contour des points) reste dégagée. Le cadrage laisse
+  d'autant plus de place qu'il y a de courbes, et leur taille est la plus
+  grande qui tienne ; un curseur la règle à la main. Les camemberts restent
+  sur leur point. Tout graphique se déplace en le glissant.
 
 ## Exports
 

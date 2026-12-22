@@ -103,6 +103,10 @@
 .cart-barre .champ {
   margin: 0;
 }
+.cart-taille input {
+  width: 13rem;
+  padding: 0;
+}
 .cart-scene {
   position: sticky;
   top: 1rem;

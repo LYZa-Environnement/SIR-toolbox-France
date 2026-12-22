@@ -31,8 +31,7 @@ export interface Vue {
   mpp: number
 }
 
-export type Taille = 'petite' | 'moyenne' | 'grande'
-export const ECHELLES = [100, 200, 250, 500, 1000, 1500, 2000, 2500, 5000, 10000, 25000]
+export const ECHELLES = [100, 200, 250, 500, 750, 1000, 1250, 1500, 2000, 2500, 3000, 4000, 5000, 7500, 10000, 15000, 25000]
 export const denominateur = (v: Vue) => v.mpp * UNITES_PAR_METRE_PAPIER
 export const mppPour = (denom: number) => denom / UNITES_PAR_METRE_PAPIER
 
@@ -57,13 +56,13 @@ export function empriseVue(v: Vue, f: Format): Emprise {
   return { xmin: v.cx - w, xmax: v.cx + w, ymin: v.cy - h, ymax: v.cy + h }
 }
 
-/** The view that shows every point and the site, with room around for the charts. */
-export function cadrer(points: { x: number; y: number }[], parcelles: [number, number][][], f: Format): Vue {
+/** The view that shows every point and the site; `part`: share of the sheet they take, the rest for the charts around. */
+export function cadrer(points: { x: number; y: number }[], parcelles: [number, number][][], f: Format, part = 0.7): Vue {
   const xs = [...points.map((p) => p.x), ...parcelles.flat().map((p) => p[0])]
   const ys = [...points.map((p) => p.y), ...parcelles.flat().map((p) => p[1])]
   if (!xs.length) return { cx: 0, cy: 0, mpp: 0.25 }
   const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]
-  const mpp = Math.max((x1 - x0) / (FORMATS[f].l * 0.7), (y1 - y0) / (FORMATS[f].h * 0.7), 0.02)
+  const mpp = Math.max((x1 - x0) / (FORMATS[f].l * part), (y1 - y0) / (FORMATS[f].h * part), 0.02)
   // A usual scale, the first one that holds everything.
   const denom = ECHELLES.find((e) => mppPour(e) >= mpp)
   return { cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, mpp: denom ? mppPour(denom) : mpp }
@@ -97,6 +96,20 @@ function partDans(b: Boite, anneaux: [number, number][][]): number {
   let n = 0
   for (let i = 0; i < 6; i++) for (let j = 0; j < 6; j++) if (dansAnneaux(anneaux, b.x + (b.l * i) / 5, b.y + (b.h * j) / 5)) n++
   return n / 36
+}
+
+/** Convex outline of the points: the site, when no parcel is known. */
+export function contour(points: [number, number][]): [number, number][] {
+  const l = [...points].sort((a, b) => a[0] - b[0] || a[1] - b[1])
+  const moitie = (pts: [number, number][]) => {
+    const h: [number, number][] = []
+    for (const p of pts) {
+      while (h.length > 1 && (h[h.length - 1][0] - h[h.length - 2][0]) * (p[1] - h[h.length - 2][1]) - (h[h.length - 1][1] - h[h.length - 2][1]) * (p[0] - h[h.length - 2][0]) <= 0) h.pop()
+      h.push(p)
+    }
+    return h.slice(0, -1)
+  }
+  return l.length < 3 ? [] : [...moitie(l), ...moitie([...l].reverse())]
 }
 
 type Trait = [number, number, number, number]
@@ -149,17 +162,23 @@ export function placerVignettes(
     const essayer = (d: Decalage, distance: number) => {
       const b = boite(v, d)
       let c = distance * 6
-      for (const p of poses) c += recouvrement(b, p) * 4
-      for (const p of obstacles) c += recouvrement(b, p) * 3
+      if (c >= cout) return
+      // Around the site, a chart goes far rather than over another one.
+      const poids = eviter ? 12 : 4
+      for (const p of poses) c += recouvrement(b, p) * poids
+      for (const p of obstacles) c += recouvrement(b, p) * poids
+      if (c >= cout) return
       const large = { x: b.x - 6, y: b.y - 6, l: b.l + 12, h: b.h + 12 }
       for (const [X, Y] of points) if ((X !== v.X || Y !== v.Y || !o.surPoint) && X > large.x && X < large.x + large.l && Y > large.y && Y < large.y + large.h) c += 2500
       c += (b.l * b.h - recouvrement(b, { x: 6, y: 6, l: feuille.l - 12, h: feuille.h - 12 })) * 8
       // Already worse: the finer checks are not needed.
       if (c >= cout) return
-      if (eviter) c += partDans(b, eviter) * b.l * b.h * 1.5
+      if (eviter) c += partDans(b, eviter) * b.l * b.h * 12
       if (distance) {
         const t = trait(v, d)
         for (const u of traits) if (croise(t, u)) c += 3000
+        // A line over another point would seem to be that point's.
+        for (const [X, Y] of points) if (Math.hypot(X - v.X, Y - v.Y) > 1 && passeSous(t, { x: X - 7, y: Y - 7, l: 14, h: 14 })) c += 3000
         for (const p of poses) if (passeSous(t, p)) c += 6000
         for (const u of traits) if (passeSous(u, b)) c += 6000
       }
@@ -179,6 +198,10 @@ export function placerVignettes(
         essayer({ dx: ux * (bord + marge), dy: uy * (bord + marge) }, marge)
       }
     }
+    // Anywhere on the sheet, when the surroundings of the point are taken.
+    if (eviter)
+      for (let y = v.h / 2 + 8; y <= feuille.h - v.h / 2 - 22; y += 24)
+        for (let x = v.l / 2 + 8; x <= feuille.l - v.l / 2 - 8; x += 24) essayer({ dx: x - v.X, dy: y - v.Y }, Math.max(1, Math.hypot(Math.max(0, Math.abs(x - v.X) - v.l / 2), Math.max(0, Math.abs(y - v.Y) - v.h / 2))))
     out[v.cle] = mieux
     poses.push(boite(v, mieux))
     traits.push(trait(v, mieux))
@@ -186,11 +209,43 @@ export function placerVignettes(
   return out
 }
 
+/** Surface of the charts over one another, the sheet's boxes, its edges or the site: nil when all has found its place. */
+export function defautsPlacement(
+  vignettes: { cle: string; X: number; Y: number; l: number; h: number }[],
+  decalages: Record<string, Decalage>,
+  obstacles: Boite[],
+  feuille: { l: number; h: number },
+  eviter: [number, number][][],
+): number {
+  const b = vignettes.map((v) => ({ x: v.X + decalages[v.cle].dx - v.l / 2, y: v.Y + decalages[v.cle].dy - v.h / 2, l: v.l, h: v.h }))
+  let s = 0
+  b.forEach((x, i) => {
+    for (let j = 0; j < i; j++) s += recouvrement(x, b[j])
+    for (const o of obstacles) s += recouvrement(x, o)
+    s += x.l * x.h - recouvrement(x, { x: 0, y: 0, l: feuille.l, h: feuille.h }) + (eviter.length ? partDans(x, eviter) * x.l * x.h : 0)
+  })
+  return s < 1 ? 0 : s
+}
+
+/** Sizes tried when the size is automatic: the largest at which every chart finds its place. */
+export const GRANDEURS_AUTO = [1, 0.85, 0.72, 0.62, 0.54]
+
+/** The size at which the charts fit around the site; the least crowded one when none does. */
+export function grandeurAuto(placer: (k: number) => number): number {
+  let mieux = GRANDEURS_AUTO[0]
+  let defaut = Infinity
+  for (const k of GRANDEURS_AUTO) {
+    const d = placer(k)
+    if (!d) return k
+    if (d < defaut) [mieux, defaut] = [k, d]
+  }
+  return mieux
+}
+
 // ---- Charts ------------------------------------------------------------------------------------
 
 export interface OptionsCourbe {
   parametre: ParametreCarto
-  taille: Taille
   log: boolean
   /** The measurements the vertical axis is made for: the point's own, or those of all the points sharing it. */
   axe: MesureCarto[]
@@ -201,12 +256,8 @@ export interface OptionsCourbe {
   fin: string
 }
 
-export const DIMENSIONS_COURBE: Record<Taille, { l: number; h: number; corps: number }> = {
-  petite: { l: 132, h: 84, corps: 8.5 },
-  moyenne: { l: 176, h: 112, corps: 10 },
-  grande: { l: 232, h: 146, corps: 11.5 },
-}
-export const RAYONS: Record<Taille, { r: number; corps: number }> = { petite: { r: 22, corps: 9 }, moyenne: { r: 32, corps: 10.5 }, grande: { r: 46, corps: 12 } }
+export const DIMENSIONS_COURBE = { l: 176, h: 112, corps: 10 }
+const CAMEMBERT = { r: 32, corps: 10.5 }
 
 const temps = (iso: string) => Date.parse(`${iso}T12:00:00Z`)
 const moisCourt = (iso: string) => `${iso.slice(5, 7)}/${iso.slice(0, 4)}`
@@ -243,7 +294,7 @@ export function domaine(valeurs: number[], ref: number | null, o: { log: boolean
 
 /** A point's curve over time, from its top left corner. */
 export function courbeSvg(nom: string, mesures: MesureCarto[], o: OptionsCourbe): string {
-  const { l, h, corps } = DIMENSIONS_COURBE[o.taille]
+  const { l, h, corps } = DIMENSIONS_COURBE
   const p = o.parametre
   const ref = p.reference?.valeur ?? null
   const valeurs = o.axe.map((m) => m.valeur)
@@ -278,7 +329,7 @@ export function courbeSvg(nom: string, mesures: MesureCarto[], o: OptionsCourbe)
     s.push(`<text x="${f1(x1)}" y="${f1(yVc)}" text-anchor="end" font-size="${f1(corps * 0.8)}" fill="${ROUGE}" paint-order="stroke" stroke="#ffffff" stroke-width="2.4">VC ${nombre(ref)}</text>`)
   } else if (ref !== null) s.push(`<text x="${f1(x1)}" y="${f1(y1 - 1)}" text-anchor="end" font-size="${f1(corps * 0.8)}" fill="${ROUGE}">VC ${nombre(ref)} ↑</text>`)
   if (mesures.length > 1) s.push(`<polyline points="${mesures.map((m) => `${f1(X(m.date))},${f1(Y(m.valeur))}`).join(' ')}" fill="none" stroke="${BLEU}" stroke-width="1.8" stroke-linejoin="round"/>`)
-  const r = o.taille === 'petite' ? 2.1 : 2.7
+  const r = 2.7
   for (const m of mesures) {
     const depasse = ref !== null && !m.inferieur && m.valeur > ref
     const c = depasse ? ROUGE : BLEU
@@ -299,14 +350,13 @@ export interface TrancheCarte {
 
 export interface OptionsCamembert {
   tranches: TrancheCarte[]
-  taille: Taille
   unite: string
   /** Highest total of the map: the surfaces follow the totals; null: all alike. */
   maxTotal: number | null
 }
 
 const rayon = (c: Camembert, o: OptionsCamembert) => {
-  const { r } = RAYONS[o.taille]
+  const { r } = CAMEMBERT
   return o.maxTotal && o.maxTotal > 0 ? r * Math.max(0.45, Math.sqrt(c.total / o.maxTotal)) : r
 }
 
@@ -325,7 +375,7 @@ export function lignesDepassement(c: Camembert, o: Pick<OptionsCamembert, 'tranc
 }
 
 export function dimensionsCamembert(nom: string, c: Camembert, o: OptionsCamembert): { l: number; h: number; r: number; centre: number } {
-  const { corps } = RAYONS[o.taille]
+  const { corps } = CAMEMBERT
   const r = rayon(c, o)
   const rouges = lignesDepassement(c, o)
   const l = Math.max(2 * r + 10, largeurTexte(nom, corps * 1.1) + 6, largeurTexte(texteTotal(c, o.unite), corps * 0.95) + 6, ...rouges.map((t) => largeurTexte(t, corps * 0.95) + 6))
@@ -336,7 +386,7 @@ const texteTotal = (c: Camembert, unite: string) => (c.total > 0 ? `${nombre(c.t
 
 /** A point's pie, from the top left corner of its box: name above, total below. */
 export function camembertSvg(nom: string, c: Camembert, o: OptionsCamembert): string {
-  const { corps } = RAYONS[o.taille]
+  const { corps } = CAMEMBERT
   const { l, h, r, centre } = dimensionsCamembert(nom, c, o)
   const cx = l / 2
   const depasse = c.parts.some((p) => p.depasse)
