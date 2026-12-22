@@ -18,20 +18,29 @@ volets colorés repliés par défaut (`src/components/resultats/Volet.tsx`) :
 - conditions de prélèvement ;
 - **qualité des gaz du sol** (nuage O2 / CO2, `NuageGaz.tsx`) ;
 - **[conditions de la nappe](conditions-nappe.md)** (eaux souterraines) ;
-- campagnes, positions hydrauliques, contrôle qualité, tableau, signatures ;
+- eaux souterraines : profil hydraulique ; sols et gaz du sol : contrôle
+  qualité, tableau et valeurs de comparaison ;
+- signatures ;
 - **familles de points** (`src/lib/resultats/familles.ts`,
   `FamillesOuvrages.tsx`) : tous les composés analysés et les paramètres de
   terrain, centrés-réduits, classification de Ward, nombre de familles par
-  la silhouette, carte des deux premiers axes d’une ACP et profil de chaque
+  la silhouette, noms tirés de ce qui les distingue (polluants, puis état
+  redox et minéralisation de l'eau, relatifs à la moyenne), carte des deux premiers axes d’une ACP et profil de chaque
   point.
 
 Les tableaux de la page se trient par leurs en-têtes de colonne
 (`src/lib/tri.ts`).
 
-**Positions hydrauliques** : charge = altitude NGF du repère − niveau
-statique initial (fiches), profil amont → aval des ouvrages avec les
-concentrations, positions proposées d'après les cotes (`hydraulique.ts`,
-`ProfilHydraulique.tsx`).
+**Profil hydraulique** : charge = altitude NGF du repère − niveau statique
+initial (fiches), ouvrages de l'amont à l'aval avec leurs concentrations
+(`hydraulique.ts`, `ProfilHydraulique.tsx`), à partir de deux ouvrages cotés.
+Les positions ne se saisissent pas ici : ouvrages amont des réglages du
+dossier, sinon nom de l'ouvrage, sinon tiers des charges. Elles servent à la
+lecture amont / aval de l'export expert.
+
+**Eaux souterraines** : le contrôle qualité et le tableau des résultats ne
+sont pas affichés ; l'onglet « Contrôle qualité » et le tableau restent dans
+l'Excel, blancs et doublons étant reconnus à leur nom.
 
 ## Lecture du fichier du laboratoire
 
@@ -52,8 +61,7 @@ concentrations, positions proposées d'après les cotes (`hydraulique.ts`,
   « < LQ » (`reporting_detection_limit`) ; un même résultat rendu dans deux
   rapports n'est compté qu'une fois. La page met en forme la campagne la
   plus récente de la matrice choisie, une liste permet d'en choisir une
-  autre ; en eaux souterraines, les trois campagnes précédentes du fichier
-  lui sont comparées.
+  autre.
 - Gaz du sol : conversion µg/support → µg/m³ avec la durée et le débit de
   prélèvement (`calc.ts`) ; les concentrations déjà données par le
   laboratoire (canisters, Radiello…) sont reprises telles quelles.
@@ -63,8 +71,7 @@ concentrations, positions proposées d'après les cotes (`hydraulique.ts`,
 - Valeurs de comparaison au choix par matrice, dont « Aucune ».
 - Une campagne rendue en plusieurs fichiers se réunit dans un même tableau
   (`fusion.ts`) : échantillons rapprochés par leur nom, paramètres par
-  n° CAS ou par nom, unités converties. Chaque campagne comparée peut aussi
-  recevoir plusieurs fichiers.
+  n° CAS ou par nom, unités converties.
 
 ## Fiches de prélèvement
 
@@ -109,18 +116,10 @@ feuilles d'interprétation, chacune avec son mode de lecture et une figure :
   total de l'échantillon, composés désignés par leur abréviation, et
   `totaux_et_diametres.csv` pour des symboles proportionnels dans un SIG.
 
-## Comparaison de campagnes (eaux souterraines)
+## Plusieurs campagnes
 
-Jusqu'à quatre campagnes (`campagnes.ts`) :
-
-- date et régime (hautes / basses eaux) de chaque campagne ;
-- association des échantillons par ouvrage, corrigeable, ouvrages non
-  échantillonnés admis ;
-- onglets « Comparaison campagnes », « Évolutions et tendances » (sommes
-  COHV, BTEX, HAP, HCT, contraste HE / BE) et « Graphiques évolution »,
-  limités aux ouvrages échantillonnés lors d'au moins deux campagnes ;
-- onglet « Statistiques campagnes » sur l'ensemble des données :
-  distribution, par campagne, par régime, par ouvrage, corrélations de rang.
+La page met en forme une campagne à la fois ; l'évolution d'une campagne à
+l'autre se lit dans [Suivi temporel](suivi-temporel.md).
 
 ## Valeurs guides ERM
 

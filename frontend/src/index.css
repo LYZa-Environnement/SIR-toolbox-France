@@ -3607,6 +3607,11 @@ svg .halo {
   min-width: 20rem;
   white-space: normal;
 }
+.st-pistes__sauf {
+  display: block;
+  font-weight: 400;
+  color: var(--color-muted);
+}
 .st-pistes__table th:last-child {
   text-align: left;
 }

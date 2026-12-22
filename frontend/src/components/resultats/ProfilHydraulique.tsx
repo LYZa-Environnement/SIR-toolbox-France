@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { acronyme } from '../../lib/resultats/acronymes'
 import { LIBELLES_POSITION, type Position } from '../../lib/resultats/expert/amontAval'
-import { ecartCharges, proposerPositions, type OuvrageHydro } from '../../lib/resultats/hydraulique'
+import { ecartCharges, type OuvrageHydro } from '../../lib/resultats/hydraulique'
 import type { Lecture, Parametre } from '../../lib/resultats/parse'
 
 type Guide = { valeur: number; source: string } | null
@@ -28,20 +28,18 @@ function couleur(v: number | null, inferieur: boolean, g: Guide): string {
  * (upgradient, left) to the lowest (downgradient, right), with the
  * measuring points, the water levels and the piezometric line; above each
  * well, the chosen compound. Below, the main compounds from upgradient to
- * downgradient. A click on a well gives its figures and sets its position.
+ * downgradient. A click on a well gives its figures.
  */
 export function ProfilHydraulique({
   ouvrages,
   lecture,
   guides,
   positions,
-  onPositions,
 }: {
   ouvrages: OuvrageHydro[]
   lecture: Lecture
   guides: Record<string, Guide>
   positions: Record<string, Position>
-  onPositions: (p: Record<string, Position>) => void
 }) {
   const tries = useMemo(() => [...ouvrages].sort((a, b) => b.charge - a.charge), [ouvrages])
   const echantillon = (o: OuvrageHydro) => o.echantillons[0]
@@ -79,7 +77,6 @@ export function ProfilHydraulique({
   }
 
   const ecart = ecartCharges(tries)!
-  const proposees = proposerPositions(tries)
   const sel = tries.find((o) => o.nom === choisi) ?? null
 
   return (
@@ -96,9 +93,6 @@ export function ProfilHydraulique({
             ))}
           </select>
         </label>
-        <button type="button" className="btn btn--petit" onClick={() => onPositions({ ...positions, ...proposees })}>
-          Proposer les positions d’après les cotes
-        </button>
         <span className="carte__compte">
           Écart de charge : {fr(ecart.ecart)} m entre {ecart.haut.nom} ({fr(ecart.haut.charge)} m NGF) et {ecart.bas.nom} ({fr(ecart.bas.charge)} m NGF)
         </span>
@@ -113,34 +107,13 @@ export function ProfilHydraulique({
             <span className="puce puce--neutre">Charge {fr(sel.charge)} m NGF</span>
             {sel.repere !== null && <span className="puce puce--neutre">Repère {fr(sel.repere)} m NGF</span>}
             {sel.niveau !== null && <span className="puce puce--neutre">Niveau statique {fr(sel.niveau)} m / repère</span>}
-            <label className="puce puce--neutre">
-              Position :{' '}
-              <select
-                value={positions[echantillon(sel)] ?? ''}
-                onChange={(e) => {
-                  const suite = { ...positions }
-                  for (const s of sel.echantillons) {
-                    if (e.target.value) suite[s] = e.target.value as Position
-                    else delete suite[s]
-                  }
-                  onPositions(suite)
-                }}
-              >
-                <option value="">— non renseignée —</option>
-                {(Object.keys(LIBELLES_POSITION) as Position[]).map((p) => (
-                  <option key={p} value={p}>
-                    {LIBELLES_POSITION[p]}
-                  </option>
-                ))}
-              </select>
-            </label>
+            {positions[echantillon(sel)] && <span className="puce puce--neutre">{LIBELLES_POSITION[positions[echantillon(sel)]]}</span>}
             <button type="button" className="btn btn--ghost btn--petit" onClick={() => setChoisi(null)}>
               Fermer
             </button>
           </div>
           <p>
-            Rang {tries.indexOf(sel) + 1} sur {tries.length} de la plus haute à la plus basse charge
-            {proposees[echantillon(sel)] ? ` — position proposée d’après les cotes : ${LIBELLES_POSITION[proposees[echantillon(sel)]].toLowerCase()}` : ''}.
+            Rang {tries.indexOf(sel) + 1} sur {tries.length} de la plus haute à la plus basse charge.
           </p>
         </div>
       )}

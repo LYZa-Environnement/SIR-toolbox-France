@@ -84,7 +84,7 @@ coordonnées sont connues). La comparaison amont / aval n'a plus de section
 - fiches par ouvrage : choix de la famille ; tableau des tendances : choix
   des composés et des ouvrages ;
 - dégradation des COHV : tableau d'ensemble (mélange au début et à la fin de
-  la période, lecture en une phrase), puis le graphique d'un ouvrage au clic ;
+  la période, lecture en une phrase), triable par colonne, puis le graphique d'un ouvrage au clic ;
 - grille du guide : seuls les points non satisfaits au départ, les autres
   statuts à la demande.
 
@@ -92,13 +92,21 @@ Ces choix sont enregistrés avec le dossier.
 
 ## Pistes pour le programme de surveillance
 
-Adapter, c'est supprimer une famille de composés dans son ensemble ou un
-ouvrage (`pistesSurveillance`). La suppression est envisageable quand rien
-n'est quantifié, ou que les concentrations sont stables ou en baisse et
-toujours sous la valeur de référence, sur 4 campagnes et 2 ans au moins ;
-« à confirmer » quand il manque une valeur de référence ; sinon la famille
-ou l'ouvrage est à conserver, avec la raison. L'ouvrage amont et deux
-ouvrages à l'aval sont toujours conservés.
+Adapter, c'est supprimer une famille de composés, sur tous les ouvrages ou
+une grande partie d'entre eux, ou supprimer un ouvrage (`pistesSurveillance`) :
+
+- **famille** : jugée ouvrage par ouvrage ; elle peut quitter ceux où elle
+  n'est jamais quantifiée, ou stable ou en baisse et toujours sous la valeur
+  de référence. Il en faut les deux tiers au moins, hors amont, et deux
+  (`PART_FAMILLE`, seuil propre à l'outil) ; elle reste alors sur les
+  ouvrages nommés, et à l'amont pour comparaison ;
+- **ouvrage** : envisageable quand tous ses composés sont stables ou en
+  baisse et sous la valeur de référence ; à confirmer quand un composé ne
+  remplit qu'une des deux conditions ; à conserver quand un composé n'en
+  remplit aucune ;
+- à confirmer aussi : moins de 4 campagnes ou de 2 ans, valeur de référence
+  manquante, ouvrage redondant avec un voisin ;
+- l'ouvrage amont et deux ouvrages à l'aval sont toujours conservés.
 
 ## Guide « Évolution et arrêt de la surveillance des eaux souterraines »
 

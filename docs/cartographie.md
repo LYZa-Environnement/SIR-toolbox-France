@@ -1,0 +1,53 @@
+# Cartographie des résultats
+
+Page : `frontend/src/pages/Cartographie.tsx` — catégorie **4. Synthèse et
+modèle conceptuel**, et « Analyser et exporter » du dossier. Calculs et
+tracé : `frontend/src/lib/cartographie/` ; carte à l'écran :
+`frontend/src/components/cartographie/`.
+
+Une carte 2D à l'échelle, avec un graphique sur chaque point.
+
+## Données
+
+Les mêmes que le modèle 3D (`lireSourcesDossier`, `preparerDonnees`) : eaux
+souterraines, sols et gaz du sol du dossier, ou fichiers déposés. Ouverte
+depuis « Analyser et exporter », la carte se limite aux fichiers cochés (les
+logs restent lus pour leurs coordonnées).
+
+- Coordonnées : points d'investigation du dossier, sinon suivi, sinon logs,
+  converties en Lambert 93. Les points sans coordonnées sont listés.
+- Sols et gaz du sol : une campagne par mois de prélèvement ; pour les sols,
+  la valeur la plus forte sur la profondeur.
+- Valeurs de comparaison : celles de Suivi temporel (eaux) et des réglages
+  du dossier (sols, gaz).
+
+## Sur chaque point
+
+- **Évolution d'un paramètre** : courbe sur les campagnes choisies, valeur de
+  comparaison en tireté (« VC 10 »), dépassements en rouge, non quantifiés en
+  creux à la LQ. Une valeur de comparaison plus de cinq fois supérieure aux
+  mesures sort de l'axe et s'écrit « VC 100 ↑ » (l'échelle logarithmique la
+  montre). Le niveau de la nappe et les paramètres de terrain se tracent
+  aussi.
+- **Camembert** : sept paramètres au plus, ramenés à l'unité du premier ; ceux
+  qui ne s'additionnent pas sont écartés et signalés, ainsi qu'une somme
+  choisie avec ses propres composés. Valeur : dernière campagne du point,
+  moyenne ou maximum. Un résultat non quantifié compte zéro. Un anneau rouge
+  marque au moins un dépassement.
+
+## Fond, couches, mise en page
+
+- Fonds : Plan IGN, photographie aérienne actuelle ou 1950-1965, état-major,
+  carte géologique 1/50 000, sans fond.
+- Couches : limite de la parcelle (site du dossier), isopièzes de la dernière
+  campagne choisie ayant trois niveaux NGF (krigeage du modèle 3D), cadastre,
+  cours d'eau, géologie en transparence, BSS (un clic ouvre la fiche).
+- Croix du nord (nord de la grille Lambert 93), barre d'échelle et échelle
+  numérique valable pour une impression en A4, légende, sources.
+- Les graphiques se placent seuls sans se recouvrir ; on peut les glisser.
+
+## Exports
+
+PNG, SVG, impression ou PDF en A4. Un serveur public qui n'autorise pas la
+copie de ses images est absent du PNG et du SVG (un message le dit) ;
+l'impression garde ce qui s'affiche.

@@ -12,11 +12,11 @@ import { CarteResultats } from '../components/resultats/CarteResultats'
 import { NuageGaz } from '../components/resultats/NuageGaz'
 import { FamillesOuvrages } from '../components/resultats/FamillesOuvrages'
 import { ProfilHydraulique } from '../components/resultats/ProfilHydraulique'
-import type { OuvrageHydro } from '../lib/resultats/hydraulique'
+import { proposerPositions, type OuvrageHydro } from '../lib/resultats/hydraulique'
 import type { Mesure as MesureFamille, Variable as VariableFamille } from '../lib/resultats/familles'
 import { Tuile, Volet } from '../components/resultats/Volet'
 import SelectionSortie from '../components/resultats/SelectionSortie'
-import { cleSortie, decrireEchantillons, ouvrageDuNom, typeOuvrage } from '../lib/resultats/selection'
+import { decrireEchantillons } from '../lib/resultats/selection'
 import { associationAuto } from '../lib/nappe/donnees'
 import { cleOuvrage as cleFiche } from '../lib/nappe/fiches'
 import ZoneDepot from '../components/ZoneDepot'
@@ -28,19 +28,15 @@ import { ConditionsNappe, type EtatNappe } from '../components/nappe/ConditionsN
 import { useSynchroDossier } from '../lib/dossier/useSynchroDossier'
 import { useTransmission } from '../lib/dossier/useSynchroDossier'
 import type { OptionsResultats } from '../lib/dossier/sorties'
-import { cleOuvrage as cleOuvrageDossier, ouvrageDeEchantillon } from '../lib/dossier/controles'
+import { cleOuvrage as cleOuvrageDossier } from '../lib/dossier/controles'
 import { cleOuvrageHarmonisee } from '../lib/dossier/harmonisation'
 import { dossierOuvert } from '../lib/dossier/session'
 import { associer as associerAuPoint, familleParNom } from '../lib/dossier/association'
-import { lireEtatPoints } from '../lib/dossier/points'
 import { usePointsDossier } from '../lib/dossier/useSynchroDossier'
 import type { Transmission } from '../lib/dossier/transmission'
 import type { Rapport as RapportNappe } from '../lib/nappe/export'
 import { ficheDe, libelleDates, type SourceDebit, type SourceDuree } from '../lib/resultats/fichesGaz'
 import { evaluerQualite, REFERENCES_QUALITE, syntheseQualite } from '../lib/resultats/qualiteGaz'
-import { PositionsHydrauliques } from '../components/PositionsHydrauliques'
-import { Campagnes, type AutreCampagne, type InfoCampagne } from '../components/Campagnes'
-import { associer, composes, libelleCourt, type Campagne, type Ouvrage } from '../lib/resultats/campagnes'
 import { positionsAuto, type Position } from '../lib/resultats/expert/amontAval'
 import {
   legendeGuides,
@@ -84,9 +80,6 @@ function libelleMatrice(m: Matrice, milieu: MilieuAir): string {
 function dansLa(libelle: string): string {
   return libelle.startsWith('air') ? `l'${libelle}` : `les ${libelle}`
 }
-/** Earlier campaigns of a multi-campaign export compared with the one shown (four campaigns in all). */
-const MAX_ANTERIEURES = 3
-
 export default function ResultatsLabo() {
   const [matrice, setMatrice] = useState<Matrice | null>(null)
   const [milieu, setMilieu] = useState<MilieuAir>('gaz du sol')
@@ -120,13 +113,8 @@ export default function ResultatsLabo() {
   const [qualifications, setQualifications] = useState<Record<string, Qualification>>({})
   const [seuilDoublon, setSeuilDoublon] = useState(30)
   const [positions, setPositions] = useState<Record<string, Position>>({})
-  const [positionsDetectees, setPositionsDetectees] = useState<Record<string, Position>>({})
   const [facteurAmontAval, setFacteurAmontAval] = useState(2)
-  const [infoPrincipale, setInfoPrincipale] = useState<InfoCampagne>({ date: '', regime: null })
-  const [autres, setAutres] = useState<AutreCampagne[]>([])
-  /** Wells matched by hand; null: matched by name. */
-  const [ouvragesManuels, setOuvragesManuels] = useState<Ouvrage[] | null>(null)
-  const [facteurEvolution, setFacteurEvolution] = useState(2)
+  const [infoPrincipale, setInfoPrincipale] = useState<{ date: string; regime: 'HE' | 'BE' | null }>({ date: '', regime: null })
   const [titre, setTitre] = useState('')
   const [sousTitre, setSousTitre] = useState(SOUS_TITRE_DEFAUT)
   /** Soil gas sampling sheets, and the samples matched to them by hand. */
@@ -211,31 +199,15 @@ export default function ResultatsLabo() {
       setSurcharges({})
       setParFamille({})
       setQualifications(qualifierAuto(l.points))
-      const detectees = positionsAuto(l.points)
-      setPositions(detectees)
-      setPositionsDetectees(detectees)
+      setPositions(positionsAuto(l.points))
       setSeuilDoublon(matrice === 'sol' ? 50 : 30)
       setCoucheApercu('CM')
-      setOuvragesManuels(null)
-      // One multi-campaign export alone: the campaign shown, and for groundwater the earlier ones compared with it.
+      // One multi-campaign export alone: the campaign shown can be changed.
       const seul = fs.length === 1 ? plusieurs : null
-      // The earlier campaigns of a previous export go with it.
-      if (multi && !seul) setAutres([])
       setMulti(seul)
       if (seul) {
-        const i = seul.campagnes.findIndex((c) => c.extrait === seul.choisie)
-        const c = seul.campagnes[i]
+        const c = seul.campagnes.find((x) => x.extrait === seul.choisie)
         setInfoPrincipale({ date: c?.date ?? '', regime: null })
-        if (matrice === 'eau') {
-          setAutres(
-            seul.campagnes.slice(i + 1, i + 1 + MAX_ANTERIEURES).map((a) => {
-              const la = finaliser(a.lecture, 'eau')
-              const q = qualifierAuto(la.points)
-              const nom = `${seul.fichier.name} (${a.libelle})`
-              return { date: a.date, regime: null, lecture: la, fichier: nom, controles: la.points.filter((p) => estControle(q[p.nom])).map((p) => p.nom), bruts: [{ nom, lecture: a.lecture }] }
-            }),
-          )
-        }
       }
     } catch (e) {
       setLecture(null)
@@ -266,10 +238,7 @@ export default function ResultatsLabo() {
       setSaisies((s) => ({ ...remplis, ...s }))
     }
     setQualifications((q) => ({ ...qualifierAuto(l.points), ...q }))
-    const detectees = positionsAuto(l.points)
-    setPositions((p) => ({ ...detectees, ...p }))
-    setPositionsDetectees(detectees)
-    setOuvragesManuels(null)
+    setPositions((p) => ({ ...positionsAuto(l.points), ...p }))
   }
 
   const messageLecture = (f: File, e: unknown) =>
@@ -374,17 +343,6 @@ export default function ResultatsLabo() {
     return g
   }, [lecture, surcharges, parFamille, automatiques, sansReference])
 
-  // Other campaigns of the same wells (groundwater).
-  const campagnes = useMemo((): Campagne[] => {
-    if (!lecture || matrice !== 'eau' || !autres.length) return []
-    const principale: Campagne = {
-      lecture: { ...lecture, points: retenus },
-      fichier,
-      ...infoPrincipale,
-      controles: retenus.filter((p) => estControle(qualifications[p.nom])).map((p) => p.nom),
-    }
-    return [principale, ...autres]
-  }, [lecture, matrice, autres, fichier, infoPrincipale, qualifications, retenus])
   // A sample's well as the dossier reads it: the user's choice in the dossier, else its matching on the dossier's points.
   const etatPoints = usePointsDossier()
   const [associationsDossier, setAssociationsDossier] = useState<Record<string, string>>({})
@@ -398,48 +356,6 @@ export default function ResultatsLabo() {
       return a && !a.suffixe ? cleOuvrageDossier(a.point) : cleOuvrageHarmonisee(nom)
     }
   }, [etatPoints, associationsDossier])
-  const ouvrages = useMemo(() => ouvragesManuels ?? associer(campagnes, cleDe), [ouvragesManuels, campagnes, cleDe])
-
-  /** Comparison value of each compound across the campaigns' files: the
-   *  main file's, else the ERM value in the compound's unit. */
-  const guidesCampagnes = useMemo(() => {
-    const g: Record<string, { valeur: number; source: string } | null> = {}
-    if (!campagnes.length || !matrice || sansReference) return g
-    for (const c of composes(campagnes)) {
-      const principal = c.parametres[0]
-      const ref = c.parametres.find((x) => x && x.unite === c.unite)!
-      g[c.cle] = principal && principal.unite === c.unite ? (guides[principal.cle] ?? null) : valeurGuideEn(matrice, ref, { metaux, repere }, c.unite)
-    }
-    return g
-  }, [campagnes, guides, matrice, metaux, repere, sansReference])
-
-  /** A lab file for a campaign: a new one, the main one (index 0), or one
-   *  of the others, merged with that campaign's earlier files. */
-  async function ajouterCampagne(fs: File[], cible: number | null): Promise<string | null> {
-    const { lus, erreurs } = await lireTous(fs, 'eau')
-    const message = erreurs.length ? `${erreurs.join(' ')} Si ce fichier vient bien d'un laboratoire, transmettez-le pour que son format soit pris en charge.` : null
-    if (!lus.length) return message
-    try {
-      if (cible === 0) {
-        reunir([...fichiers, ...lus])
-        return message
-      }
-      const actuelle = cible === null ? null : autres[cible - 1]
-      // Files chosen together make one campaign.
-      const bruts = [...(actuelle?.bruts ?? []), ...lus]
-      const l = finaliser(fusionnerLectures(bruts).lecture, 'eau')
-      const q = qualifierAuto(l.points)
-      // Blanks and duplicates: what was set aside stays so; the new samples by name.
-      const controles = [...new Set([...(actuelle?.controles ?? []), ...l.points.filter((p) => !actuelle?.lecture.points.some((x) => x.nom === p.nom) && estControle(q[p.nom])).map((p) => p.nom)])]
-      const campagne: AutreCampagne = { date: actuelle?.date ?? '', regime: actuelle?.regime ?? null, lecture: l, fichier: bruts.map((x) => x.nom).join(' + '), controles, bruts }
-      setAutres((a) => (cible === null ? [...a, campagne] : a.map((c, k) => (k === cible - 1 ? campagne : c))))
-      setOuvragesManuels(null)
-      return message
-    } catch (e) {
-      return `${lus.map((x) => x.nom).join(', ')} : ${(e as Error).message}`
-    }
-  }
-
   /** The soil gas quality sheet, when sampling sheets with readings are loaded. */
   function qualiteGazExport() {
     if (!conversion || !fichesGaz || !fichesGaz.fiches.some((f) => f.mesures.length)) return undefined
@@ -449,18 +365,6 @@ export default function ResultatsLabo() {
 
   /** What goes in the exported tables: the retained samples the user ticked at the Export step. */
   const retenusSortie = useMemo(() => retenus.filter((p) => !horsSortie[p.nom]), [retenus, horsSortie])
-  // Every campaign compared, and the wells of the comparison sheets: only what was ticked.
-  const campagnesSortie = useMemo(
-    () => campagnes.map((c, i) => ({ ...c, lecture: { ...c.lecture, points: c.lecture.points.filter((p) => !horsSortie[cleSortie(i, p.nom)]) } })),
-    [campagnes, horsSortie],
-  )
-  const ouvragesSortie = useMemo(
-    () =>
-      ouvrages
-        .map((o) => ({ ...o, echantillons: o.echantillons.map((n, i) => (n !== null && !horsSortie[cleSortie(i, n)] ? n : null)) }))
-        .filter((o) => o.echantillons.some((n) => n !== null)),
-    [ouvrages, horsSortie],
-  )
   /** Results above their comparison value, by sample (the filter of the Export step). */
   const depassementsParEchantillon = useMemo(() => {
     const d: Record<string, number> = {}
@@ -498,11 +402,10 @@ export default function ResultatsLabo() {
           qualifications,
           seuilDoublon,
           expert,
-          positions: matrice === 'eau' ? positions : undefined,
+          positions: matrice === 'eau' ? positionsEaux : undefined,
           facteurAmontAval,
-          campagnes: campagnes.length > 1 ? { campagnes: campagnesSortie, ouvrages: ouvragesSortie, facteur: facteurEvolution, guides: guidesCampagnes } : undefined,
         },
-        `Tableau X - Résultats ${libelle}${campagnes.length > 1 ? ' - comparaison campagnes' : ''}${expert ? ' - expert' : ''}.xlsx`,
+        `Tableau X - Résultats ${libelle}${expert ? ' - expert' : ''}.xlsx`,
       )
     } finally {
       setExport(null)
@@ -525,6 +428,9 @@ export default function ResultatsLabo() {
     setOuverts((o) => new Set(o).add(id))
     requestAnimationFrame(() => document.getElementById(`volet-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
   }
+
+  /** Comparison values typed in before (dossier), which nothing shows any more for groundwater. */
+  const valeursSaisies = [surcharges, parFamille].reduce((n, o) => n + Object.values(o).filter((v) => v?.trim()).length, 0)
 
   const retenusAnalyse = useMemo(() => retenus.filter((p) => !estControle(qualifications[p.nom])), [retenus, qualifications])
   const controlesCampagne = retenus.length - retenusAnalyse.length
@@ -567,6 +473,19 @@ export default function ResultatsLabo() {
       }))
       .filter((o) => o.echantillons.length)
   }, [matrice, rapportNappe, retenusAnalyse])
+
+  /** Position of each groundwater sample: upgradient wells of the dossier's settings, else what its name says, else its
+   *  hydraulic head among the wells'. */
+  const amontDossier = (matrice === 'eau' && reglagesDossier()?.amont?.join('|')) || ''
+  const positionsEaux = useMemo((): Record<string, Position> => {
+    if (matrice !== 'eau') return {}
+    const amont = new Set(amontDossier.split('|').filter(Boolean).map(cleOuvrageDossier))
+    return {
+      ...proposerPositions(ouvragesHydro),
+      ...positions,
+      ...Object.fromEntries(retenusAnalyse.filter((p) => amont.has(cleDe(p.nom))).map((p) => [p.nom, 'amont' as Position])),
+    }
+  }, [matrice, amontDossier, ouvragesHydro, positions, retenusAnalyse, cleDe])
 
   /** Field parameters of each sample, for the families of wells. */
   const terrainFamilles = useMemo((): { variables: VariableFamille[]; mesures: Record<string, Record<string, MesureFamille>> } | null => {
@@ -641,35 +560,8 @@ export default function ResultatsLabo() {
     return d
   }, [matrice, etatNappe, points])
   const echantillonsSortie = useMemo(() => {
-    const plusieurs = campagnes.length > 1
-    const principal = decrireEchantillons(retenus, qualifications, matrice === 'eau' ? positions : {}, depassementsParEchantillon, profondeursFiches, {
-      ...(plusieurs ? { libelle: libelleCourt(campagnes[0], 0) } : {}),
-      date: infoPrincipale.date,
-    })
-    if (!plusieurs || !matrice) return principal
-    // The other campaigns' samples (not their blanks and duplicates), their exceedances against the ERM values.
-    const autresListe = campagnes.slice(1).flatMap((c, k) => {
-      const depasse: Record<string, number> = {}
-      if (!sansReference)
-        for (const p of c.lecture.parametres.CM) {
-          const g = valeurGuideEn(matrice, p, { metaux, repere }, p.unite)
-          if (!g) continue
-          for (const pt of c.lecture.points) {
-            const m = c.lecture.valeurs.CM[pt.nom]?.[p.cle]
-            if (m && !m.inferieur && m.valeur !== null && m.valeur > g.valeur) depasse[pt.nom] = (depasse[pt.nom] ?? 0) + 1
-          }
-        }
-      const points = c.lecture.points.filter((p) => !c.controles.includes(p.nom))
-      return decrireEchantillons(points, {}, {}, depasse, {}, { prefixe: `${k + 1}|`, libelle: libelleCourt(c, k + 1), date: c.date })
-    })
-    // One well across the campaigns, as the comparison matches them ("Pz 01" and "PZ1"): named as in the latest file that has it.
-    const groupe = new Map<string, string>()
-    for (const o of ouvrages) {
-      const nom = ouvrageDuNom(o.echantillons.find((n) => n !== null) ?? o.nom)
-      o.echantillons.forEach((n, i) => n !== null && groupe.set(cleSortie(i, n), nom))
-    }
-    return [...principal, ...autresListe].map((e) => (groupe.has(e.cle) ? { ...e, ouvrage: groupe.get(e.cle)!, type: typeOuvrage(groupe.get(e.cle)!) } : e))
-  }, [campagnes, ouvrages, retenus, qualifications, matrice, positions, depassementsParEchantillon, profondeursFiches, infoPrincipale.date, sansReference, metaux, repere])
+    return decrireEchantillons(retenus, qualifications, matrice === 'eau' ? positionsEaux : {}, depassementsParEchantillon, profondeursFiches, { date: infoPrincipale.date })
+  }, [retenus, qualifications, matrice, positionsEaux, depassementsParEchantillon, profondeursFiches, infoPrincipale.date])
 
   // ---- Kept in the open dossier: the files read and every entry made on them ----
   const sauve = useMemo(
@@ -692,12 +584,8 @@ export default function ResultatsLabo() {
       qualifications,
       seuilDoublon,
       positions,
-      positionsDetectees,
       facteurAmontAval,
       infoPrincipale,
-      autres,
-      ouvragesManuels,
-      facteurEvolution,
       titre,
       sousTitre,
       fichesGaz,
@@ -708,7 +596,7 @@ export default function ResultatsLabo() {
       fichiersNappe,
       etatNappe,
     }),
-    [matrice, milieu, lecture, fichier, fichiers, notesFusion, saisies, exclus, horsSortie, unite, metaux, repere, sansReference, surcharges, parFamille, qualifications, seuilDoublon, positions, positionsDetectees, facteurAmontAval, infoPrincipale, autres, ouvragesManuels, facteurEvolution, titre, sousTitre, fichesGaz, assocManuelle, sourceDuree, sourceDebit, coucheApercu, fichiersNappe, etatNappe],
+    [matrice, milieu, lecture, fichier, fichiers, notesFusion, saisies, exclus, horsSortie, unite, metaux, repere, sansReference, surcharges, parFamille, qualifications, seuilDoublon, positions, facteurAmontAval, infoPrincipale, titre, sousTitre, fichesGaz, assocManuelle, sourceDuree, sourceDebit, coucheApercu, fichiersNappe, etatNappe],
   )
   useSynchroDossier({
     outil: 'resultats-labo',
@@ -736,12 +624,8 @@ export default function ResultatsLabo() {
       setQualifications(d.qualifications)
       setSeuilDoublon(d.seuilDoublon)
       setPositions(d.positions)
-      setPositionsDetectees(d.positionsDetectees)
       setFacteurAmontAval(d.facteurAmontAval)
       setInfoPrincipale(d.infoPrincipale)
-      setAutres(d.autres)
-      setOuvragesManuels(d.ouvragesManuels)
-      setFacteurEvolution(d.facteurEvolution)
       setTitre(d.titre)
       setSousTitre(d.sousTitre)
       setFichesGaz(d.fichesGaz)
@@ -834,20 +718,8 @@ export default function ResultatsLabo() {
     const o = t.options
     const fichiersDe = (indices: number[]) => indices.map((i) => t.fichiers[i]).filter(Boolean)
     void (async () => {
-      setAutres([])
       await charger(fichiersDe(o.principale.indices))
-      const amont = dossierOuvert()?.fiche.reglages?.amont
-      if (amont?.length) {
-        const cles = new Set(amont.map(cleOuvrageDossier))
-        const pts = lireEtatPoints()
-        const ref = pts.etat === 'pret' ? pts.points : []
-        const choix = o.associations ?? {}
-        const pointDu = (nom: string) => choix[nom] || (choix[nom] === undefined ? associerAuPoint(nom, 'eau', ref)?.point : undefined) || ouvrageDeEchantillon(nom)
-        setPositions((p) => Object.fromEntries(Object.entries(p).map(([nom, pos]) => [nom, cles.has(cleOuvrageDossier(pointDu(nom))) ? 'amont' : pos])))
-      }
       setInfoPrincipale({ date: o.principale.date, regime: o.principale.regime })
-      for (const a of o.autres) await ajouterCampagne(fichiersDe(a.indices), null)
-      if (o.autres.length) setAutres((liste) => liste.map((c, k) => ({ ...c, date: c.date || o.autres[k]?.date || '', regime: c.regime ?? o.autres[k]?.regime ?? null })))
       if (o.fiches.length) await chargerFichesPrelevement(fichiersDe(o.fiches))
       if (o.nappe) {
         setOuverts((v) => new Set([...v, 'nappe']))
@@ -995,9 +867,6 @@ export default function ResultatsLabo() {
                     </select>
                   </label>
                   <p style={{ margin: '0.35rem 0 0', fontSize: '0.85rem', color: 'var(--color-muted)' }}>
-                    {matrice === 'eau' && autres.length > 0
-                      ? `Elle est comparée ${autres.length > 1 ? `aux ${autres.length} campagnes précédentes` : 'à la campagne précédente'} (volet Campagnes). `
-                      : ''}
                     Pour suivre toutes les campagnes dans le temps, ouvrez ce fichier dans Suivi temporel ; dans un dossier d’étude, chaque campagne
                     du fichier est rangée à sa date.
                   </p>
@@ -1094,14 +963,32 @@ export default function ResultatsLabo() {
             <p style={{ fontSize: '0.85rem', color: 'var(--color-muted)', maxWidth: '52rem' }}>
               {sansReference
                 ? "Résultats restitués sans comparaison : pas de colonne de valeur de comparaison, pas d'onglet « Valeurs guides ERM » dans l'export."
-                : "Les valeurs de comparaison sont retrouvées par n° CAS ou par nom. Chacune peut être corrigée dans le tableau ci-dessous : une valeur saisie remplace la valeur ERM (« - » pour n'en retenir aucune)."}
+                : matrice === 'eau'
+                  ? 'Les valeurs de comparaison sont retrouvées par n° CAS ou par nom.'
+                  : "Les valeurs de comparaison sont retrouvées par n° CAS ou par nom. Chacune peut être corrigée dans le tableau ci-dessous : une valeur saisie remplace la valeur ERM (« - » pour n'en retenir aucune)."}
               {reglagesDossier() && matrice !== 'eau' && !sansReference && (
                 <> {reglageEnregistre ? 'Choix enregistré dans les réglages du dossier, ' : 'Choix des réglages du dossier, '}repris par la fiche des ouvrages, les livrables et le modèle 3D.</>
               )}
             </p>
 
+            {matrice === 'eau' && !sansReference && valeursSaisies > 0 && (
+              <p style={{ fontSize: '0.85rem', maxWidth: '52rem' }}>
+                {valeursSaisies} valeur{valeursSaisies > 1 ? 's' : ''} de comparaison saisie{valeursSaisies > 1 ? 's' : ''} auparavant à la main {valeursSaisies > 1 ? 'remplacent' : 'remplace'} les valeurs ERM.{' '}
+                <button
+                  type="button"
+                  className="btn btn--ghost btn--petit"
+                  onClick={() => {
+                    setSurcharges({})
+                    setParFamille({})
+                  }}
+                >
+                  Revenir aux valeurs ERM
+                </button>
+              </p>
+            )}
+
             <div className="tuiles">
-              <Tuile teinte="ardoise" valeur={retenusAnalyse.length} libelle={`échantillon${retenusAnalyse.length > 1 ? 's' : ''} interprété${retenusAnalyse.length > 1 ? 's' : ''}`} detail={controlesCampagne ? `+ ${controlesCampagne} de contrôle (blancs, doublons)` : undefined} onClick={() => ouvrir('qualite')} />
+              <Tuile teinte="ardoise" valeur={retenusAnalyse.length} libelle={`échantillon${retenusAnalyse.length > 1 ? 's' : ''} interprété${retenusAnalyse.length > 1 ? 's' : ''}`} detail={controlesCampagne ? `+ ${controlesCampagne} de contrôle (blancs, doublons)` : undefined} onClick={() => ouvrir(matrice === 'eau' ? 'carte' : 'qualite')} />
               <Tuile teinte="bleu" valeur={`${resume.quantifies}/${resume.composes}`} libelle="composés quantifiés" detail={resume.quantifies ? 'au moins une fois' : 'aucun composé quantifié'} onClick={() => ouvrir('carte')} />
               {!sansReference && (
                 <Tuile
@@ -1117,14 +1004,16 @@ export default function ResultatsLabo() {
                   onClick={() => ouvrir('carte')}
                 />
               )}
-              <Tuile
-                teinte="violet"
-                etat={anomaliesQualite.total ? 'vigilance' : 'ok'}
-                valeur={anomaliesQualite.total}
-                libelle={`point${anomaliesQualite.total > 1 ? 's' : ''} de contrôle qualité à voir`}
-                detail={anomaliesQualite.detail || 'blancs, doublons et percée conformes'}
-                onClick={() => ouvrir('qualite')}
-              />
+              {matrice !== 'eau' && (
+                <Tuile
+                  teinte="violet"
+                  etat={anomaliesQualite.total ? 'vigilance' : 'ok'}
+                  valeur={anomaliesQualite.total}
+                  libelle={`point${anomaliesQualite.total > 1 ? 's' : ''} de contrôle qualité à voir`}
+                  detail={anomaliesQualite.detail || 'blancs, doublons et percée conformes'}
+                  onClick={() => ouvrir('qualite')}
+                />
+              )}
               {qualiteGaz && (
                 <Tuile
                   teinte="vert"
@@ -1260,116 +1149,70 @@ export default function ResultatsLabo() {
               </Volet>
             )}
 
-            {matrice === 'eau' && (
-              <Volet
-                id="campagnes"
-                teinte="violet"
-                titre="Comparaison de campagnes"
-                resume={campagnes.length > 1 ? `${campagnes.length} campagnes comparées, ouvrage par ouvrage` : 'Ajoutez les résultats de campagnes antérieures pour suivre les évolutions'}
-                ouvert={ouverts.has('campagnes')}
-                onBasculer={() => basculer('campagnes')}
-              >
-                <Campagnes
-                campagnes={
-                  campagnes.length
-                    ? campagnes
-                    : [
-                        {
-                          lecture,
-                          fichier,
-                          ...infoPrincipale,
-                          controles: lecture.points.filter((p) => estControle(qualifications[p.nom])).map((p) => p.nom),
-                        },
-                      ]
-                }
-                ouvrages={ouvrages}
-                onInfo={(i, info) => (i === 0 ? setInfoPrincipale((x) => ({ ...x, ...info })) : setAutres((a) => a.map((c, k) => (k === i - 1 ? { ...c, ...info } : c))))}
-                onAjouter={ajouterCampagne}
-                onRetirer={(i) => {
-                  setAutres((a) => a.filter((_, k) => k !== i - 1))
-                  // The other campaigns' ticks are by rank: they no longer match.
-                  setHorsSortie((h) => Object.fromEntries(Object.entries(h).filter(([k]) => !k.includes('|'))))
-                  setOuvragesManuels(null)
-                }}
-                onOuvrages={setOuvragesManuels}
-                facteur={facteurEvolution}
-                onFacteur={setFacteurEvolution}
-              />
-              </Volet>
-            )}
-
-            {matrice === 'eau' && (
+            {matrice === 'eau' && ouvragesHydro.length >= 2 && (
               <Volet
                 id="positions"
                 teinte="ardoise"
-                titre="Positions hydrauliques"
-                resume={
-                  ouvragesHydro.length >= 2
-                    ? `Profil des ${ouvragesHydro.length} ouvrages d’après leurs charges, concentrations de l’amont à l’aval, contribution du site`
-                    : 'Ouvrages amont, aval et dans le panache : contribution du site (export expert)'
-                }
+                titre="Profil hydraulique"
+                resume={`Les ${ouvragesHydro.length} ouvrages de l’amont à l’aval d’après leurs charges, avec leurs concentrations`}
                 ouvert={ouverts.has('positions')}
                 onBasculer={() => basculer('positions')}
-                badges={ouvragesHydro.length >= 2 ? <span className="badge badge--faible">{ouvragesHydro.length} cotes NGF</span> : undefined}
+                badges={<span className="badge badge--faible">{ouvragesHydro.length} cotes NGF</span>}
               >
-                <ProfilHydraulique ouvrages={ouvragesHydro} lecture={lecture} guides={sansReference ? {} : guides} positions={positions} onPositions={setPositions} />
-              <PositionsHydrauliques
-                points={lecture.points.filter((p) => !estControle(qualifications[p.nom]))}
-                positions={positions}
-                auto={positionsDetectees}
-                onPositions={setPositions}
-                facteur={facteurAmontAval}
-                onFacteur={setFacteurAmontAval}
-              />
+                <ProfilHydraulique ouvrages={ouvragesHydro} lecture={lecture} guides={sansReference ? {} : guides} positions={positionsEaux} />
               </Volet>
             )}
 
-            <Volet
-              id="qualite"
-              teinte="violet"
-              titre="Contrôle qualité"
-              resume="Blancs, doublons et percée des tubes ; qualification des échantillons"
-              ouvert={ouverts.has('qualite')}
-              onBasculer={() => basculer('qualite')}
-              badges={anomaliesQualite.total ? <span className="badge badge--moderee">{anomaliesQualite.total} à voir</span> : <span className="badge badge--faible">conforme</span>}
-            >
-              <ControleQualite
-                lecture={lecture}
-                qualifications={qualifications}
-                onQualifier={(nom, q) => setQualifications({ ...qualifications, [nom]: q })}
-                seuilDoublon={seuilDoublon}
-                onSeuilDoublon={setSeuilDoublon}
-                conversion={conversion}
-              />
-            </Volet>
+            {matrice !== 'eau' && (
+              <>
+                <Volet
+                  id="qualite"
+                  teinte="violet"
+                  titre="Contrôle qualité"
+                  resume="Blancs, doublons et percée des tubes ; qualification des échantillons"
+                  ouvert={ouverts.has('qualite')}
+                  onBasculer={() => basculer('qualite')}
+                  badges={anomaliesQualite.total ? <span className="badge badge--moderee">{anomaliesQualite.total} à voir</span> : <span className="badge badge--faible">conforme</span>}
+                >
+                  <ControleQualite
+                    lecture={lecture}
+                    qualifications={qualifications}
+                    onQualifier={(nom, q) => setQualifications({ ...qualifications, [nom]: q })}
+                    seuilDoublon={seuilDoublon}
+                    onSeuilDoublon={setSeuilDoublon}
+                    conversion={conversion}
+                  />
+                </Volet>
 
-            <Volet
-              id="tableau"
-              teinte="ocre"
-              titre="Tableau des résultats et valeurs de comparaison"
-              resume="L’aperçu du tableau Excel ; chaque valeur de comparaison peut y être corrigée"
-              ouvert={ouverts.has('tableau')}
-              onBasculer={() => basculer('tableau')}
-            >
-            <ApercuResultats
-              lecture={lecture}
-              matrice={matrice}
-              retenus={retenus}
-              conversion={conversion}
-              prelevements={prelevements}
-              unite={unite}
-              repere={repere}
-              sansReference={sansReference}
-              guides={guides}
-              surcharges={surcharges}
-              setSurcharges={setSurcharges}
-              parFamille={parFamille}
-              setParFamille={setParFamille}
-              famillesSansValeur={famillesSansValeur}
-              coucheApercu={coucheApercu}
-              setCoucheApercu={setCoucheApercu}
-            />
-            </Volet>
+                <Volet
+                  id="tableau"
+                  teinte="ocre"
+                  titre="Tableau des résultats et valeurs de comparaison"
+                  resume="L’aperçu du tableau Excel ; chaque valeur de comparaison peut y être corrigée"
+                  ouvert={ouverts.has('tableau')}
+                  onBasculer={() => basculer('tableau')}
+                >
+                <ApercuResultats
+                  lecture={lecture}
+                  matrice={matrice}
+                  retenus={retenus}
+                  conversion={conversion}
+                  prelevements={prelevements}
+                  unite={unite}
+                  repere={repere}
+                  sansReference={sansReference}
+                  guides={guides}
+                  surcharges={surcharges}
+                  setSurcharges={setSurcharges}
+                  parFamille={parFamille}
+                  setParFamille={setParFamille}
+                  famillesSansValeur={famillesSansValeur}
+                  coucheApercu={coucheApercu}
+                  setCoucheApercu={setCoucheApercu}
+                />
+                </Volet>
+              </>
+            )}
 
             <Volet
               id="signatures"

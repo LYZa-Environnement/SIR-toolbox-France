@@ -67,7 +67,8 @@ export default function Analyser({
     }
     void modifierFiche((f) => ({ ...f, reglages: { ...f.reglages, recettes: [recette, ...(f.reglages?.recettes ?? []).filter((r) => r.sortie !== s.id)].slice(0, 12) } })).catch(() => undefined)
     try {
-      if (s.id !== 'modele-3d') {
+      // These two read the dossier themselves.
+      if (s.id !== 'modele-3d' && s.id !== 'cartographie') {
         const fichiers: File[] = []
         const manquants: string[] = []
         for (const j of p.jeux) {
@@ -78,7 +79,8 @@ export default function Analyser({
         if (manquants.length) throw new Error(`fichier${manquants.length > 1 ? 's' : ''} introuvable${manquants.length > 1 ? 's' : ''} dans sources/ : ${manquants.join(', ')}`)
         await transmettre(s.outil, fichiers, p.options)
       }
-      if (s.route) navigate(s.route)
+      if (s.id === 'cartographie') navigate(s.route!, { state: { jeux: p.jeux.map((j) => j.id) } })
+      else if (s.route) navigate(s.route)
       else allerVersPage(s.page!)
     } catch (e) {
       setOuverture({ enCours: false, erreur: `Ouverture impossible : ${(e as Error).message}` })

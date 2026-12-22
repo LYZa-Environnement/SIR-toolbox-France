@@ -148,6 +148,14 @@ const CATEGORIES: Categorie[] = [
         points: ['Reprend Logs de forage, Suivi temporel, Résultats labo et le site du dossier', 'Krigeage et incertitude, relief IGN, BD TOPO, carte géologique BRGM'],
         route: '/modele-3d',
       },
+      {
+        titre: 'Cartographie des résultats',
+        accroche: 'Carte 2D par point',
+        description:
+          'Une carte à plat, à l’échelle : sur chaque point, la courbe d’un paramètre dans le temps avec sa valeur de comparaison, ou un camembert de plusieurs paramètres. On choisit les campagnes, le fond, la limite de la parcelle et les couches publiques.',
+        points: ['Fonds IGN, cadastre, géologie et BSS du BRGM, isopièzes', 'Nord, échelle et légende ; export PNG, SVG et PDF'],
+        route: '/cartographie',
+      },
     ],
   },
   {

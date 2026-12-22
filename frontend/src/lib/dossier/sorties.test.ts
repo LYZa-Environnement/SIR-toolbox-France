@@ -18,15 +18,15 @@ describe('sorties du dossier', () => {
   const tous = [mars26, fiches26, sept25, sol, rejet]
   const place = campagneDe(tous)
 
-  test('Résultats labo : la campagne la plus récente, comparée aux précédentes, avec ses fiches', () => {
+  test('Résultats labo : la campagne la plus récente, avec ses fiches', () => {
     const p = preparer('resultats-labo', [mars26, fiches26, sept25], place)
     expect(p.possible).toBe(true)
     if (!p.possible) return
     const o = p.options as OptionsResultats
     expect(o.matrice).toBe('eau')
     expect(o.principale.indices.map((i) => p.jeux[i].id)).toEqual([mars26.id])
-    expect(o.autres.map((a) => a.indices.map((i) => p.jeux[i].id))).toEqual([[sept25.id]])
-    expect(o.autres[0].regime).toBe('BE')
+    expect(p.jeux.map((j) => j.id)).toEqual([mars26.id, fiches26.id])
+    expect(p.resume).toMatch(/la plus récente des 2 campagnes/)
     expect(o.fiches.map((i) => p.jeux[i].id)).toEqual([fiches26.id])
   })
 

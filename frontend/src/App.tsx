@@ -13,6 +13,7 @@ const InterpretationPfas = lazy(() => import('./pages/InterpretationPfas'))
 const Chromatogrammes = lazy(() => import('./pages/Chromatogrammes'))
 const Reseaux = lazy(() => import('./pages/Reseaux'))
 const Modele3D = lazy(() => import('./pages/Modele3D'))
+const Cartographie = lazy(() => import('./pages/Cartographie'))
 const Localisations = lazy(() => import('./pages/Localisations'))
 const Dossier = lazy(() => import('./pages/Dossier'))
 const PageIntegree = lazy(() => import('./pages/PageIntegree'))
@@ -32,6 +33,7 @@ export default function App() {
         <Route path="/chromatogrammes" element={<Chromatogrammes />} />
         <Route path="/reseaux" element={<Reseaux />} />
         <Route path="/modele-3d" element={<Modele3D />} />
+        <Route path="/cartographie" element={<Cartographie />} />
         <Route path="/points" element={<Localisations />} />
         <Route path="/dossier" element={<Dossier />} />
         <Route path="/diagnostic" element={<Diagnostic />} />

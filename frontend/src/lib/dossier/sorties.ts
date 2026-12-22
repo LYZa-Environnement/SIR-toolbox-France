@@ -15,6 +15,7 @@ export type IdSortie =
   | 'suivi-temporel'
   | 'interpretation-pfas'
   | 'chromatogrammes'
+  | 'cartographie'
   | 'modele-3d'
   | 'logs-forage'
   | 'points'
@@ -90,6 +91,15 @@ export const SORTIES: Sortie[] = [
     produit: 'Fiche de lecture',
   },
   {
+    id: 'cartographie',
+    titre: 'Cartographie des résultats',
+    description: "Carte 2D à l'échelle : sur chaque point, la courbe d'un paramètre ou un camembert ; fonds IGN, parcelle, géologie, BSS, isopièzes.",
+    groupe: 'synthese',
+    outil: 'cartographie',
+    route: '/cartographie',
+    produit: 'PNG, SVG, PDF',
+  },
+  {
     id: 'modele-3d',
     titre: 'Modèle 3D et schéma conceptuel',
     description: 'Logs, géologie, nappe, panache et sa délimitation, terres par filière, schéma conceptuel exportable.',
@@ -149,8 +159,6 @@ export interface OptionsResultats {
   matrice: 'eau' | 'sol' | 'air'
   milieu?: 'gaz du sol' | 'air intérieur'
   principale: LotTransmis
-  /** Groundwater: earlier campaigns compared with the main one. */
-  autres: LotTransmis[]
   /** Sampling sheets of the main campaign. */
   fiches: number[]
   /** Open on the aquifer's conditions. */
@@ -224,11 +232,10 @@ function resultats(selection: JeuDonnees[], place: Map<string, string | null>, n
   if (m === 'eau') {
     const [principale, ...autres] = groupes
     const fiches = selection.filter((j) => j.type === 'fiches' && (place.get(j.id) ?? '') === principale[0])
-    const jeux = [...labo, ...fiches]
+    const jeux = [...principale[1], ...fiches]
     const options: OptionsResultats = {
       matrice: 'eau',
       principale: lot(principale[1], jeux, principale[0]),
-      autres: autres.map(([c, l]) => lot(l, jeux, c)),
       fiches: fiches.map((j) => jeux.indexOf(j)),
       nappe,
       associations: associationsDe(jeux),
@@ -237,14 +244,13 @@ function resultats(selection: JeuDonnees[], place: Map<string, string | null>, n
       possible: true,
       jeux,
       options,
-      resume: `${principale[0] ? libelleCampagne(principale[0]) : 'Campagne sans date'}${autres.length ? `, comparée à ${pluriel(autres.length, 'campagne')} précédente${autres.length > 1 ? 's' : ''}` : ''}${fiches.length ? ` · ${pluriel(fiches.length, 'fichier')} de fiches` : ''}`,
+      resume: `${principale[0] ? libelleCampagne(principale[0]) : 'Campagne sans date'}${autres.length ? `, la plus récente des ${groupes.length} campagnes choisies` : ''}${fiches.length ? ` · ${pluriel(fiches.length, 'fichier')} de fiches` : ''}`,
     }
   }
   const options: OptionsResultats = {
     matrice: m === 'sol' ? 'sol' : 'air',
     ...(m === 'gaz' ? { milieu: 'gaz du sol' as const } : m === 'air' ? { milieu: 'air intérieur' as const } : {}),
     principale: lot(labo, labo, groupes[0][0]),
-    autres: [],
     fiches: [],
     associations: associationsDe(labo),
   }
@@ -282,6 +288,11 @@ export function preparer(id: IdSortie, selection: JeuDonnees[], place: Map<strin
       const jeux = selection.filter((j) => j.type === 'chromato')
       if (!jeux.length) return non('Aucun chromatogramme dans la sélection.')
       return { possible: true, jeux, options: null, resume: pluriel(jeux.length, 'chromatogramme') }
+    }
+    case 'cartographie': {
+      const jeux = selection.filter((j) => j.type === 'historique' || j.type === 'fiches' || j.type === 'logs' || (j.type === 'labo' && (j.matrice === 'eau' || j.matrice === 'sol' || j.matrice === 'gaz')))
+      if (!jeux.some((j) => j.type === 'labo' || j.type === 'historique')) return non('Il faut des résultats (eaux souterraines, sols ou gaz du sol) dans la sélection.')
+      return { possible: true, jeux, options: null, resume: `${pluriel(jeux.length, 'fichier')} · coordonnées reprises des points d’investigation` }
     }
     case 'modele-3d': {
       const utiles = selection.filter((j) => j.type === 'logs' || j.type === 'points' || j.type === 'historique' || j.type === 'fiches' || (j.type === 'labo' && j.matrice !== 'rejet' && j.matrice !== 'air'))

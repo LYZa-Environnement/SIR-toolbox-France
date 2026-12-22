@@ -48,13 +48,38 @@ describe('analyse du jeu d’exemple', () => {
     const verdict = (cible: string) => a.pistes.find((p) => p.cible === cible)?.verdict
     expect(verdict('PZ1')).toBe('conserver')
     expect(verdict('COHV')).toBe('conserver')
-    expect(verdict('BTEX')).toBe('conserver')
     const familles = new Set(a.base.composes.map((c) => c.famille))
     for (const p of a.pistes) expect(p.portee === 'famille' ? familles.has(p.cle) : a.ouvrages.some((o) => o.cle === p.cle)).toBe(true)
     for (const p of a.pistes.filter((x) => x.verdict === 'retirer')) {
       const ss = a.series.filter((s) => !s.compose.terrain && !s.compose.calcule && (p.portee === 'famille' ? s.compose.famille : s.ouvrage.cle) === p.cle)
+        .filter((s) => !p.sauf.includes(s.ouvrage.nom))
       expect(ss.every((s) => s.depassements === 0 && s.classe !== 'hausse' && s.classe !== 'hausse-probable')).toBe(true)
     }
+  })
+
+  it('limite une famille aux ouvrages qui la justifient', () => {
+    // BTEX on PZ5 alone: removable elsewhere, kept there and upgradient.
+    const btex = a.pistes.find((p) => p.cible === 'BTEX')!
+    expect(btex.verdict).toBe('retirer')
+    expect([...btex.sauf].sort()).toEqual(['PZ1', 'PZ5'])
+    // COHV on three wells of four: kept everywhere.
+    expect(a.pistes.find((p) => p.cible === 'COHV')).toMatchObject({ verdict: 'conserver', sauf: [] })
+  })
+
+  it('juge un ouvrage stable et / ou sous les valeurs de référence', () => {
+    const v = (nom: string) => a.pistes.find((p) => p.portee === 'ouvrage' && p.cible === nom)!
+    // Stable or falling throughout, but above for benzene.
+    expect(v('PZ5').verdict).toBe('a-confirmer')
+    expect(v('PZ5').texte).toMatch(/stables ou en baisse, mais au-dessus.*Benzène/)
+    // Vinyl chloride rising above its reference value.
+    expect(v('PZ2').verdict).toBe('conserver')
+    // Same well, every reference value far above: stable and below.
+    const f = exemple()
+    const base = construireBase({ lots: f.lots, campagnes: placerLots([], f.lots), releves: f.releves, ouvragesDecrits: f.ouvrages, corrections: CORRECTIONS_VIDES })
+    const haut = analyser(base, { ...CORRECTIONS_VIDES, references: Object.fromEntries(base.composes.map((c) => [c.cle, 1e6])) }, REGLAGES_DEFAUT)
+    expect(haut.pistes.find((p) => p.cible === 'PZ5')!.verdict).toBe('retirer')
+    // PZ2: vinyl chloride still rises, but far below.
+    expect(haut.pistes.find((p) => p.cible === 'PZ2')!.verdict).toBe('a-confirmer')
   })
 
   it('envisage la suppression d’une famille stable et sous la valeur de référence', () => {
@@ -63,8 +88,10 @@ describe('analyse du jeu d’exemple', () => {
     const base = construireBase({ lots: f.lots, campagnes: placerLots([], f.lots), releves: f.releves, ouvragesDecrits: f.ouvrages, corrections: CORRECTIONS_VIDES })
     const metaux = base.composes.filter((c) => c.famille === 'Métaux')
     const lire = (valeur: number) => analyser(base, { ...CORRECTIONS_VIDES, references: Object.fromEntries(metaux.map((c) => [c.cle, valeur])) }, REGLAGES_DEFAUT)
-    const hausse = lire(1e6).series.some((s) => s.compose.famille === 'Métaux' && /hausse/.test(s.classe))
-    expect(lire(1e6).pistes.find((p) => p.cible === 'Métaux')!.verdict).toBe(hausse ? 'conserver' : 'retirer')
+    const bas = lire(1e6).pistes.find((p) => p.cible === 'Métaux')!
+    expect(bas.verdict).toBe('retirer')
+    // Arsenic rises on PZ4: the family stays there, and upgradient for comparison.
+    expect([...bas.sauf].sort()).toEqual(['PZ1', 'PZ4'])
     expect(lire(1e-6).pistes.find((p) => p.cible === 'Métaux')!.verdict).toBe('conserver')
   })
 

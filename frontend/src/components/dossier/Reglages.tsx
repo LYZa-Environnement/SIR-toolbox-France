@@ -55,7 +55,7 @@ export default function Reglages({ reglages, ouvrages }: { reglages: ReglagesDos
       </section>
       <section className="dos-carte">
         <h3 className="dos-h3">Ouvrages de référence amont</h3>
-        <p className="dos-note">Pour les comparaisons amont / aval des eaux souterraines ; les autres positions sont proposées d'après les noms.</p>
+        <p className="dos-note">Pour les comparaisons amont / aval des eaux souterraines ; les autres positions sont proposées d'après les noms, sinon les niveaux d'eau.</p>
         {ouvrages.length ? (
           <div className="dos-puces">
             {ouvrages.map((o) => (

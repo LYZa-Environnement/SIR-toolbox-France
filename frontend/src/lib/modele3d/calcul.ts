@@ -9,6 +9,7 @@ import { analyser, REGLAGES_DEFAUT, type Classe } from '../suivi/analyse.ts'
 import type { Base, Corrections } from '../suivi/modele.ts'
 import { cartesPanache } from './cartes2d.ts'
 import { delimitationsParCampagne, delimiterPanache } from './delimitation.ts'
+import { isopiezesCarte } from '../cartographie/isopiezes.ts'
 import { volumesFilieres } from './filieres.ts'
 import { construireModele, enveloppeSols, evolutionPanache } from './modele.ts'
 import { calculerPanache3D } from './panache3d.ts'
@@ -47,6 +48,6 @@ export function preparerDonnees(sources: Source[], points: (PointRepere & { fami
   return assembler(placees, points)
 }
 
-export const CALCULS = { preparerDonnees, construireModele, enveloppeSols, evolutionPanache, delimiterPanache, delimitationsParCampagne, volumesFilieres, tendances, calculerPanache3D, cartesPanache }
+export const CALCULS = { preparerDonnees, construireModele, enveloppeSols, evolutionPanache, delimiterPanache, delimitationsParCampagne, volumesFilieres, tendances, calculerPanache3D, cartesPanache, isopiezesCarte }
 
 export type NomCalcul = keyof typeof CALCULS

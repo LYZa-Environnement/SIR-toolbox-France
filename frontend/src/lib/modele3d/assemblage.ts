@@ -40,6 +40,8 @@ export interface Donnees {
   /** Soil gas, in µg/m³. */
   parametresGaz: ParametreSol[]
   gaz: MesureGaz[]
+  /** Soil gas points with no borehole of their name: left out of the 3D model, shown on the 2D map when they have coordinates. */
+  gazSansForage?: MesureGaz[]
   /** Outline of the site's parcels (Lambert 93 rings), when a source gives it. */
   parcelles: [number, number][][] | null
   /** Investigation points of the dossier, by key: coordinates and elevations the files do not give. */
@@ -311,6 +313,7 @@ export function assembler(sources: Source[], pointsDossier: PointRepere[] = []):
     parametresSol: [...parametres.values()].filter((p) => utilises.has(p.cle)),
     parametresGaz: [...parametresGaz.values()],
     gaz: gaz.filter((g) => forages.has(g.cle)),
+    gazSansForage: gaz.filter((g) => !forages.has(g.cle)),
     parcelles: sources.find((s) => s.parcelles?.length)?.parcelles ?? null,
     pointsDossier: pointsDossier.map((p) => ({ cle: cleOuvrage(p.nom), nom: p.nom, x93: p.x93, y93: p.y93, altitude: p.altitude, repere: p.repere })),
     base,

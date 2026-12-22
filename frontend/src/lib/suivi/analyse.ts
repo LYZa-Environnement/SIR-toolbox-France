@@ -481,12 +481,20 @@ export const LIBELLES_PISTE: Record<VerdictPiste, { libelle: string; couleur: st
   conserver: { libelle: 'À conserver', couleur: '#3B4856', fond: '#E9EDF1' },
 }
 
+/** « BTEX (sauf PZ5) ». */
+export const ciblePiste = (p: Piste) => (p.sauf.length ? `${p.cible} (sauf ${p.sauf.join(', ')})` : p.cible)
+
+/** Share of the wells, the upgradient ones aside, from which a family must be removable: « a large part of the wells ». */
+export const PART_FAMILLE = 2 / 3
+
 /** Can a whole family of compounds, or a well, leave the monitoring programme? */
 export interface Piste {
   verdict: VerdictPiste
   portee: 'famille' | 'ouvrage'
   cle: string
   cible: string
+  /** Wells that keep the family, when it can only leave a large part of the network. */
+  sauf: string[]
   /** What the results show, then what stands in the way or remains to be checked. */
   texte: string
   /** Campaigns with results in the window. */
@@ -1024,19 +1032,21 @@ function paires(a: AnalyseSerie, b: AnalyseSerie): { x: number; y: number }[] {
 
 /**
  * Adapting the monitoring programme means dropping a whole family of
- * compounds or a well, never one compound here and there. Each family (over
- * the network) and each well (over its compounds) is read the same way:
+ * compounds, on every well or on a large part of them, or a well; never one
+ * compound here and there.
  *
- * - kept when a compound rises, exceeded its reference value over the
- *   window, varies strongly close to it, rebounds after the remediation, or
- *   has a current LQ above it; an upgradient well always stays, and the
- *   network keeps 3 wells (5 when the flow direction varies) with 2
- *   downgradient (guide 2022, p. 12, 19 and 30);
- * - to be confirmed when nothing stands in the way but the history is too
- *   short (4 campaigns, 2 years, high and low water), or a compound has no
- *   reference value; also a well redundant with a neighbour (p. 19 and 46);
- * - removable otherwise: never quantified, or stable or falling and always
- *   below the reference value.
+ * - A family can leave the wells where it is never quantified, or stable or
+ *   falling and always below the reference values. Everywhere: it leaves the
+ *   programme. On two thirds of the wells at least (PART_FAMILLE): it leaves
+ *   those, and stays on the others and upgradient, for comparison.
+ * - A well can leave when all its compounds are stable or falling and below
+ *   their reference values. Only one of the two (stable but above, or below
+ *   but rising): to be confirmed. Both missing for a compound: kept.
+ * - To be confirmed as well: history too short (4 campaigns, 2 years, high
+ *   and low water), no reference value, or a well redundant with a neighbour
+ *   (guide 2022, p. 19 and 46).
+ * - An upgradient well always stays, and the network keeps 3 wells (5 when
+ *   the flow direction varies) with 2 downgradient (p. 12, 19 and 30).
  */
 function pistesSurveillance(
   series: AnalyseSerie[],
@@ -1055,20 +1065,30 @@ function pistesSurveillance(
     return u.length > max ? `${u.slice(0, max).join(', ')} et ${u.length - max} autre${u.length - max > 1 ? 's' : ''}` : u.join(', ')
   }
 
-  /** `nom`: how a series is named (its well within a family, its compound within a well). */
-  function lire(ss: AnalyseSerie[], nom: (s: AnalyseSerie) => string) {
+  const nom = (s: AnalyseSerie) => s.compose.nom
+  /** `ouvrage`: a well leaves on « stable and / or below »; a family needs both. */
+  function lire(ss: AnalyseSerie[], ouvrage: boolean) {
     const blocages: string[] = []
     const reserves: string[] = []
-    const hausses = ss.filter((s) => s.classe === 'hausse' || s.classe === 'hausse-probable')
-    const depasse = ss.filter((s) => s.depassements > 0)
+    const monte = (s: AnalyseSerie) => s.classe === 'hausse' || s.classe === 'hausse-probable'
+    const calme = (s: AnalyseSerie) => s.classe === 'stable' || s.classe === 'baisse' || s.classe === 'baisse-probable'
+    const toutDepasse = ss.filter((s) => s.depassements > 0)
+    const toutMonte = ss.filter(monte)
+    const depasse = toutDepasse.filter((s) => !ouvrage || !calme(s))
+    // Rising below its reference value; without one, nothing says that it is low.
+    const hausses = toutMonte.filter((s) => !ouvrage || !s.reference || s.depassements > 0)
+    const calmesHautes = toutDepasse.filter((s) => !depasse.includes(s))
+    const haussesBasses = toutMonte.filter((s) => !hausses.includes(s))
+    if (calmesHautes.length) reserves.push(`stables ou en baisse, mais au-dessus de la valeur de référence sur la période : ${liste(calmesHautes.map(nom))}`)
+    if (haussesBasses.length) reserves.push(`sous la valeur de référence, mais en hausse : ${liste(haussesBasses.map(nom))}`)
     const variables = ss.filter((s) => s.classe === 'sans-tendance' && !s.depassements && (s.ratioMax ?? 0) >= r.vigilance)
     const lq = ss.filter((s) => s.reference && s.lqDerniere !== null && s.derniere?.inferieur && s.lqDerniere > s.reference.valeur)
     const rebond = ss.filter((s) => rebonds?.series.includes(s))
     if (depasse.length) blocages.push(`au-dessus de la valeur de référence sur la période : ${liste(depasse.map(nom))}`)
     if (hausses.length) blocages.push(`en hausse : ${liste(hausses.map(nom))}`)
     if (rebond.length) blocages.push(`en remontée depuis l'arrêt du traitement : ${liste(rebond.map(nom))}`)
-    if (variables.length) blocages.push(`variations fortes à l'approche de la valeur de référence : ${liste(variables.map(nom))}`)
-    if (lq.length) blocages.push(`LQ actuelle au-dessus de la valeur de référence : ${liste(lq.map(nom))}`)
+    if (variables.length) (ouvrage ? reserves : blocages).push(`variations fortes à l'approche de la valeur de référence : ${liste(variables.map(nom))}`)
+    if (lq.length) (ouvrage ? reserves : blocages).push(`LQ actuelle au-dessus de la valeur de référence : ${liste(lq.map(nom))}`)
 
     const prelevees = [...new Set(ss.flatMap((s) => s.retenus.map((p) => p.resultat.campagne)))].map((id) => parDate.get(id)).filter((c): c is Campagne => !!c)
     const ts = prelevees.map((c) => c.t)
@@ -1096,25 +1116,41 @@ function pistesSurveillance(
     return { blocages, reserves, n, ratioMax, constat }
   }
   const phrase = (t: string) => `${t.charAt(0).toUpperCase()}${t.slice(1)}.`
-  const conclure = (l: ReturnType<typeof lire>, p: Pick<Piste, 'portee' | 'cle' | 'cible'>): Piste => ({
+  const conclure = (l: ReturnType<typeof lire>, p: Pick<Piste, 'portee' | 'cle' | 'cible' | 'sauf'>): Piste => ({
     ...p,
     verdict: l.blocages.length ? 'conserver' : l.reserves.length ? 'a-confirmer' : 'retirer',
-    texte: l.blocages.length ? phrase(l.blocages.join(' ; ')) : l.reserves.length ? phrase(`rien ne s'y oppose dans les résultats, mais ${l.reserves.join(' ; ')}`) : phrase(l.constat),
+    texte: l.blocages.length ? phrase(l.blocages.join(' ; ')) : l.reserves.length ? phrase(`suppression possible, à confirmer — ${l.reserves.join(' ; ')}`) : phrase(l.constat),
     campagnes: l.n,
     ratioMax: l.ratioMax,
   })
 
   const pistes: Piste[] = []
 
-  // ---- Families, over the whole network ----
+  // ---- Families, over the whole network or a large part of it ----
   const quantifies = new Map(labo.filter((s) => s.nQ > 0).map((s) => [compact(s.compose.nom), s.compose]))
   for (const f of new Set(labo.map((s) => s.compose.famille))) {
     const ss = labo.filter((s) => s.compose.famille === f)
-    const l = lire(ss, (s) => `${s.compose.nom} (${s.ouvrage.nom})`)
+    const base = { portee: 'famille' as const, cle: f, cible: f || 'Sans famille' }
     // Degradation products of compounds present in another family.
     const filles = [...new Set(ss.map((s) => s.compose))].filter((c) => FILLES[compact(c.nom)]?.some((p) => quantifies.has(p) && quantifies.get(p)!.famille !== f))
+    const parOuvrage = ouvrages.map((o) => ({ o, ss: ss.filter((s) => s.ouvrage === o) })).filter((x) => x.ss.length).map((x) => ({ ...x, l: lire(x.ss, false) }))
+    const garde = parOuvrage.filter((x) => x.l.blocages.length)
+    const jugees = parOuvrage.filter((x) => x.o.position !== 'amont')
+    const libres = jugees.filter((x) => !x.l.blocages.length)
+    if (garde.length && !filles.length && libres.length >= 2 && libres.length >= PART_FAMILLE * jugees.length) {
+      const l = lire(libres.flatMap((x) => x.ss), false)
+      const amont = parOuvrage.filter((x) => x.o.position === 'amont' && !garde.includes(x))
+      const p = conclure(l, { ...base, sauf: [...garde, ...amont].map((x) => x.o.nom) })
+      const raisons = [...garde.map((x) => `${x.o.nom} (${x.l.blocages.join(' ; ')})`), ...amont.map((x) => `${x.o.nom} (amont, pour comparaison)`)]
+      p.texte = `Sur ${libres.length} ouvrages sur ${parOuvrage.length} (${libres.map((x) => x.o.nom).join(', ')}) : ${p.texte.charAt(0).toLowerCase()}${p.texte.slice(1)} À garder sur ${raisons.join(', ')}.`
+      pistes.push(p)
+      continue
+    }
+    const l = lire(ss, false)
+    // Kept: which wells hold it back.
+    if (garde.length) l.blocages = [`${garde.length} ouvrage${garde.length > 1 ? 's' : ''} sur ${parOuvrage.length} à suivre (${liste(garde.map((x) => x.o.nom), 6)}) — ${l.blocages.join(' ; ')}`]
     if (filles.length) l.blocages.push(`produits de dégradation de composés présents : ${liste(filles.map((c) => c.nom))}`)
-    pistes.push(conclure(l, { portee: 'famille', cle: f, cible: f || 'Sans famille' }))
+    pistes.push(conclure(l, { ...base, sauf: [] }))
   }
 
   // ---- Wells ----
@@ -1123,7 +1159,7 @@ function pistesSurveillance(
   for (const o of ouvrages) {
     const ss = labo.filter((s) => s.ouvrage === o)
     if (!ss.length) continue
-    const l = lire(ss, (s) => s.compose.nom)
+    const l = lire(ss, true)
     const structure: string[] = []
     if (o.position === 'amont') structure.push('ouvrage amont, référence de la qualité des eaux arrivant sur le site')
     else if (ouvrages.length - 1 < minimum) structure.push(`le réseau passerait sous le minimum de ${minimum} ouvrages`)
@@ -1131,7 +1167,7 @@ function pistesSurveillance(
     if (o.position === 'autre') l.reserves.push("position amont / aval à renseigner (étape 3)")
     const voisins = redondants.get(o.cle)
     const enHausse = ss.some((s) => s.classe === 'hausse' || s.classe === 'hausse-probable')
-    const p = conclure({ ...l, blocages: [...structure, ...l.blocages] }, { portee: 'ouvrage', cle: o.cle, cible: o.nom })
+    const p = conclure({ ...l, blocages: [...structure, ...l.blocages] }, { portee: 'ouvrage', cle: o.cle, cible: o.nom, sauf: [] })
     if (voisins && !structure.length && !enHausse && p.verdict === 'conserver') {
       p.verdict = 'a-confirmer'
       p.texte = `Mêmes composés, mêmes niveaux et mêmes évolutions que ${voisins.join(', ')} : un seul des deux pourrait suffire, à démontrer par la cartographie du panache. ${p.texte}`
