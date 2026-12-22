@@ -9,9 +9,8 @@
  */
 
 import { nombreFr } from '../format.ts'
-import { acronyme } from '../resultats/acronymes.ts'
 import { echapper } from '../suivi/graphique.ts'
-import type { Camembert, GroupeAxe, MesureCarto, ParametreCarto, PointCarto } from './donnees.ts'
+import { boitesParAnnee, type Camembert, type GroupeAxe, type MesureCarto, type ParametreCarto, type PointCarto } from './donnees.ts'
 import type { Emprise } from './fonds.ts'
 import type { Isopiezes } from './isopiezes.ts'
 
@@ -40,6 +39,7 @@ export const COULEURS_PARTS = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7
 export const MAX_PARTS = COULEURS_PARTS.length
 export const ROUGE = '#c62828'
 const BLEU = '#257de0'
+const BLEU_CLAIR = '#d6e6f9'
 const ENCRE = '#191919'
 const GRIS = '#5b5b5b'
 const POLICE = 'font-family="Figtree, Arial, Helvetica, sans-serif"'
@@ -148,12 +148,11 @@ export function croisements(vignettes: Place[], decalages: Record<string, Decala
  * Leader lines that do not cross. Two charts of the same size whose lines
  * cross swap their places: the two lines are then shorter together, so this
  * always ends, with no crossing left among them. The lines still in the way
- * (across that of a chart moved by hand, under a chart, over another point)
+ * (under a chart, over another point, across that of a chart of another size)
  * then take a free place or another swap, never at the price of a crossing.
  */
-function demeler(vignettes: Place[], places: Record<string, Decalage>, fixes: Record<string, Decalage>, points: [number, number][], obstacles: Boite[], feuille: { l: number; h: number }, eviter: [number, number][][] | null) {
+function demeler(vignettes: Place[], places: Record<string, Decalage>, points: [number, number][], obstacles: Boite[], feuille: { l: number; h: number }, eviter: [number, number][][] | null) {
   const out = { ...places }
-  const libres = vignettes.filter((v) => !fixes[v.cle])
   const echange = (a: Place, b: Place): [Decalage, Decalage] => {
     const [p, q] = [out[a.cle], out[b.cle]]
     return [{ dx: b.X + q.dx - a.X, dy: b.Y + q.dy - a.Y }, { dx: a.X + p.dx - b.X, dy: a.Y + p.dy - b.Y }]
@@ -163,8 +162,8 @@ function demeler(vignettes: Place[], places: Record<string, Decalage>, fixes: Re
 
   for (let encore = true; encore; ) {
     encore = false
-    libres.forEach((a, i) => {
-      for (const b of libres.slice(0, i)) {
+    vignettes.forEach((a, i) => {
+      for (const b of vignettes.slice(0, i)) {
         if (!memeTaille(a, b) || !croise(traitDe(a, out[a.cle]), traitDe(b, out[b.cle]))) continue
         const [da, db] = echange(a, b)
         if (longueur(da) + longueur(db) > longueur(out[a.cle]) + longueur(out[b.cle]) - 1e-6) continue
@@ -200,7 +199,7 @@ function demeler(vignettes: Place[], places: Record<string, Decalage>, fixes: Re
   }
   for (let tour = 0; tour < 6; tour++) {
     let change = false
-    for (const v of libres) {
+    for (const v of vignettes) {
       const avant = gene(v, out[v.cle])
       if (!avant) continue
       // A finer search for a crossing than for a line in the way.
@@ -216,7 +215,7 @@ function demeler(vignettes: Place[], places: Record<string, Decalage>, fixes: Re
           const d = { dx: x - v.X, dy: y - v.Y }
           if (place(v, d)) proposer(avant - gene(v, d), longueur(d), () => (out[v.cle] = d))
         }
-      for (const w of libres) {
+      for (const w of vignettes) {
         if (w === v || !memeTaille(v, w)) continue
         const [dv, dw] = echange(v, w)
         const entre = (a: Decalage, b: Decalage) => {
@@ -242,7 +241,7 @@ function demeler(vignettes: Place[], places: Record<string, Decalage>, fixes: Re
 /**
  * Where each chart goes: the offset of its centre from its point, near it,
  * without covering another chart, a point or the map's own boxes. The most
- * crowded points choose first. `fixes`: charts moved by hand. `eviter`: the
+ * crowded points choose first. `eviter`: the
  * site's outline on the sheet, which the charts leave free when there is
  * room around it.
  */
@@ -252,7 +251,7 @@ export function placerVignettes(
   points: [number, number][],
   obstacles: Boite[],
   feuille: { l: number; h: number },
-  o: { surPoint: boolean; fixes: Record<string, Decalage>; eviter?: [number, number][][] },
+  o: { surPoint: boolean; eviter?: [number, number][][] },
 ): Record<string, Decalage> {
   const poses: Boite[] = []
   const traits: Trait[] = []
@@ -260,17 +259,8 @@ export function placerVignettes(
   const trait = (v: { X: number; Y: number }, d: Decalage): Trait => [v.X, v.Y, v.X + d.dx, v.Y + d.dy]
   const out: Record<string, Decalage> = {}
   const boite = (v: { X: number; Y: number; l: number; h: number }, d: Decalage): Boite => ({ x: v.X + d.dx - v.l / 2, y: v.Y + d.dy - v.h / 2, l: v.l, h: v.h })
-  const libres = []
-  for (const v of vignettes) {
-    const d = o.fixes[v.cle]
-    if (d) {
-      out[v.cle] = d
-      poses.push(boite(v, d))
-      traits.push(trait(v, d))
-    } else libres.push(v)
-  }
   const voisin = (v: { cle: string; X: number; Y: number }) => Math.min(...vignettes.filter((w) => w.cle !== v.cle).map((w) => Math.hypot(w.X - v.X, w.Y - v.Y)), 1e9)
-  const ordre = libres.map((v) => ({ v, d: voisin(v) })).sort((a, b) => a.d - b.d)
+  const ordre = vignettes.map((v) => ({ v, d: voisin(v) })).sort((a, b) => a.d - b.d)
   for (const { v } of ordre) {
     let mieux: Decalage = { dx: 0, dy: 0 }
     let cout = Infinity
@@ -321,7 +311,7 @@ export function placerVignettes(
     poses.push(boite(v, mieux))
     traits.push(trait(v, mieux))
   }
-  return demeler(vignettes, out, o.fixes, points, obstacles, feuille, eviter)
+  return demeler(vignettes, out, points, obstacles, feuille, eviter)
 }
 
 /** Surface of the charts over one another, the sheet's boxes, its edges or the site, and lines that cross: nil when all has found its place. */
@@ -360,7 +350,11 @@ export function grandeurAuto(placer: (k: number) => number): number {
 
 // ---- Charts ------------------------------------------------------------------------------------
 
+/** A curve over the campaigns, or a box plot for each year. */
+export type Forme = 'courbe' | 'boites'
+
 export interface OptionsCourbe {
+  forme: Forme
   parametre: ParametreCarto
   log: boolean
   /** The measurements the vertical axis is made for: the point's own, or those of all the points sharing it. */
@@ -408,7 +402,7 @@ export function domaine(valeurs: number[], ref: number | null, o: { log: boolean
   return { min: min - marge, max: max + marge, refVisible }
 }
 
-/** A point's curve over time, from its top left corner. */
+/** A point's curve over time, or its yearly box plots, from its top left corner. */
 export function courbeSvg(nom: string, mesures: MesureCarto[], o: OptionsCourbe): string {
   const { l, h, corps } = DIMENSIONS_COURBE
   const p = o.parametre
@@ -421,7 +415,12 @@ export function courbeSvg(nom: string, mesures: MesureCarto[], o: OptionsCourbe)
   const gauche = Math.max(...marques.map((v) => largeurTexte(nombre(v), corps * 0.9))) + 9
   const [x0, x1, y0, y1] = [gauche, l - 9, h - corps - 7, corps + 18]
   const [t0, t1] = [temps(o.debut), temps(o.fin)]
-  const X = (iso: string) => (t1 > t0 ? x0 + 3 + ((temps(iso) - t0) / (t1 - t0)) * (x1 - x0 - 6) : (x0 + x1) / 2)
+  const boites = o.forme === 'boites'
+  // One band a year, the years without measurements included.
+  const [a0, a1] = [Number(o.debut.slice(0, 4)), Number(o.fin.slice(0, 4))]
+  const bande = (x1 - x0) / (a1 - a0 + 1)
+  const milieu = (annee: number) => x0 + (annee - a0 + 0.5) * bande
+  const X = (iso: string) => (boites ? milieu(Number(iso.slice(0, 4))) : t1 > t0 ? x0 + 3 + ((temps(iso) - t0) / (t1 - t0)) * (x1 - x0 - 6) : (x0 + x1) / 2)
   const Y = (v: number) => (log ? y0 - ((Math.log(v) - Math.log(d.min)) / (Math.log(d.max) - Math.log(d.min))) * (y0 - y1) : y0 - ((v - d.min) / (d.max - d.min)) * (y0 - y1))
   const axe = (v: number) => `<text x="${f1(x0 - 4)}" y="${f1(Y(v) + corps * 0.32)}" text-anchor="end" font-size="${f1(corps * 0.9)}" fill="${GRIS}">${nombre(v)}</text><line x1="${f1(x0)}" x2="${f1(x1)}" y1="${f1(Y(v))}" y2="${f1(Y(v))}" stroke="#e7e7e7" stroke-width="0.7"/>`
   const dernier = mesures[mesures.length - 1]
@@ -436,16 +435,34 @@ export function courbeSvg(nom: string, mesures: MesureCarto[], o: OptionsCourbe)
     if (!i || Math.abs(Y(v) - Y(marques[i - 1])) > corps * 0.9) s.push(axe(v))
   })
   s.push(`<line x1="${f1(x0)}" x2="${f1(x1)}" y1="${f1(y0)}" y2="${f1(y0)}" stroke="#c2c2c2" stroke-width="0.8"/>`)
-  s.push(`<text x="${f1(x0)}" y="${f1(h - 4)}" font-size="${f1(corps * 0.88)}" fill="${GRIS}">${moisCourt(o.debut)}</text>`)
-  if (t1 > t0) s.push(`<text x="${f1(x1)}" y="${f1(h - 4)}" text-anchor="end" font-size="${f1(corps * 0.88)}" fill="${GRIS}">${moisCourt(o.fin)}</text>`)
+  if (boites) {
+    // As many years written as there is room for.
+    const pas = Math.ceil((largeurTexte('2020', corps * 0.88) + 3) / bande)
+    for (let a = a0; a <= a1; a += pas) s.push(`<text x="${f1(milieu(a))}" y="${f1(h - 4)}" text-anchor="middle" font-size="${f1(corps * 0.88)}" fill="${GRIS}">${a}</text>`)
+  } else {
+    s.push(`<text x="${f1(x0)}" y="${f1(h - 4)}" font-size="${f1(corps * 0.88)}" fill="${GRIS}">${moisCourt(o.debut)}</text>`)
+    if (t1 > t0) s.push(`<text x="${f1(x1)}" y="${f1(h - 4)}" text-anchor="end" font-size="${f1(corps * 0.88)}" fill="${GRIS}">${moisCourt(o.fin)}</text>`)
+  }
   if (ref !== null && d.refVisible) {
     s.push(`<line x1="${f1(x0)}" x2="${f1(x1)}" y1="${f1(Y(ref))}" y2="${f1(Y(ref))}" stroke="${ROUGE}" stroke-width="1.2" stroke-dasharray="5 3"><title>Valeur de comparaison : ${nombre(ref)} ${echapper(p.unite)}</title></line>`)
     // Its value above the line, or below it at the top of the chart.
     const yVc = Y(ref) - y1 < corps ? Y(ref) + corps * 0.95 : Y(ref) - 2.5
     s.push(`<text x="${f1(x1)}" y="${f1(yVc)}" text-anchor="end" font-size="${f1(corps * 0.8)}" fill="${ROUGE}" paint-order="stroke" stroke="#ffffff" stroke-width="2.4">VC ${nombre(ref)}</text>`)
   } else if (ref !== null) s.push(`<text x="${f1(x1)}" y="${f1(y1 - 1)}" text-anchor="end" font-size="${f1(corps * 0.8)}" fill="${ROUGE}">VC ${nombre(ref)} ↑</text>`)
-  if (mesures.length > 1) s.push(`<polyline points="${mesures.map((m) => `${f1(X(m.date))},${f1(Y(m.valeur))}`).join(' ')}" fill="none" stroke="${BLEU}" stroke-width="1.8" stroke-linejoin="round"/>`)
-  const r = 2.7
+  if (boites) {
+    const demi = Math.min(bande * 0.36, 11)
+    for (const b of boitesParAnnee(mesures)) {
+      if (b.mesures.length < 2) continue
+      const [x, haut, bas] = [milieu(b.annee), Y(b.q3), Y(b.q1)]
+      s.push(
+        `<g stroke="${BLEU}"><title>${echapper(nom)} · ${b.annee} (${b.mesures.length} mesures) : médiane ${nombre(b.mediane)}, de ${nombre(b.min)} à ${nombre(b.max)} ${echapper(p.unite)}</title>` +
+          `<path d="M${f1(x)} ${f1(Y(b.max))}V${f1(haut)}M${f1(x)} ${f1(bas)}V${f1(Y(b.min))}M${f1(x - demi / 2)} ${f1(Y(b.max))}H${f1(x + demi / 2)}M${f1(x - demi / 2)} ${f1(Y(b.min))}H${f1(x + demi / 2)}" stroke-width="1"/>` +
+          `<rect x="${f1(x - demi)}" y="${f1(haut)}" width="${f1(2 * demi)}" height="${f1(Math.max(bas - haut, 0.5))}" fill="${BLEU_CLAIR}" stroke-width="1"/>` +
+          `<line x1="${f1(x - demi)}" x2="${f1(x + demi)}" y1="${f1(Y(b.mediane))}" y2="${f1(Y(b.mediane))}" stroke-width="2.2"/></g>`,
+      )
+    }
+  } else if (mesures.length > 1) s.push(`<polyline points="${mesures.map((m) => `${f1(X(m.date))},${f1(Y(m.valeur))}`).join(' ')}" fill="none" stroke="${BLEU}" stroke-width="1.8" stroke-linejoin="round"/>`)
+  const r = boites ? 1.6 : 2.7
   for (const m of mesures) {
     const depasse = ref !== null && !m.inferieur && m.valeur > ref
     const c = depasse ? ROUGE : BLEU
@@ -460,8 +477,6 @@ export interface TrancheCarte {
   parametre: ParametreCarto
   /** Slot of COULEURS_PARTS: a parameter keeps its colour when another is removed. */
   couleur: number
-  /** Its number on the slices and in the legend, in the order of the legend. */
-  numero: number
 }
 
 export interface OptionsCamembert {
@@ -476,26 +491,11 @@ const rayon = (c: Camembert, o: OptionsCamembert) => {
   return o.maxTotal && o.maxTotal > 0 ? r * Math.max(0.45, Math.sqrt(c.total / o.maxTotal)) : r
 }
 
-/** "×12", "×1,5": how many times the comparison value. */
-export const fois = (x: number) => `×${nombreFr(Number(x.toPrecision(x < 1.1 ? 3 : 2)), 2)}`
-
-/** The compounds above their comparison value, two a line: "TCE ×8,8 · CV ×160". */
-export function lignesDepassement(c: Camembert, o: Pick<OptionsCamembert, 'tranches'>): string[] {
-  const l = o.tranches.flatMap((t) => {
-    const p = c.parts.find((x) => x.parametre === t.parametre.cle)
-    return p?.depasse ? [`${acronyme(t.parametre.nom) ?? t.parametre.nom} ${fois(p.foisVc!)}`] : []
-  })
-  const out: string[] = []
-  for (let i = 0; i < l.length; i += 2) out.push(l.slice(i, i + 2).join(' · '))
-  return out
-}
-
 export function dimensionsCamembert(nom: string, c: Camembert, o: OptionsCamembert): { l: number; h: number; r: number; centre: number } {
   const { corps } = CAMEMBERT
   const r = rayon(c, o)
-  const rouges = lignesDepassement(c, o)
-  const l = Math.max(2 * r + 10, largeurTexte(nom, corps * 1.1) + 6, largeurTexte(texteTotal(c, o.unite), corps * 0.95) + 6, ...rouges.map((t) => largeurTexte(t, corps * 0.95) + 6))
-  return { l, h: 2 * r + corps * 2.6 + 8 + rouges.length * corps * 1.15, r, centre: corps * 1.2 + 4 + r }
+  const l = Math.max(2 * r + 10, largeurTexte(nom, corps * 1.1) + 6, largeurTexte(texteTotal(c, o.unite), corps * 0.95) + 6)
+  return { l, h: 2 * r + corps * 2.6 + 8, r, centre: corps * 1.2 + 4 + r }
 }
 
 const texteTotal = (c: Camembert, unite: string) => (c.total > 0 ? `${nombre(c.total)} ${unite}` : 'non quantifié')
@@ -522,24 +522,17 @@ export function camembertSvg(nom: string, c: Camembert, o: OptionsCamembert): st
       const frac = part.valeur / c.total
       const b = a + frac * 2 * Math.PI
       const coul = COULEURS_PARTS[t.couleur]
-      const bulle = `<title>${echapper(nom)} · ${echapper(t.parametre.nom)} : ${nombre(part.valeur)} ${echapper(o.unite)} (${nombreFr(frac * 100, 1)} %)${part.depasse ? ` — ${fois(part.foisVc!)} la valeur de comparaison` : ''}</title>`
+      const bulle = `<title>${echapper(nom)} · ${echapper(t.parametre.nom)} : ${nombre(part.valeur)} ${echapper(o.unite)} (${nombreFr(frac * 100, 1)} %)${part.depasse ? ' — au-dessus de la valeur de comparaison' : ''}</title>`
       const P = (ang: number, ray: number) => `${f1(cx + Math.cos(ang) * ray)} ${f1(centre + Math.sin(ang) * ray)}`
       s.push(
         frac > 0.9995
           ? `<circle cx="${f1(cx)}" cy="${f1(centre)}" r="${f1(r)}" fill="${coul}">${bulle}</circle>`
           : `<path d="M${f1(cx)} ${f1(centre)}L${P(a, r)}A${f1(r)} ${f1(r)} 0 ${frac > 0.5 ? 1 : 0} 1 ${P(b, r)}Z" fill="${coul}" stroke="#ffffff" stroke-width="1.2" stroke-linejoin="round">${bulle}</path>`,
       )
-      // The number of the legend on the slices wide enough: the colour is never alone.
-      if (frac * r > 3.4) {
-        const m = frac > 0.9995 ? [cx, centre] : [cx + Math.cos((a + b) / 2) * r * 0.62, centre + Math.sin((a + b) / 2) * r * 0.62]
-        s.push(`<text x="${f1(m[0])}" y="${f1(m[1] + corps * 0.33)}" text-anchor="middle" font-size="${f1(corps * 0.92)}" font-weight="700" fill="${t.couleur === 3 ? '#0b0b0b' : '#ffffff'}" pointer-events="none">${t.numero}</text>`)
-      }
       a = b
     }
   }
-  const sous = (t: string, i: number, style: string) => s.push(`<text x="${f1(cx)}" y="${f1(centre + r + corps * (1.2 + i * 1.15) + 2)}" text-anchor="middle" font-size="${f1(corps * 0.95)}" ${style} ${halo}>${echapper(t)}</text>`)
-  sous(texteTotal(c, o.unite), 0, `fill="${ENCRE}"`)
-  lignesDepassement(c, o).forEach((t, i) => sous(t, i + 1, `fill="${ROUGE}" font-weight="700"`))
+  s.push(`<text x="${f1(cx)}" y="${f1(centre + r + corps * 1.2 + 2)}" text-anchor="middle" font-size="${f1(corps * 0.95)}" fill="${ENCRE}" ${halo}>${echapper(texteTotal(c, o.unite))}</text>`)
   return s.join('')
 }
 
@@ -557,8 +550,8 @@ export interface VignetteCarte {
 
 export type LigneLegende =
   | { type: 'texte'; texte: string; gras?: boolean }
-  | { type: 'part'; couleur: number; numero: number; texte: string }
-  | { type: 'symbole'; symbole: 'courbe' | 'vide' | 'depasse' | 'reference' | 'anneau' | 'fois' | 'fort' | 'faible' | 'parcelle' | 'isopieze' | 'point' | 'ecoulement'; texte: string; azimut?: number }
+  | { type: 'part'; couleur: number; texte: string }
+  | { type: 'symbole'; symbole: 'courbe' | 'vide' | 'depasse' | 'reference' | 'anneau' | 'boite' | 'fort' | 'faible' | 'parcelle' | 'isopieze' | 'point' | 'ecoulement'; texte: string; azimut?: number }
 
 export interface OptionsCarte {
   vue: Vue
@@ -625,7 +618,7 @@ export function longueurEchelle(mpp: number): number {
 }
 
 function symbole(l: LigneLegende, y: number): string {
-  if (l.type === 'part') return `<rect x="0" y="${y - 11}" width="22" height="14" rx="3" fill="${COULEURS_PARTS[l.couleur]}"/><text x="11" y="${y}" text-anchor="middle" font-size="11" font-weight="700" fill="${l.couleur === 3 ? '#0b0b0b' : '#ffffff'}">${l.numero}</text>`
+  if (l.type === 'part') return `<rect x="0" y="${y - 11}" width="22" height="14" rx="3" fill="${COULEURS_PARTS[l.couleur]}"/>`
   if (l.type !== 'symbole') return ''
   const m = y - 4
   switch (l.symbole) {
@@ -639,8 +632,8 @@ function symbole(l: LigneLegende, y: number): string {
       return `<line x1="0" x2="24" y1="${m}" y2="${m}" stroke="${ROUGE}" stroke-width="1.6" stroke-dasharray="5 3"/>`
     case 'anneau':
       return `<circle cx="12" cy="${m}" r="6" fill="none" stroke="${ROUGE}" stroke-width="2.4"/>`
-    case 'fois':
-      return `<text x="12" y="${y}" text-anchor="middle" font-size="11.5" font-weight="700" fill="${ROUGE}">×3</text>`
+    case 'boite':
+      return `<path d="M12 ${m - 8}V${m + 8}M8 ${m - 8}H16M8 ${m + 8}H16" stroke="${BLEU}" stroke-width="1.2"/><rect x="6" y="${m - 4.5}" width="12" height="9" fill="${BLEU_CLAIR}" stroke="${BLEU}" stroke-width="1.2"/><line x1="6" x2="18" y1="${m}" y2="${m}" stroke="${BLEU}" stroke-width="2.4"/>`
     case 'fort':
     case 'faible':
       return `<rect x="1" y="${m - 7}" width="22" height="14" rx="2" fill="#ffffff" stroke="${BANDEAUX[l.symbole].bord}" stroke-width="${l.symbole === 'fort' ? 1.8 : 0.8}"/><rect x="2" y="${m - 6}" width="20" height="5" fill="${BANDEAUX[l.symbole].fond}"/>`

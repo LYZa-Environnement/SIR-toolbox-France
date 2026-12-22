@@ -1,8 +1,8 @@
 import { beforeAll, describe, expect, test } from 'vitest'
 import { preparerDonnees } from '../modele3d/calcul'
 import { exemple } from '../modele3d/exemple'
-import { cadrer, contour, croisements, defautsPlacement, DIMENSIONS_COURBE, grandeurAuto, camembertSvg, carteSvg, courbeSvg, denominateur, domaine, FORMATS, hautRond, lignesDepassement, longueurEchelle, mppPour, placerVignettes, versFeuille, versTerrain, type OptionsCarte } from './carte'
-import { camemberts, donneesCarto, facteursParts, famillesParts, groupesAxe, ordreDegradation, parametreParDefaut, principaux, series, type DonneesCarto, type JeuCarto, type ParametreCarto } from './donnees'
+import { cadrer, contour, croisements, defautsPlacement, DIMENSIONS_COURBE, grandeurAuto, camembertSvg, carteSvg, courbeSvg, denominateur, domaine, FORMATS, hautRond, longueurEchelle, mppPour, placerVignettes, versFeuille, versTerrain, type OptionsCarte } from './carte'
+import { boitesParAnnee, camemberts, donneesCarto, facteursParts, famillesParts, groupesAxe, ordreDegradation, parametreParDefaut, principaux, series, type DonneesCarto, type JeuCarto, type ParametreCarto } from './donnees'
 import { lireBss, SUPERPOSITIONS, urlCouche } from './fonds'
 import { isopiezesCarte } from './isopiezes'
 
@@ -51,12 +51,19 @@ describe('lecture des graphiques', () => {
     expect(groupesAxe(proches, false)).toBeNull()
     expect(groupesAxe(proches, true)!.get('B')).toBe('faible')
   })
-  test('composés des parents aux produits de dégradation, numéros et dépassements lisibles', () => {
+  test('boxplot : quartiles par année, non quantifiés à la LQ', () => {
+    const l = [['2024-01-01', 1], ['2023-02-01', 10], ['2023-05-01', 20], ['2023-08-01', 30], ['2023-11-01', 50]].map(([date, valeur]) => ({ point: '', parametre: 'a', campagne: '', date: date as string, valeur: valeur as number, inferieur: valeur === 1 }))
+    const [a, b] = boitesParAnnee(l)
+    expect(a).toMatchObject({ annee: 2023, min: 10, q1: 17.5, mediane: 25, q3: 35, max: 50 })
+    expect(b).toMatchObject({ annee: 2024, min: 1, q1: 1, mediane: 1, q3: 1, max: 1 })
+    const svg = courbeSvg('A', l, { forme: 'boites', parametre: param('a', 'µg/l', 40), log: false, axe: l, groupe: null, debut: '2023-02-01', fin: '2024-01-01' })
+    expect(svg.match(/mesures\) : médiane/g)).toHaveLength(1)
+    expect(svg.match(/<circle/g)).toHaveLength(5)
+    expect(svg).not.toMatch(/NaN|undefined/)
+  })
+  test('composés des parents aux produits de dégradation, dans l’ordre', () => {
     const l = ['Benzène', 'Chlorure de vinyle', 'Éthène', 'cis-1,2-Dichloroéthylène', 'Trichloroéthylène', 'Tétrachloroéthylène'].map((nom) => ({ nom }))
     expect(ordreDegradation(l).map((x) => x.nom)).toEqual(['Tétrachloroéthylène', 'Trichloroéthylène', 'cis-1,2-Dichloroéthylène', 'Chlorure de vinyle', 'Éthène', 'Benzène'])
-    const p = { ...param('tce', 'µg/l', 10), nom: 'Trichloroéthylène' }
-    const c = { parts: [{ parametre: 'tce', valeur: 88, quantifie: true, depasse: true, foisVc: 8.8 }], total: 88, date: '' }
-    expect(lignesDepassement(c, { tranches: [{ parametre: p, couleur: 0, numero: 1 }] })).toEqual(['TCE ×8,8'])
   })
 })
 
@@ -72,17 +79,16 @@ describe('géométrie', () => {
     expect(Y).toBeLessThan(FORMATS.paysage.h / 2)
     expect([0.05, 0.125, 0.3].map(longueurEchelle)).toEqual([10, 20, 50])
   })
-  test('graphiques placés sans se recouvrir, ceux posés à la main gardés', () => {
+  test('graphiques placés sans se recouvrir', () => {
     const v = [0, 1, 2, 3, 4, 5].map((i) => ({ cle: `P${i}`, X: 560 + i * 14, Y: 400 + (i % 2) * 20, l: 176, h: 112 }))
-    const d = placerVignettes(v, v.map((p) => [p.X, p.Y]), [], FORMATS.paysage, { surPoint: false, fixes: { P0: { dx: -300, dy: 5 } } })
-    expect(d.P0).toEqual({ dx: -300, dy: 5 })
+    const d = placerVignettes(v, v.map((p) => [p.X, p.Y]), [], FORMATS.paysage, { surPoint: false })
     const b = v.map((p) => ({ x: p.X + d[p.cle].dx, y: p.Y + d[p.cle].dy }))
     for (let i = 0; i < 6; i++) for (let j = 0; j < i; j++) expect(Math.abs(b[i].x - b[j].x) >= 175 || Math.abs(b[i].y - b[j].y) >= 111).toBe(true)
   })
   test('graphiques hors de la parcelle quand il y a la place', () => {
     const [x0, y0, x1, y1] = [400, 250, 800, 560]
     const v = [0, 1, 2, 3].map((i) => ({ cle: `P${i}`, X: 450 + i * 90, Y: 300 + (i % 2) * 180, l: 176, h: 112 }))
-    const d = placerVignettes(v, v.map((p) => [p.X, p.Y]), [], FORMATS.paysage, { surPoint: false, fixes: {}, eviter: [[[x0, y0], [x1, y0], [x1, y1], [x0, y1]]] })
+    const d = placerVignettes(v, v.map((p) => [p.X, p.Y]), [], FORMATS.paysage, { surPoint: false, eviter: [[[x0, y0], [x1, y0], [x1, y1], [x0, y1]]] })
     for (const p of v) {
       const [X, Y] = [p.X + d[p.cle].dx, p.Y + d[p.cle].dy]
       expect(X + 88 <= x0 + 1 || X - 88 >= x1 - 1 || Y + 56 <= y0 + 1 || Y - 56 >= y1 - 1).toBe(true)
@@ -94,12 +100,12 @@ describe('géométrie', () => {
     const boites = [{ x: 14, y: 14, l: 420, h: 70 }, { x: 14, y: 560, l: 350, h: 254 }, { x: 1100, y: 14, l: 74, h: 90 }, { x: 934, y: 766, l: 240, h: 48 }]
     const pts = Array.from({ length: 20 }, (_, i) => [410 + (i % 5) * 90 + (i % 3) * 7, 300 + Math.floor(i / 5) * 80] as [number, number])
     const v = (k: number) => pts.map(([X, Y], i) => ({ cle: `P${i}`, X, Y, l: DIMENSIONS_COURBE.l * k, h: DIMENSIONS_COURBE.h * k }))
-    const essai = (k: number) => defautsPlacement(v(k), placerVignettes(v(k), pts, boites, f, { surPoint: false, fixes: {}, eviter: [parcelle] }), boites, f, [parcelle])
+    const essai = (k: number) => defautsPlacement(v(k), placerVignettes(v(k), pts, boites, f, { surPoint: false, eviter: [parcelle] }), boites, f, [parcelle])
     const k = grandeurAuto(essai)
     expect(essai(k)).toBe(0)
     expect(k).toBeGreaterThan(0.5)
   })
-  test('les traits de rappel ne se croisent pas, même autour d’un graphique déplacé', () => {
+  test('les traits de rappel ne se croisent pas', () => {
     // Repeatable pseudo-random sites.
     let g = 7
     const alea = () => (g = (g * 16807) % 2147483647) / 2147483647
@@ -108,9 +114,7 @@ describe('géométrie', () => {
     for (let essai = 0; essai < 24; essai++) {
       const pts = Array.from({ length: 5 + (essai % 4) * 5 }, () => [390 + alea() * 400, 280 + alea() * 300] as [number, number])
       const v = pts.map(([X, Y], i) => ({ cle: `P${i}`, X, Y, l: 110, h: 70 }))
-      const fixes: Record<string, { dx: number; dy: number }> = essai % 2 ? { P0: { dx: 900 - pts[0][0], dy: 200 - pts[0][1] } } : {}
-      const d = placerVignettes(v, pts, [], FORMATS.paysage, { surPoint: false, fixes, eviter: [parcelle] })
-      if (fixes.P0) expect(d.P0).toEqual(fixes.P0)
+      const d = placerVignettes(v, pts, [], FORMATS.paysage, { surPoint: false, eviter: [parcelle] })
       if (defautsPlacement(v, d, [], FORMATS.paysage, [parcelle])) reste.push(`${essai} : ${croisements(v, d)}`)
     }
     expect(reste).toEqual([])
@@ -120,7 +124,7 @@ describe('géométrie', () => {
     expect(contour([[0, 0], [1, 1]])).toEqual([])
   })
   test('disque centré sur son point, texte dessous compris', () => {
-    const d = placerVignettes([{ cle: 'A', X: 500, Y: 400, l: 60, h: 120, centre: 40 }], [[500, 400]], [], FORMATS.paysage, { surPoint: true, fixes: {} })
+    const d = placerVignettes([{ cle: 'A', X: 500, Y: 400, l: 60, h: 120, centre: 40 }], [[500, 400]], [], FORMATS.paysage, { surPoint: true })
     expect(400 + d.A.dy - 60 + 40).toBe(400)
   })
   test('hauts d’axe ronds', () => expect([404, 19.4, 0.5, 100, 0].map(hautRond)).toEqual([500, 20, 0.5, 100, 1]))
@@ -156,7 +160,7 @@ describe('sur l’exemple', () => {
     const [cle, l] = [...m][0]
     const o: OptionsCarte = {
       vue: cadrer(eau.points, [], 'paysage'), format: 'paysage', points: eau.points, decalages: {}, parcelles: [], isopiezes: null, titre: 'A & <B>', sousTitre: '', legende: [{ type: 'texte', texte: 'x' }], nord: true, echelle: true, georef: true, sources: [],
-      vignettes: [{ cle, l: 176, h: 112, svg: courbeSvg('PZ<1>', l, { parametre: p, log: false, axe: l, groupe: 'fort', debut: l[0].date, fin: l[l.length - 1].date }) }],
+      vignettes: [{ cle, l: 176, h: 112, svg: courbeSvg('PZ<1>', l, { forme: 'courbe', parametre: p, log: false, axe: l, groupe: 'fort', debut: l[0].date, fin: l[l.length - 1].date }) }],
     }
     const svg = carteSvg(o, [{ href: 'https://a.fr/?a=1&b=2', opacite: 1, emprise: { xmin: 0, ymin: 0, xmax: 1, ymax: 1 } }])
     expect(svg).toContain('A &amp; &lt;B&gt;')
@@ -165,9 +169,9 @@ describe('sur l’exemple', () => {
     expect(svg).not.toMatch(/NaN|Infinity|undefined/)
   })
   test('camembert vide et plein sans valeur aberrante', () => {
-    const o = { tranches: [{ parametre: param('a'), couleur: 0, numero: 1 }], unite: 'µg/l', maxTotal: 0 }
-    expect(camembertSvg('PZ1', { parts: [{ parametre: 'a', valeur: 0, quantifie: false, depasse: false, foisVc: null }], total: 0, date: '' }, o)).toContain('non quantifié')
-    expect(camembertSvg('PZ1', { parts: [{ parametre: 'a', valeur: 4, quantifie: true, depasse: true, foisVc: 1.5 }], total: 4, date: '' }, { ...o, maxTotal: 4 })).not.toMatch(/NaN|undefined/)
+    const o = { tranches: [{ parametre: param('a'), couleur: 0 }], unite: 'µg/l', maxTotal: 0 }
+    expect(camembertSvg('PZ1', { parts: [{ parametre: 'a', valeur: 0, quantifie: false, depasse: false }], total: 0, date: '' }, o)).toContain('non quantifié')
+    expect(camembertSvg('PZ1', { parts: [{ parametre: 'a', valeur: 4, quantifie: true, depasse: true }], total: 4, date: '' }, { ...o, maxTotal: 4 })).not.toMatch(/NaN|undefined/)
   })
   test('isopièzes en Lambert 93, au droit des ouvrages', () => {
     const src = donnees()

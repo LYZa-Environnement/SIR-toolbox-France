@@ -30,12 +30,14 @@ import {
   type Decalage,
   type Format,
   type ImageCarte,
+  type Forme,
   type LigneLegende,
   type OptionsCarte,
   type VignetteCarte,
   type Vue,
 } from '../lib/cartographie/carte'
 import {
+  boitesParAnnee,
   camemberts,
   donneesCarto,
   facteursParts,
@@ -69,6 +71,7 @@ import { formatDate } from '../lib/suivi/dates'
 import { svgEnPng } from '../lib/suivi/graphique'
 import { nomFichier } from '../lib/suivi/ui'
 
+const LIBELLES_FORME: Record<Forme, string> = { courbe: 'Courbe dans le temps', boites: 'Boxplot par année' }
 type Mode = 'courbes' | 'camemberts'
 type Axes = 'auto' | 'commun' | 'deux' | 'propre'
 const LIBELLES_AXES: Record<Axes, string> = { auto: 'Automatique (un axe, ou deux si besoin)', commun: 'Le même pour tous', deux: 'Deux : fortes et faibles teneurs', propre: 'Propre à chaque point' }
@@ -89,6 +92,7 @@ interface Reglages {
   agregat: Agregat
   /** Size of the charts (1: normal); null: the largest that fits. */
   grandeur: number | null
+  forme: Forme
   axes: Axes
   /** Curves around the site, its parcels left free; the pies stay on their points. */
   autour: boolean
@@ -119,6 +123,7 @@ const DEFAUT: Reglages = {
   pointsExclus: [],
   agregat: 'derniere',
   grandeur: null,
+  forme: 'courbe',
   axes: 'auto',
   autour: true,
   log: false,
@@ -237,7 +242,7 @@ export default function Cartographie() {
   }, [carto, ficheDossier, donnees])
 
   // ---- What is shown -----------------------------------------------------------------------------
-  const { mode, format, grandeur, fond, couches: choixCouches, opaciteGeologie, agregat, axes, log, proportionnel, parcelle: avecParcelle, legende: avecLegende } = reglages
+  const { mode, format, grandeur, fond, couches: choixCouches, opaciteGeologie, agregat, forme, axes, log, proportionnel, parcelle: avecParcelle, legende: avecLegende } = reglages
   const campagnes = useMemo(() => (jeu?.campagnes ?? []).filter((c) => !reglages.campagnesExclues.includes(c.id)), [jeu, reglages.campagnesExclues])
   const idsCampagnes = useMemo(() => new Set(campagnes.map((c) => c.id)), [campagnes])
   const points = useMemo(() => (jeu?.points ?? []).filter((p) => !reglages.pointsExclus.includes(p.cle)), [jeu, reglages.pointsExclus])
@@ -254,8 +259,8 @@ export default function Cartographie() {
       const p = parametres.find((x) => x.cle === t.cle)
       return p ? [{ nom: p.nom, parametre: p, couleur: t.couleur }] : []
     })
-    // Slices, numbers and legend from the parent compounds to the daughter products.
-    return ordreDegradation(vus).map(({ parametre: p, couleur }, i) => ({ parametre: p, couleur, numero: i + 1 }))
+    // Slices and legend from the parent compounds to the daughter products.
+    return ordreDegradation(vus).map(({ parametre: p, couleur }) => ({ parametre: p, couleur }))
   }, [jeu, matrice, familles, parametres, reglages.tranches])
   const setTranches = (l: Tranche[]) => matrice && regler('tranches', { ...reglages.tranches, [matrice]: l })
   const enTranches = () => tranches.map((t) => ({ cle: t.parametre.cle, couleur: t.couleur }))
@@ -292,7 +297,7 @@ export default function Cartographie() {
       const axe = (cle: string, m: typeof toutes) => (axeChoisi === 'propre' ? m : groupes ? vues.filter((v) => groupes.get(v.p.cle) === groupes.get(cle)).flatMap((v) => v.m) : toutes)
       const dates = toutes.map((m) => m.date).sort()
       const { l, h } = DIMENSIONS_COURBE
-      return vues.map(({ p, m }) => ({ cle: p.cle, l, h, svg: courbeSvg(p.nom, m, { parametre, log: reglages.log, axe: axe(p.cle, m), groupe: groupes?.get(p.cle) ?? null, debut: dates[0], fin: dates[dates.length - 1] }) }))
+      return vues.map(({ p, m }) => ({ cle: p.cle, l, h, svg: courbeSvg(p.nom, m, { forme, parametre, log: reglages.log, axe: axe(p.cle, m), groupe: groupes?.get(p.cle) ?? null, debut: dates[0], fin: dates[dates.length - 1] }) }))
     }
     const vus = points.flatMap((p) => (parts.get(p.cle)?.parts.length ? [{ p, c: parts.get(p.cle)! }] : []))
     const o = { tranches, unite: unitePart, maxTotal: reglages.proportionnel ? Math.max(0, ...vus.map((v) => v.c.total)) : null }
@@ -300,7 +305,7 @@ export default function Cartographie() {
       const d = dimensionsCamembert(p.nom, c, o)
       return { cle: p.cle, l: d.l, h: d.h, centre: d.centre, svg: camembertSvg(p.nom, c, o) }
     })
-  }, [mode, parametre, points, courbes, groupes, axeChoisi, parts, tranches, unitePart, reglages.log, reglages.proportionnel])
+  }, [mode, parametre, points, courbes, groupes, axeChoisi, parts, tranches, unitePart, forme, reglages.log, reglages.proportionnel])
 
   // Water table of the latest chosen campaign that has levels.
   const campagneNappe = useMemo(() => {
@@ -325,7 +330,7 @@ export default function Cartographie() {
   const titreAuto =
     mode === 'courbes'
       ? parametre
-        ? `${parametre.nom} (${parametre.unite}) – évolution par point`
+        ? `${parametre.nom} (${parametre.unite}) – ${forme === 'boites' ? 'boxplots par année' : 'évolution par point'}`
         : 'Évolution par point'
       : `Répartition ${tranches.length && tranches.every((t) => t.parametre.famille === tranches[0].parametre.famille) && tranches[0].parametre.famille ? `: ${tranches[0].parametre.famille}` : 'des polluants'} (${unitePart})`
   const titre = reglages.titre.trim() || titreAuto
@@ -339,7 +344,11 @@ export default function Cartographie() {
     if (mode === 'courbes' && parametre) {
       const ref = parametre.reference
       const toutes = points.flatMap((p) => mesures.get(p.cle) ?? [])
-      l.push({ type: 'symbole', symbole: 'courbe', texte: `${parametre.nom}, ${parametre.unite}` })
+      if (forme === 'boites') {
+        l.push({ type: 'symbole', symbole: 'boite', texte: `${parametre.nom}, ${parametre.unite}, par année : la boîte contient la moitié centrale des mesures, le trait épais est la médiane, les moustaches vont du minimum au maximum` })
+        if ([...courbes.values()].some((m) => boitesParAnnee(m).some((b) => b.mesures.length < 5))) l.push({ type: 'texte', texte: 'Points : chaque mesure. Moins de 5 mesures certaines années : boîtes indicatives.' })
+        else l.push({ type: 'texte', texte: 'Points : chaque mesure.' })
+      } else l.push({ type: 'symbole', symbole: 'courbe', texte: `${parametre.nom}, ${parametre.unite}` })
       if (toutes.some((m) => m.inferieur)) l.push({ type: 'symbole', symbole: 'vide', texte: 'Non quantifié (placé à la limite de quantification)' })
       if (ref) {
         l.push({ type: 'symbole', symbole: 'reference', texte: `Valeur de comparaison (VC) : ${nombre(ref.valeur)} ${parametre.unite} – ${ref.source}` })
@@ -355,12 +364,11 @@ export default function Cartographie() {
       }
       if (matrice === 'sol') l.push({ type: 'texte', texte: 'Sols : valeur la plus forte sur la profondeur.' })
     } else if (mode === 'camemberts') {
-      for (const t of tranches) if (facteurs.get(t.parametre.cle) !== null) l.push({ type: 'part', couleur: t.couleur, numero: t.numero, texte: t.parametre.nom })
+      for (const t of tranches) if (facteurs.get(t.parametre.cle) !== null) l.push({ type: 'part', couleur: t.couleur, texte: t.parametre.nom })
       if (vignettes.length && points.some((p) => parts.get(p.cle)?.parts.some((x) => x.depasse))) {
         l.push({ type: 'symbole', symbole: 'anneau', texte: 'Au moins un composé dépasse sa valeur de comparaison (VC)' })
-        l.push({ type: 'symbole', symbole: 'fois', texte: 'En rouge sous le disque : chaque composé en dépassement, et sa teneur en nombre de fois sa VC' })
       }
-      l.push({ type: 'texte', texte: `${LIBELLES_AGREGAT[agregat]}. En noir sous le disque : total. Non quantifié compté zéro.` })
+      l.push({ type: 'texte', texte: `${LIBELLES_AGREGAT[agregat]}. Sous le disque : total. Non quantifié compté zéro.` })
       if (proportionnel) l.push({ type: 'texte', texte: 'Surface du disque selon le total (taille minimale pour les plus faibles).' })
       if (matrice === 'sol') l.push({ type: 'texte', texte: 'Sols : valeur la plus forte sur la profondeur.' })
     }
@@ -371,7 +379,7 @@ export default function Cartographie() {
     }
     if (georef && choixCouches.bss && !bssEnEchec) l.push({ type: 'texte', texte: 'Ouvrages de la BSS : symboles du BRGM (InfoTerre).' })
     return l
-  }, [mode, parametre, points, mesures, matrice, tranches, facteurs, vignettes, parts, avecLegende, axeChoisi, groupes, courbes, log, agregat, proportionnel, avecParcelle, choixCouches, parcelles, isopiezes, campagneNappe, georef, bssEnEchec])
+  }, [mode, parametre, points, mesures, matrice, tranches, facteurs, vignettes, parts, avecLegende, axeChoisi, groupes, courbes, forme, log, agregat, proportionnel, avecParcelle, choixCouches, parcelles, isopiezes, campagneNappe, georef, bssEnEchec])
 
   const empriseImages = useMemo(() => empriseVue(vuePosee, format), [vuePosee, format])
   const couches = useMemo<CoucheImage[]>(() => {
@@ -394,8 +402,6 @@ export default function Cartographie() {
     const prefixe = `${mode}:${matrice}:`
     return Object.fromEntries(Object.entries(reglages.decalages).flatMap(([k, d]) => (k.startsWith(prefixe) ? [[k.slice(prefixe.length), d]] : [])))
   }, [reglages.decalages, mode, matrice])
-  // The others make room for a chart moved by hand once it has been dropped.
-  const fixesPoses = usePose(fixes, 400)
   const scene = useMemo(() => {
     const { l, h } = FORMATS[format]
     const c = new Map(points.map((p) => [p.cle, versFeuille(vuePosee, format, p.x, p.y)]))
@@ -412,10 +418,10 @@ export default function Cartographie() {
       eviter: autour ? site : [],
     }
   }, [vignettes, points, vuePosee, format, titre, sousTitre, legende, reglages.nord, reglages.echelle, autour, parcelles])
-  const placer = useCallback((k: number, f: Record<string, Decalage>) => placerVignettes(scene.vignettes(k), scene.ouvrages, scene.obstacles, FORMATS[format], { surPoint: mode === 'camemberts', fixes: f, eviter: scene.eviter }), [scene, format, mode])
-  // Found without the charts moved by hand: moving one does not resize the others.
-  const taille = useMemo(() => grandeur ?? grandeurAuto((k) => defautsPlacement(scene.vignettes(k), placer(k, {}), scene.obstacles, FORMATS[format], scene.eviter)), [grandeur, scene, placer, format])
-  const placement = useMemo(() => placer(taille, fixesPoses), [placer, taille, fixesPoses])
+  const placer = useCallback((k: number) => placerVignettes(scene.vignettes(k), scene.ouvrages, scene.obstacles, FORMATS[format], { surPoint: mode === 'camemberts', eviter: scene.eviter }), [scene, format, mode])
+  // Size and places are found without the charts moved by hand: moving one leaves the others where they are.
+  const taille = useMemo(() => grandeur ?? grandeurAuto((k) => defautsPlacement(scene.vignettes(k), placer(k), scene.obstacles, FORMATS[format], scene.eviter)), [grandeur, scene, placer, format])
+  const placement = useMemo(() => placer(taille), [placer, taille])
   const vignettesCarte = useMemo<VignetteCarte[]>(
     () => vignettes.map((v) => ({ cle: v.cle, l: v.l * taille, h: v.h * taille, ...(v.centre === undefined ? {} : { centre: v.centre * taille }), svg: `<g transform="scale(${taille})">${v.svg}</g>` })),
     [vignettes, taille],
@@ -620,6 +626,16 @@ export default function Cartographie() {
                       <p className="st-note">
                         {parametre?.reference ? `Valeur de comparaison : ${nombre(parametre.reference.valeur)} ${parametre.unite} (${parametre.reference.source})` : 'Pas de valeur de comparaison pour ce paramètre.'}
                       </p>
+                      <label className="champ">
+                        <span>Représentation</span>
+                        <select value={forme} onChange={(e) => regler('forme', e.target.value as Forme)}>
+                          {(Object.keys(LIBELLES_FORME) as Forme[]).map((f) => (
+                            <option key={f} value={f}>
+                              {LIBELLES_FORME[f]}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
                       {parametre?.concentration && (
                         <label className="champ">
                           <span>Axe vertical</span>
@@ -632,7 +648,7 @@ export default function Cartographie() {
                           </select>
                         </label>
                       )}
-                      {coche('Courbes autour du site, parcelle dégagée', reglages.autour, (v) => regler('autour', v))}
+                      {coche('Graphiques autour du site, parcelle dégagée', reglages.autour, (v) => regler('autour', v))}
                       {coche('Échelle logarithmique', reglages.log, (v) => regler('log', v), !parametre?.concentration)}
                     </>
                   ) : (
@@ -649,9 +665,7 @@ export default function Cartographie() {
                       <ul className="cart-tranches">
                         {tranches.map((t) => (
                           <li key={t.parametre.cle}>
-                            <span className="cart-num" style={{ background: COULEURS_PARTS[t.couleur], ...(t.couleur === 3 ? { color: '#0b0b0b' } : {}) }}>
-                              {t.numero}
-                            </span>
+                            <span className="cart-couleur" style={{ background: COULEURS_PARTS[t.couleur] }} />
                             <span>{t.parametre.nom}</span>
                             <button type="button" className="lien-bouton" aria-label={`Retirer ${t.parametre.nom}`} onClick={() => setTranches(enTranches().filter((x) => x.cle !== t.parametre.cle))}>
                               Retirer
