@@ -1,8 +1,8 @@
 import { beforeAll, describe, expect, test } from 'vitest'
 import { preparerDonnees } from '../modele3d/calcul'
 import { exemple } from '../modele3d/exemple'
-import { cadrer, camembertSvg, carteSvg, courbeSvg, denominateur, domaine, FORMATS, longueurEchelle, mppPour, placerVignettes, versFeuille, versTerrain, type OptionsCarte } from './carte'
-import { camemberts, donneesCarto, facteursParts, famillesParts, parametreParDefaut, principaux, series, type DonneesCarto, type JeuCarto, type ParametreCarto } from './donnees'
+import { cadrer, camembertSvg, carteSvg, courbeSvg, denominateur, domaine, FORMATS, hautRond, lignesDepassement, longueurEchelle, mppPour, placerVignettes, versFeuille, versTerrain, type OptionsCarte } from './carte'
+import { camemberts, donneesCarto, facteursParts, famillesParts, groupesAxe, ordreDegradation, parametreParDefaut, principaux, series, type DonneesCarto, type JeuCarto, type ParametreCarto } from './donnees'
 import { lireBss, SUPERPOSITIONS, urlCouche } from './fonds'
 import { isopiezesCarte } from './isopiezes'
 
@@ -42,6 +42,24 @@ describe('valeurs de la carte', () => {
   })
 })
 
+describe('lecture des graphiques', () => {
+  const serie = (max: number, inferieur = false) => [{ point: '', parametre: 'a', campagne: 'c1', date: '2024-01-01', valeur: max, inferieur }]
+  test('deux axes quand les teneurs s’écartent, un seul sinon', () => {
+    const g = groupesAxe(new Map([['A', serie(404)], ['B', serie(30)], ['C', serie(19)], ['D', serie(0.5, true)]]), false)!
+    expect([...g]).toEqual([['A', 'fort'], ['B', 'faible'], ['C', 'faible'], ['D', 'faible']])
+    const proches = new Map([['A', serie(40)], ['B', serie(15)]])
+    expect(groupesAxe(proches, false)).toBeNull()
+    expect(groupesAxe(proches, true)!.get('B')).toBe('faible')
+  })
+  test('composés des parents aux produits de dégradation, numéros et dépassements lisibles', () => {
+    const l = ['Benzène', 'Chlorure de vinyle', 'Éthène', 'cis-1,2-Dichloroéthylène', 'Trichloroéthylène', 'Tétrachloroéthylène'].map((nom) => ({ nom }))
+    expect(ordreDegradation(l).map((x) => x.nom)).toEqual(['Tétrachloroéthylène', 'Trichloroéthylène', 'cis-1,2-Dichloroéthylène', 'Chlorure de vinyle', 'Éthène', 'Benzène'])
+    const p = { ...param('tce', 'µg/l', 10), nom: 'Trichloroéthylène' }
+    const c = { parts: [{ parametre: 'tce', valeur: 88, quantifie: true, depasse: true, foisVc: 8.8 }], total: 88, date: '' }
+    expect(lignesDepassement(c, { tranches: [{ parametre: p, couleur: 0, numero: 1 }] })).toEqual(['TCE ×8,8'])
+  })
+})
+
 describe('géométrie', () => {
   test('échelle imprimée et aller-retour', () => {
     const v = { cx: 650000, cy: 6860000, mpp: mppPour(500) }
@@ -61,6 +79,20 @@ describe('géométrie', () => {
     const b = v.map((p) => ({ x: p.X + d[p.cle].dx, y: p.Y + d[p.cle].dy }))
     for (let i = 0; i < 6; i++) for (let j = 0; j < i; j++) expect(Math.abs(b[i].x - b[j].x) >= 175 || Math.abs(b[i].y - b[j].y) >= 111).toBe(true)
   })
+  test('graphiques hors de la parcelle quand il y a la place', () => {
+    const [x0, y0, x1, y1] = [400, 250, 800, 560]
+    const v = [0, 1, 2, 3].map((i) => ({ cle: `P${i}`, X: 450 + i * 90, Y: 300 + (i % 2) * 180, l: 176, h: 112 }))
+    const d = placerVignettes(v, v.map((p) => [p.X, p.Y]), [], FORMATS.paysage, { surPoint: false, fixes: {}, eviter: [[[x0, y0], [x1, y0], [x1, y1], [x0, y1]]] })
+    for (const p of v) {
+      const [X, Y] = [p.X + d[p.cle].dx, p.Y + d[p.cle].dy]
+      expect(X + 88 <= x0 + 1 || X - 88 >= x1 - 1 || Y + 56 <= y0 + 1 || Y - 56 >= y1 - 1).toBe(true)
+    }
+  })
+  test('disque centré sur son point, texte dessous compris', () => {
+    const d = placerVignettes([{ cle: 'A', X: 500, Y: 400, l: 60, h: 120, centre: 40 }], [[500, 400]], [], FORMATS.paysage, { surPoint: true, fixes: {} })
+    expect(400 + d.A.dy - 60 + 40).toBe(400)
+  })
+  test('hauts d’axe ronds', () => expect([404, 19.4, 0.5, 100, 0].map(hautRond)).toEqual([500, 20, 0.5, 100, 1]))
   test('valeur de comparaison sur l’axe, sauf très au-dessus des valeurs', () => {
     expect(domaine([1, 8], 10, { log: false, zero: true })).toMatchObject({ min: 0, refVisible: true })
     expect(domaine([1, 8], 1000, { log: false, zero: true }).refVisible).toBe(false)
@@ -93,7 +125,7 @@ describe('sur l’exemple', () => {
     const [cle, l] = [...m][0]
     const o: OptionsCarte = {
       vue: cadrer(eau.points, [], 'paysage'), format: 'paysage', points: eau.points, decalages: {}, parcelles: [], isopiezes: null, titre: 'A & <B>', sousTitre: '', legende: [{ type: 'texte', texte: 'x' }], nord: true, echelle: true, georef: true, sources: [],
-      vignettes: [{ cle, l: 176, h: 112, svg: courbeSvg('PZ<1>', l, { parametre: p, taille: 'moyenne', log: false, commun: null, debut: l[0].date, fin: l[l.length - 1].date }) }],
+      vignettes: [{ cle, l: 176, h: 112, svg: courbeSvg('PZ<1>', l, { parametre: p, taille: 'moyenne', log: false, axe: l, groupe: 'fort', debut: l[0].date, fin: l[l.length - 1].date }) }],
     }
     const svg = carteSvg(o, [{ href: 'https://a.fr/?a=1&b=2', opacite: 1, emprise: { xmin: 0, ymin: 0, xmax: 1, ymax: 1 } }])
     expect(svg).toContain('A &amp; &lt;B&gt;')
@@ -102,9 +134,9 @@ describe('sur l’exemple', () => {
     expect(svg).not.toMatch(/NaN|Infinity|undefined/)
   })
   test('camembert vide et plein sans valeur aberrante', () => {
-    const o = { tranches: [{ parametre: param('a'), couleur: 0 }], taille: 'moyenne' as const, unite: 'µg/l', maxTotal: 0 }
-    expect(camembertSvg('PZ1', { parts: [{ parametre: 'a', valeur: 0, quantifie: false, depasse: false }], total: 0, date: '' }, o)).toContain('non quantifié')
-    expect(camembertSvg('PZ1', { parts: [{ parametre: 'a', valeur: 4, quantifie: true, depasse: true }], total: 4, date: '' }, { ...o, maxTotal: 4 })).not.toMatch(/NaN|undefined/)
+    const o = { tranches: [{ parametre: param('a'), couleur: 0, numero: 1 }], taille: 'moyenne' as const, unite: 'µg/l', maxTotal: 0 }
+    expect(camembertSvg('PZ1', { parts: [{ parametre: 'a', valeur: 0, quantifie: false, depasse: false, foisVc: null }], total: 0, date: '' }, o)).toContain('non quantifié')
+    expect(camembertSvg('PZ1', { parts: [{ parametre: 'a', valeur: 4, quantifie: true, depasse: true, foisVc: 1.5 }], total: 4, date: '' }, { ...o, maxTotal: 4 })).not.toMatch(/NaN|undefined/)
   })
   test('isopièzes en Lambert 93, au droit des ouvrages', () => {
     const src = donnees()
