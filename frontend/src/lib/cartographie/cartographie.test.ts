@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, test } from 'vitest'
 import { preparerDonnees } from '../modele3d/calcul'
 import { exemple } from '../modele3d/exemple'
-import { cadrer, camembertSvg, carteSvg, courbeSvg, denominateur, domaine, FORMATS, hautRond, lignesDepassement, longueurEchelle, mppPour, placerVignettes, versFeuille, versTerrain, type OptionsCarte } from './carte'
+import { cadrer, contour, defautsPlacement, DIMENSIONS_COURBE, grandeurAuto, camembertSvg, carteSvg, courbeSvg, denominateur, domaine, FORMATS, hautRond, lignesDepassement, longueurEchelle, mppPour, placerVignettes, versFeuille, versTerrain, type OptionsCarte } from './carte'
 import { camemberts, donneesCarto, facteursParts, famillesParts, groupesAxe, ordreDegradation, parametreParDefaut, principaux, series, type DonneesCarto, type JeuCarto, type ParametreCarto } from './donnees'
 import { lireBss, SUPERPOSITIONS, urlCouche } from './fonds'
 import { isopiezesCarte } from './isopiezes'
@@ -88,6 +88,21 @@ describe('géométrie', () => {
       expect(X + 88 <= x0 + 1 || X - 88 >= x1 - 1 || Y + 56 <= y0 + 1 || Y - 56 >= y1 - 1).toBe(true)
     }
   })
+  test('parcelle dégagée, sans recouvrement, même avec vingt ouvrages', () => {
+    const f = FORMATS.paysage
+    const parcelle: [number, number][] = [[380, 270], [800, 270], [800, 590], [380, 590]]
+    const boites = [{ x: 14, y: 14, l: 420, h: 70 }, { x: 14, y: 560, l: 350, h: 254 }, { x: 1100, y: 14, l: 74, h: 90 }, { x: 934, y: 766, l: 240, h: 48 }]
+    const pts = Array.from({ length: 20 }, (_, i) => [410 + (i % 5) * 90 + (i % 3) * 7, 300 + Math.floor(i / 5) * 80] as [number, number])
+    const v = (k: number) => pts.map(([X, Y], i) => ({ cle: `P${i}`, X, Y, l: DIMENSIONS_COURBE.l * k, h: DIMENSIONS_COURBE.h * k }))
+    const essai = (k: number) => defautsPlacement(v(k), placerVignettes(v(k), pts, boites, f, { surPoint: false, fixes: {}, eviter: [parcelle] }), boites, f, [parcelle])
+    const k = grandeurAuto(essai)
+    expect(essai(k)).toBe(0)
+    expect(k).toBeGreaterThan(0.5)
+  })
+  test('contour des points, faute de parcelle', () => {
+    expect(contour([[0, 0], [10, 0], [5, 5], [10, 10], [0, 10]])).toHaveLength(4)
+    expect(contour([[0, 0], [1, 1]])).toEqual([])
+  })
   test('disque centré sur son point, texte dessous compris', () => {
     const d = placerVignettes([{ cle: 'A', X: 500, Y: 400, l: 60, h: 120, centre: 40 }], [[500, 400]], [], FORMATS.paysage, { surPoint: true, fixes: {} })
     expect(400 + d.A.dy - 60 + 40).toBe(400)
@@ -125,7 +140,7 @@ describe('sur l’exemple', () => {
     const [cle, l] = [...m][0]
     const o: OptionsCarte = {
       vue: cadrer(eau.points, [], 'paysage'), format: 'paysage', points: eau.points, decalages: {}, parcelles: [], isopiezes: null, titre: 'A & <B>', sousTitre: '', legende: [{ type: 'texte', texte: 'x' }], nord: true, echelle: true, georef: true, sources: [],
-      vignettes: [{ cle, l: 176, h: 112, svg: courbeSvg('PZ<1>', l, { parametre: p, taille: 'moyenne', log: false, axe: l, groupe: 'fort', debut: l[0].date, fin: l[l.length - 1].date }) }],
+      vignettes: [{ cle, l: 176, h: 112, svg: courbeSvg('PZ<1>', l, { parametre: p, log: false, axe: l, groupe: 'fort', debut: l[0].date, fin: l[l.length - 1].date }) }],
     }
     const svg = carteSvg(o, [{ href: 'https://a.fr/?a=1&b=2', opacite: 1, emprise: { xmin: 0, ymin: 0, xmax: 1, ymax: 1 } }])
     expect(svg).toContain('A &amp; &lt;B&gt;')
@@ -134,7 +149,7 @@ describe('sur l’exemple', () => {
     expect(svg).not.toMatch(/NaN|Infinity|undefined/)
   })
   test('camembert vide et plein sans valeur aberrante', () => {
-    const o = { tranches: [{ parametre: param('a'), couleur: 0, numero: 1 }], taille: 'moyenne' as const, unite: 'µg/l', maxTotal: 0 }
+    const o = { tranches: [{ parametre: param('a'), couleur: 0, numero: 1 }], unite: 'µg/l', maxTotal: 0 }
     expect(camembertSvg('PZ1', { parts: [{ parametre: 'a', valeur: 0, quantifie: false, depasse: false, foisVc: null }], total: 0, date: '' }, o)).toContain('non quantifié')
     expect(camembertSvg('PZ1', { parts: [{ parametre: 'a', valeur: 4, quantifie: true, depasse: true, foisVc: 1.5 }], total: 4, date: '' }, { ...o, maxTotal: 4 })).not.toMatch(/NaN|undefined/)
   })

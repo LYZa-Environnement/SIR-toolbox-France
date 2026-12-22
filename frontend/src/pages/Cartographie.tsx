@@ -7,6 +7,9 @@ import { useCalcul } from '../components/modele3d/useCalcul'
 import ZoneDepot from '../components/ZoneDepot'
 import {
   cadrer,
+  contour,
+  defautsPlacement,
+  grandeurAuto,
   camembertSvg,
   cartouches,
   carteSvg,
@@ -29,7 +32,6 @@ import {
   type ImageCarte,
   type LigneLegende,
   type OptionsCarte,
-  type Taille,
   type VignetteCarte,
   type Vue,
 } from '../lib/cartographie/carte'
@@ -85,10 +87,11 @@ interface Reglages {
   campagnesExclues: string[]
   pointsExclus: string[]
   agregat: Agregat
-  taille: Taille
+  /** Size of the charts (1: normal); null: the largest that fits. */
+  grandeur: number | null
   axes: Axes
-  /** Charts kept off the site's parcels, by kind of chart. */
-  horsParcelle: Record<Mode, boolean>
+  /** Curves around the site, its parcels left free; the pies stay on their points. */
+  autour: boolean
   log: boolean
   proportionnel: boolean
   format: Format
@@ -115,9 +118,9 @@ const DEFAUT: Reglages = {
   campagnesExclues: [],
   pointsExclus: [],
   agregat: 'derniere',
-  taille: 'moyenne',
+  grandeur: null,
   axes: 'auto',
-  horsParcelle: { courbes: true, camemberts: false },
+  autour: true,
   log: false,
   proportionnel: true,
   format: 'paysage',
@@ -214,7 +217,7 @@ export default function Cartographie() {
     appliquer: (d) => {
       setFichiers(d.fichiers ?? [])
       setAvecExemple(!!d.avecExemple)
-      setReglages({ ...DEFAUT, ...d.reglages, couches: { ...DEFAUT.couches, ...d.reglages?.couches }, horsParcelle: { ...DEFAUT.horsParcelle, ...d.reglages?.horsParcelle } })
+      setReglages({ ...DEFAUT, ...d.reglages, couches: { ...DEFAUT.couches, ...d.reglages?.couches } })
       setErreurs([])
     },
   })
@@ -234,7 +237,7 @@ export default function Cartographie() {
   }, [carto, ficheDossier, donnees])
 
   // ---- What is shown -----------------------------------------------------------------------------
-  const { mode, format, taille, fond, couches: choixCouches, opaciteGeologie, agregat, axes, horsParcelle, log, proportionnel, parcelle: avecParcelle, legende: avecLegende } = reglages
+  const { mode, format, grandeur, fond, couches: choixCouches, opaciteGeologie, agregat, axes, log, proportionnel, parcelle: avecParcelle, legende: avecLegende } = reglages
   const campagnes = useMemo(() => (jeu?.campagnes ?? []).filter((c) => !reglages.campagnesExclues.includes(c.id)), [jeu, reglages.campagnesExclues])
   const idsCampagnes = useMemo(() => new Set(campagnes.map((c) => c.id)), [campagnes])
   const points = useMemo(() => (jeu?.points ?? []).filter((p) => !reglages.pointsExclus.includes(p.cle)), [jeu, reglages.pointsExclus])
@@ -280,6 +283,7 @@ export default function Cartographie() {
   const axeChoisi: Axes = parametre?.concentration ? axes : axes === 'propre' ? 'propre' : 'commun'
   const groupes = useMemo(() => (axeChoisi === 'auto' || axeChoisi === 'deux' ? groupesAxe(courbes, axeChoisi === 'deux') : null), [courbes, axeChoisi])
 
+  /** The charts at their normal size. */
   const vignettes = useMemo<VignetteCarte[]>(() => {
     if (mode === 'courbes') {
       if (!parametre) return []
@@ -287,16 +291,16 @@ export default function Cartographie() {
       const toutes = vues.flatMap((v) => v.m)
       const axe = (cle: string, m: typeof toutes) => (axeChoisi === 'propre' ? m : groupes ? vues.filter((v) => groupes.get(v.p.cle) === groupes.get(cle)).flatMap((v) => v.m) : toutes)
       const dates = toutes.map((m) => m.date).sort()
-      const { l, h } = DIMENSIONS_COURBE[taille]
-      return vues.map(({ p, m }) => ({ cle: p.cle, l, h, svg: courbeSvg(p.nom, m, { parametre, taille, log: reglages.log, axe: axe(p.cle, m), groupe: groupes?.get(p.cle) ?? null, debut: dates[0], fin: dates[dates.length - 1] }) }))
+      const { l, h } = DIMENSIONS_COURBE
+      return vues.map(({ p, m }) => ({ cle: p.cle, l, h, svg: courbeSvg(p.nom, m, { parametre, log: reglages.log, axe: axe(p.cle, m), groupe: groupes?.get(p.cle) ?? null, debut: dates[0], fin: dates[dates.length - 1] }) }))
     }
     const vus = points.flatMap((p) => (parts.get(p.cle)?.parts.length ? [{ p, c: parts.get(p.cle)! }] : []))
-    const o = { tranches, taille, unite: unitePart, maxTotal: reglages.proportionnel ? Math.max(0, ...vus.map((v) => v.c.total)) : null }
+    const o = { tranches, unite: unitePart, maxTotal: reglages.proportionnel ? Math.max(0, ...vus.map((v) => v.c.total)) : null }
     return vus.map(({ p, c }) => {
       const d = dimensionsCamembert(p.nom, c, o)
       return { cle: p.cle, l: d.l, h: d.h, centre: d.centre, svg: camembertSvg(p.nom, c, o) }
     })
-  }, [mode, parametre, points, courbes, groupes, axeChoisi, parts, tranches, taille, unitePart, reglages.log, reglages.proportionnel])
+  }, [mode, parametre, points, courbes, groupes, axeChoisi, parts, tranches, unitePart, reglages.log, reglages.proportionnel])
 
   // Water table of the latest chosen campaign that has levels.
   const campagneNappe = useMemo(() => {
@@ -310,7 +314,10 @@ export default function Cartographie() {
   const isopiezes = argsIso ? calculIso.resultat : null
 
   // ---- The sheet ---------------------------------------------------------------------------------
-  const vue = useMemo(() => reglages.vue ?? cadrer(jeu?.points ?? [], reglages.parcelle ? parcelles : [], format), [reglages.vue, jeu, parcelles, reglages.parcelle, format])
+  const autour = reglages.autour && mode === 'courbes'
+  // The more charts to put around the site, the more room left for them.
+  const part = !autour || !vignettes.length ? 0.7 : vignettes.length <= 6 ? 0.55 : vignettes.length <= 14 ? 0.45 : 0.38
+  const vue = useMemo(() => reglages.vue ?? cadrer(jeu?.points ?? [], parcelles, format, part), [reglages.vue, jeu, parcelles, format, part])
   const vuePosee = usePose(vue, 350)
   const georef = !!carto?.georef
 
@@ -381,7 +388,7 @@ export default function Cartographie() {
   const enEchec = couches.filter((c) => etatCouches[c.id] === false).map((c) => libelleCouche(c.id))
   const sourcesCarte = couches.filter((c) => etatCouches[c.id]).map((c) => (c.id.startsWith('fond:') ? FONDS[c.id.slice(5) as Exclude<Fond, 'aucun'>].source : SUPERPOSITIONS[c.id as Superposition].source))
 
-  const base: Omit<OptionsCarte, 'vue' | 'decalages'> = { format, points, vignettes, parcelles: reglages.parcelle ? parcelles : [], isopiezes, titre, sousTitre, legende, nord: reglages.nord, echelle: reglages.echelle, georef, sources: [...new Set(sourcesCarte)] }
+  const base: Omit<OptionsCarte, 'vue' | 'decalages' | 'vignettes'> = { format, points, parcelles: reglages.parcelle ? parcelles : [], isopiezes, titre, sousTitre, legende, nord: reglages.nord, echelle: reglages.echelle, georef, sources: [...new Set(sourcesCarte)] }
   // Placed again only when the map has come to rest: charts do not jump about under a drag.
   const fixes = useMemo(() => {
     const prefixe = `${mode}:${matrice}:`
@@ -389,7 +396,7 @@ export default function Cartographie() {
   }, [reglages.decalages, mode, matrice])
   // The others make room for a chart moved by hand once it has been dropped.
   const fixesPoses = usePose(fixes, 400)
-  const placement = useMemo(() => {
+  const scene = useMemo(() => {
     const { l, h } = FORMATS[format]
     const c = new Map(points.map((p) => [p.cle, versFeuille(vuePosee, format, p.x, p.y)]))
     const dedans = vignettes.filter((v) => {
@@ -397,15 +404,23 @@ export default function Cartographie() {
       return X > -20 && X < l + 20 && Y > -20 && Y < h + 20
     })
     const b = cartouches({ format, titre, sousTitre, legende, nord: reglages.nord, echelle: reglages.echelle })
-    return placerVignettes(
-      dedans.map((v) => ({ cle: v.cle, X: c.get(v.cle)![0], Y: c.get(v.cle)![1], l: v.l, h: v.h, centre: v.centre })),
-      [...c.values()],
-      [b.titre, b.legende, b.nord, b.echelle].filter((x) => x !== null),
-      FORMATS[format],
-      { surPoint: mode === 'camemberts' && !horsParcelle.camemberts, fixes: fixesPoses, eviter: horsParcelle[mode] ? parcelles.map((a) => a.map(([x, y]) => versFeuille(vuePosee, format, x, y))) : [] },
-    )
-  }, [vignettes, points, vuePosee, format, titre, sousTitre, legende, reglages.nord, reglages.echelle, mode, horsParcelle, parcelles, fixesPoses])
-  const options: OptionsCarte = { ...base, vue, decalages: { ...placement, ...fixes } }
+    const site = parcelles.length ? parcelles.map((a) => a.map(([x, y]) => versFeuille(vuePosee, format, x, y))) : [contour([...c.values()])].filter((a) => a.length)
+    return {
+      ouvrages: [...c.values()],
+      vignettes: (k: number) => dedans.map((v) => ({ cle: v.cle, X: c.get(v.cle)![0], Y: c.get(v.cle)![1], l: v.l * k, h: v.h * k, ...(v.centre === undefined ? {} : { centre: v.centre * k }) })),
+      obstacles: [b.titre, b.legende, b.nord, b.echelle].filter((x) => x !== null),
+      eviter: autour ? site : [],
+    }
+  }, [vignettes, points, vuePosee, format, titre, sousTitre, legende, reglages.nord, reglages.echelle, autour, parcelles])
+  const placer = useCallback((k: number, f: Record<string, Decalage>) => placerVignettes(scene.vignettes(k), scene.ouvrages, scene.obstacles, FORMATS[format], { surPoint: mode === 'camemberts', fixes: f, eviter: scene.eviter }), [scene, format, mode])
+  // Found without the charts moved by hand: moving one does not resize the others.
+  const taille = useMemo(() => grandeur ?? grandeurAuto((k) => defautsPlacement(scene.vignettes(k), placer(k, {}), scene.obstacles, FORMATS[format], scene.eviter)), [grandeur, scene, placer, format])
+  const placement = useMemo(() => placer(taille, fixesPoses), [placer, taille, fixesPoses])
+  const vignettesCarte = useMemo<VignetteCarte[]>(
+    () => vignettes.map((v) => ({ cle: v.cle, l: v.l * taille, h: v.h * taille, ...(v.centre === undefined ? {} : { centre: v.centre * taille }), svg: `<g transform="scale(${taille})">${v.svg}</g>` })),
+    [vignettes, taille],
+  )
+  const options: OptionsCarte = { ...base, vue, vignettes: vignettesCarte, decalages: { ...placement, ...fixes } }
 
   const surVue = useCallback((v: Vue) => regler('vue', v), [regler])
   const surVignette = useCallback((cle: string, d: Decalage) => setReglages((r) => ({ ...r, decalages: { ...r.decalages, [`${mode}:${matrice}:${cle}`]: d } })), [mode, matrice])
@@ -617,6 +632,7 @@ export default function Cartographie() {
                           </select>
                         </label>
                       )}
+                      {coche('Courbes autour du site, parcelle dégagée', reglages.autour, (v) => regler('autour', v))}
                       {coche('Échelle logarithmique', reglages.log, (v) => regler('log', v), !parametre?.concentration)}
                     </>
                   ) : (
@@ -676,15 +692,6 @@ export default function Cartographie() {
                       {coche('Taille selon le total', reglages.proportionnel, (v) => regler('proportionnel', v))}
                     </>
                   )}
-                  {parcelles.length > 0 && coche('Graphiques hors de la parcelle', horsParcelle[mode], (v) => regler('horsParcelle', { ...horsParcelle, [mode]: v }))}
-                  <label className="champ">
-                    <span>Taille des graphiques</span>
-                    <select value={taille} onChange={(e) => regler('taille', e.target.value as Taille)}>
-                      <option value="petite">Petite</option>
-                      <option value="moyenne">Moyenne</option>
-                      <option value="grande">Grande</option>
-                    </select>
-                  </label>
                 </section>
 
                 <section className="cart-bloc" aria-labelledby="cart-campagnes">
@@ -787,6 +794,15 @@ export default function Cartographie() {
                       ))}
                     </select>
                   </label>
+                  <label className="champ cart-taille">
+                    <span>
+                      Taille des graphiques : {Math.round(taille * 100)} %{grandeur === null ? ' (auto)' : ''}
+                    </span>
+                    <input type="range" min={0.4} max={1.6} step={0.05} value={taille} onChange={(e) => regler('grandeur', Number(e.target.value))} />
+                  </label>
+                  <button type="button" className="btn btn--ghost btn--petit" disabled={grandeur === null} onClick={() => regler('grandeur', null)}>
+                    Taille auto
+                  </button>
                   <button type="button" className="btn btn--ghost btn--petit" onClick={() => regler('vue', null)}>
                     Recadrer
                   </button>
