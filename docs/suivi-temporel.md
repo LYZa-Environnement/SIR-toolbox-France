@@ -84,7 +84,7 @@ coordonnées sont connues). La comparaison amont / aval n'a plus de section
 - fiches par ouvrage : choix de la famille ; tableau des tendances : choix
   des composés et des ouvrages ;
 - dégradation des COHV : tableau d'ensemble (mélange au début et à la fin de
-  la période, lecture en une phrase), puis le graphique d'un ouvrage au clic ;
+  la période, lecture en une phrase), triable par colonne, puis le graphique d'un ouvrage au clic ;
 - grille du guide : seuls les points non satisfaits au départ, les autres
   statuts à la demande.
 

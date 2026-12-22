@@ -3,6 +3,8 @@ import { direction, FAITS_PAR_NIVEAU, faitsParFamille, faitsPrincipaux, fr, LIBE
 import { formatDate } from '../../lib/suivi/dates'
 import { figureDegradation, figureEcoulement, figureNiveaux, type ModeNiveaux } from '../../lib/suivi/figures'
 import { barresSvg } from '../../lib/suivi/graphique'
+import { useTri } from '../../lib/tri'
+import { EnTete } from '../Tri'
 import { ChoixFamilles } from './Choix'
 import { Figure } from './Figure'
 
@@ -215,6 +217,16 @@ function BarreParts({ especes, parts }: { especes: { code: string; couleur: stri
 export function Degradation({ analyse }: { analyse: Analyse }) {
   const [cle, setCle] = useState<string | null>(null)
   const liste = analyse.degradation
+  // The mixtures sort by their mean chlorine number (4 = PCE alone), the chlorine column by its change.
+  const { tries, tri, trier } = useTri(liste, {
+    ouvrage: (x) => x.ouvrage.nom,
+    debut: (x) => x.debut.chlores,
+    fin: (x) => x.fin.chlores,
+    chlores: (x) => x.fin.chlores - x.debut.chlores,
+    total: (x) => x.fin.total,
+    // The most worrying first, the same readings together.
+    bilan: (x) => `${['alerte', 'vigilance', 'neutre', 'ok'].indexOf(x.bilan.niveau)} ${x.bilan.texte}`,
+  })
   if (!liste.length) return <p className="st-note">Pas assez de chloroéthènes quantifiés (au moins deux espèces sur trois campagnes) pour suivre la déchloration.</p>
   const i = cle === null ? -1 : liste.findIndex((x) => x.ouvrage.cle === cle)
   const d = liste[i]
@@ -241,17 +253,29 @@ export function Degradation({ analyse }: { analyse: Analyse }) {
         <table className="tableau st-tableau st-degradation">
           <thead>
             <tr>
-              <th>Ouvrage</th>
-              <th>Premières campagnes</th>
-              <th>Dernières campagnes</th>
-              <th>Chlore moyen</th>
-              <th>Total (µmol/l)</th>
-              <th>Lecture</th>
+              <EnTete cle="ouvrage" tri={tri} onTrier={trier}>
+                Ouvrage
+              </EnTete>
+              <EnTete cle="debut" tri={tri} onTrier={trier}>
+                Premières campagnes
+              </EnTete>
+              <EnTete cle="fin" tri={tri} onTrier={trier}>
+                Dernières campagnes
+              </EnTete>
+              <EnTete cle="chlores" tri={tri} onTrier={trier}>
+                Chlore moyen
+              </EnTete>
+              <EnTete cle="total" tri={tri} onTrier={trier}>
+                Total (µmol/l)
+              </EnTete>
+              <EnTete cle="bilan" tri={tri} onTrier={trier}>
+                Lecture
+              </EnTete>
               <th />
             </tr>
           </thead>
           <tbody>
-            {liste.map((x) => (
+            {tries.map((x) => (
               <tr key={x.ouvrage.cle}>
                 <th scope="row">{x.ouvrage.nom}</th>
                 <td>
@@ -280,7 +304,8 @@ export function Degradation({ analyse }: { analyse: Analyse }) {
         </table>
       </div>
       <p className="st-note">
-        Parts molaires, moyenne des premières et des dernières campagnes où des chloroéthènes sont quantifiés (3 au plus) ; ↗ ↘ : tendance significative sur toute la période, → : pas de tendance.
+        Parts molaires, moyenne des premières et des dernières campagnes où des chloroéthènes sont quantifiés (3 au plus) ; ↗ ↘ : tendance significative sur toute la période, → : pas de tendance. Tri : premières et dernières campagnes selon leur
+        nombre moyen d'atomes de chlore, chlore moyen selon son évolution, total selon les dernières campagnes, lecture de la plus préoccupante à la plus favorable.
       </p>
       {d && (
         <>
