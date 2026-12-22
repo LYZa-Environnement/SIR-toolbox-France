@@ -12,7 +12,7 @@ import { telechargerBlob, telechargerClasseurExcel } from '../fichiers.ts'
 import { LIBELLES_POSITION } from '../resultats/expert/amontAval.ts'
 import { argb, BANDEAU, eclaircir, ETAT } from '../resultats/couleurs.ts'
 import { ecrire, VERT_ENTETE, type Style } from '../resultats/export.ts'
-import { CLASSES, direction, FAITS_PAR_NIVEAU, faitsParFamille, faitsPrincipaux, fr, LIBELLES_CENSURE, LIBELLES_PISTE, LIBELLES_STATUT_GRILLE, ORDRE_CLASSES, pTexte, type Analyse, type AnalyseSerie, type NiveauFait } from './analyse.ts'
+import { CLASSES, ciblePiste, direction, FAITS_PAR_NIVEAU, faitsParFamille, faitsPrincipaux, fr, LIBELLES_CENSURE, LIBELLES_PISTE, LIBELLES_STATUT_GRILLE, ORDRE_CLASSES, pTexte, type Analyse, type AnalyseSerie, type NiveauFait } from './analyse.ts'
 import { formatDate } from './dates.ts'
 import { figureCompose, figureDegradation, figureEcoulement, figureNiveaux, figureOuvrage, figureSerie } from './figures.ts'
 import { barresSvg, svgEnPng } from './graphique.ts'
@@ -139,7 +139,7 @@ function feuilleSynthese(wb: Workbook, a: Analyse, site: string, familles: strin
     const ps = a.pistes.filter((p) => p.verdict === v)
     if (!ps.length) continue
     ecrire(ws, r, 1, LIBELLES_PISTE[v].libelle, { gras: true, couleur: argb(LIBELLES_PISTE[v].couleur), taille: 9, wrap: true })
-    ecrire(ws, r, 2, ps.map((p) => p.cible).join(', '), { taille: 9, wrap: true })
+    ecrire(ws, r, 2, ps.map(ciblePiste).join(', '), { taille: 9, wrap: true })
     ws.mergeCells(r, 2, r, 3)
     r++
   }
@@ -580,7 +580,7 @@ function feuillePistes(ws: Worksheet, a: Analyse) {
   r = texte(
     ws,
     r,
-    "Adapter le programme, c'est supprimer une famille de composés dans son ensemble ou un ouvrage. À discuter au regard de l'arrêté préfectoral, de l'état de la source et des enjeux en aval (guide BRGM/INERIS « Évolution et arrêt de la surveillance des eaux souterraines », 2022).",
+    "Adapter le programme, c'est supprimer une famille de composés, sur tous les ouvrages ou une grande partie d'entre eux, ou supprimer un ouvrage. Famille : là où elle n'est jamais quantifiée, ou stable ou en baisse et toujours sous la valeur de référence. Ouvrage : tous ses composés stables ou en baisse et sous la valeur de référence ; un seul des deux : à confirmer. À discuter au regard de l'arrêté préfectoral, de l'état de la source et des enjeux en aval (guide BRGM/INERIS « Évolution et arrêt de la surveillance des eaux souterraines », 2022).",
     5,
   )
   for (const [portee, titre] of [['famille', 'Familles de composés'], ['ouvrage', 'Ouvrages']] as const) {
@@ -589,7 +589,7 @@ function feuillePistes(ws: Worksheet, a: Analyse) {
     entete(ws, r++, [titre === 'Ouvrages' ? 'Ouvrage' : 'Famille', 'Proposition', 'Pourquoi', 'Campagnes', 'Maximum / référence'])
     for (const p of a.pistes.filter((x) => x.portee === portee)) {
       const v = LIBELLES_PISTE[p.verdict]
-      ecrire(ws, r, 1, p.cible, { taille: 9, gras: true, wrap: true })
+      ecrire(ws, r, 1, ciblePiste(p), { taille: 9, gras: true, wrap: true })
       ecrire(ws, r, 2, v.libelle, { taille: 9, gras: true, fond: argb(v.fond), couleur: argb(v.couleur) })
       ecrire(ws, r, 3, p.texte, { taille: 9, wrap: true })
       ecrire(ws, r, 4, p.campagnes, { taille: 9, h: 'center' })

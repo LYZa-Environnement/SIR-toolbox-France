@@ -70,8 +70,9 @@ export function Pistes({ analyse }: { analyse: Analyse }) {
   return (
     <div className="st-pistes">
       <p className="st-note" style={{ maxWidth: '62rem' }}>
-        Adapter le programme, c'est supprimer une famille de composés dans son ensemble, ou un ouvrage : envisageable quand rien n'est quantifié, ou que les concentrations sont stables
-        ou en baisse et toujours sous la valeur de référence, sur au moins 4 campagnes et 2 ans. À discuter au regard de l'arrêté préfectoral, de la source et des enjeux en aval.
+        Une famille de composés peut sortir du programme, sur tous les ouvrages ou sur une grande partie d'entre eux (deux tiers au moins, hors amont), là où elle n'est jamais quantifiée, ou
+        stable ou en baisse et toujours sous la valeur de référence. Un ouvrage le peut quand tous ses composés sont stables ou en baisse et sous la valeur de référence ; un seul des deux :
+        à confirmer. Recul demandé : 4 campagnes et 2 ans. À discuter au regard de l'arrêté préfectoral, de la source et des enjeux en aval.
       </p>
       {(['famille', 'ouvrage'] as const).map((portee) => (
         <section key={portee}>
@@ -90,7 +91,10 @@ export function Pistes({ analyse }: { analyse: Analyse }) {
                   .filter((p) => p.portee === portee)
                   .map((p) => (
                     <tr key={p.cle}>
-                      <th scope="row">{p.cible}</th>
+                      <th scope="row">
+                        {p.cible}
+                        {p.sauf.length > 0 && <span className="st-pistes__sauf">sauf {p.sauf.join(', ')}</span>}
+                      </th>
                       <td>
                         <Pastille {...LIBELLES_PISTE[p.verdict]} />
                       </td>

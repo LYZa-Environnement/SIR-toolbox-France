@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import type { OptionsSuivi } from '../lib/dossier/sorties'
 import ZoneDepot from '../components/ZoneDepot'
-import { analyser, CLASSES, famillesAnalysees, filtreFamilles, fr, LIBELLES_CENSURE, REGLAGES_DEFAUT, type Analyse, type AnalyseSerie, type Censure, type Fait, type Reglages } from '../lib/suivi/analyse'
+import { ciblePiste, analyser, CLASSES, famillesAnalysees, filtreFamilles, fr, LIBELLES_CENSURE, REGLAGES_DEFAUT, type Analyse, type AnalyseSerie, type Censure, type Fait, type Reglages } from '../lib/suivi/analyse'
 import { formatDate, moisAnnee, regimePropose } from '../lib/suivi/dates'
 import { exemple } from '../lib/suivi/exemple'
 import { telechargerModele } from '../lib/suivi/historique'
@@ -658,7 +658,7 @@ export default function SuiviTemporel() {
               <Tuile teinte="brique" etat={hausses.length ? 'alerte' : 'ok'} valeur={hausses.length} libelle="séries en hausse" detail={hausses.length ? [...new Set(hausses.map((s) => s.compose.nom))].slice(0, 3).join(', ') : 'aucune hausse détectée'} onClick={() => ouvrir('tableau')} />
               <Tuile teinte="vert" valeur={baisses.length} libelle="séries en baisse" detail={baisses.length ? [...new Set(baisses.map((s) => s.compose.nom))].slice(0, 3).join(', ') : '—'} onClick={() => ouvrir('tableau')} />
               <Tuile teinte="ocre" etat={depassements.length ? 'vigilance' : 'ok'} valeur={depassements.length} libelle="au-dessus de la référence" detail="au dernier prélèvement de chaque série" onClick={() => ouvrir('indicateurs')} />
-              <Tuile teinte="violet" valeur={suppressions.length} libelle="suppressions envisageables" detail={suppressions.length ? suppressions.map((p) => p.cible).slice(0, 3).join(', ') : 'familles ou ouvrages'} onClick={() => ouvrir('pistes')} />
+              <Tuile teinte="violet" valeur={suppressions.length} libelle="suppressions envisageables" detail={suppressions.length ? suppressions.map(ciblePiste).slice(0, 3).join(', ') : 'familles ou ouvrages'} onClick={() => ouvrir('pistes')} />
             </div>
 
             <Volet id="faits" titre="Faits marquants" teinte="brique" ouvert={ouverts.has('faits')} onBasculer={() => basculer('faits')} resume="Les plus importants d'abord, par famille de composés">
