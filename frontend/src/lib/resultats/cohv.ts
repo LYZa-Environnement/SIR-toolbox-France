@@ -93,6 +93,18 @@ function position(nom: string): { chaine: number; rang: number } | null {
   return null
 }
 
+/**
+ * Place of a compound in the order of degradation, parents first, the end of
+ * the chloroethenes' chain (ethene, ethane) after vinyl chloride; null for a
+ * compound of no chain.
+ */
+export function rangDegradation(nom: string): number | null {
+  const p = position(nom)
+  if (p) return p.chaine * 100 + p.rang
+  const c = compacts(nom)
+  return c.includes('ethylene') ? 50 : c.includes('ethane') ? 51 : null
+}
+
 function ordonnerCouche(parametres: Parametre[]): Parametre[] {
   const places = parametres.map((p) => ({ p, pos: p.somme ? null : position(p.nom) }))
   const premiers = places.findIndex((x) => x.pos || (FAMILLE_COHV.test(x.p.famille) && !/chlorobenz|pcb|biph/i.test(x.p.famille)))

@@ -11,6 +11,7 @@ import type { Donnees } from '../modele3d/assemblage.ts'
 import { detecterSysteme, versLambert93 } from '../modele3d/coordonnees.ts'
 import type { ParametreSol, ValeurSol } from '../modele3d/types.ts'
 import { facteurUnite, legendeGuides, valeurGuideEn, type OptionsGuides } from '../resultats/guides.ts'
+import { rangDegradation } from '../resultats/cohv.ts'
 import { reference } from '../suivi/analyse.ts'
 import { formatDate, moisAnnee } from '../suivi/dates.ts'
 
@@ -242,6 +243,8 @@ export interface Part {
   valeur: number
   quantifie: boolean
   depasse: boolean
+  /** How many times its comparison value; null without one or when not quantified. */
+  foisVc: number | null
 }
 
 export interface Camembert {
@@ -283,7 +286,7 @@ export function camemberts(jeu: JeuCarto, parametres: ParametreCarto[], campagne
       if (!siennes.length) continue
       const v = siennes.map((m) => (m.inferieur ? 0 : m.valeur))
       const brute = agregat === 'moyenne' ? v.reduce((a, b) => a + b, 0) / v.length : Math.max(...v)
-      parts.push({ parametre: p.cle, valeur: brute * facteurs.get(p.cle)!, quantifie: brute > 0, depasse: !!p.reference && brute > p.reference.valeur })
+      parts.push({ parametre: p.cle, valeur: brute * facteurs.get(p.cle)!, quantifie: brute > 0, depasse: !!p.reference && brute > p.reference.valeur, foisVc: p.reference && brute > 0 ? brute / p.reference.valeur : null })
     }
     out.set(point, { parts, total: parts.reduce((a, p) => a + p.valeur, 0), date: agregat === 'derniere' ? derniere.date : '' })
   }
@@ -306,11 +309,43 @@ export function famillesParts(jeu: JeuCarto): string[] {
   return [...n].filter(([, k]) => k > 1).map(([f]) => f)
 }
 
-/** The compounds of a family that weigh the most, `max` at most, in a common unit. */
+/** Parent compounds first, down to the last daughter products; the compounds of no chain after them, in their order. */
+export const ordreDegradation = <T extends { nom: string }>(l: T[]): T[] =>
+  l
+    .map((p, i) => ({ p, i, r: rangDegradation(p.nom) ?? Infinity }))
+    .sort((a, b) => (a.r === b.r ? a.i - b.i : a.r - b.r))
+    .map((x) => x.p)
+
+export type GroupeAxe = 'fort' | 'faible'
+/** Highest over lowest maximum from which one vertical axis flattens the lowest curves. */
+const ECART_AXES = 4
+
+/**
+ * Points sharing a vertical axis: two groups, the highest levels and the
+ * lower ones, cut where the curves of each fill their axis best. null: one
+ * axis is enough (or, unless `forcer`, readable for all). The points never
+ * quantified go with the lower ones and do not weigh on the cut.
+ */
+export function groupesAxe(series: Map<string, MesureCarto[]>, forcer: boolean): Map<string, GroupeAxe> | null {
+  const maxima = [...series].map(([cle, l]) => ({ cle, max: Math.max(0, ...l.filter((m) => !m.inferieur).map((m) => m.valeur)) }))
+  const q = maxima.filter((x) => x.max > 0).sort((a, b) => b.max - a.max)
+  if (q.length < 2 || (!forcer && q[0].max / q[q.length - 1].max < ECART_AXES)) return null
+  let seuil = 1
+  let mieux = Infinity
+  for (let i = 1; i < q.length; i++) {
+    const cout = q.reduce((s, x, k) => s + Math.log((k < i ? q[0].max : q[i].max) / x.max), 0)
+    if (cout < mieux) [mieux, seuil] = [cout, i]
+  }
+  const forts = new Set(q.slice(0, seuil).map((x) => x.cle))
+  return new Map(maxima.map((x) => [x.cle, forts.has(x.cle) ? 'fort' : 'faible']))
+}
+
+/** The compounds of a family that weigh the most, `max` at most, in a common unit; in the order of degradation. */
 export function principaux(jeu: JeuCarto, famille: string, max: number): string[] {
   const p = jeu.parametres.filter((x) => x.famille === famille && x.concentration && !x.somme && x.quantifies)
   const f = facteursParts(p)
   const poids = new Map<string, number>()
   for (const m of jeu.mesures) if (!m.inferieur && f.get(m.parametre)) poids.set(m.parametre, (poids.get(m.parametre) ?? 0) + m.valeur * f.get(m.parametre)!)
-  return [...poids].sort((a, b) => b[1] - a[1]).slice(0, max).map(([k]) => k)
+  const retenus = [...poids].sort((a, b) => b[1] - a[1]).slice(0, max).map(([k]) => p.find((x) => x.cle === k)!)
+  return ordreDegradation(retenus).map((x) => x.cle)
 }

@@ -27,13 +27,20 @@ logs restent lus pour leurs coordonnées).
   comparaison en tireté (« VC 10 »), dépassements en rouge, non quantifiés en
   creux à la LQ. Une valeur de comparaison plus de cinq fois supérieure aux
   mesures sort de l'axe et s'écrit « VC 100 ↑ » (l'échelle logarithmique la
-  montre). Le niveau de la nappe et les paramètres de terrain se tracent
+  montre). Axe vertical : un seul pour tous les points, ou deux quand les
+  teneurs s'écartent trop (rapport de 4) — « Teneurs les plus fortes » (bandeau
+  bleu) et « Teneurs plus faibles » —, la coupure étant celle qui laisse les
+  courbes les plus lisibles ; réglable (commun, deux, propre à chaque point).
+  Le niveau de la nappe et les paramètres de terrain se tracent
   aussi.
 - **Camembert** : sept paramètres au plus, ramenés à l'unité du premier ; ceux
   qui ne s'additionnent pas sont écartés et signalés, ainsi qu'une somme
   choisie avec ses propres composés. Valeur : dernière campagne du point,
-  moyenne ou maximum. Un résultat non quantifié compte zéro. Un anneau rouge
-  marque au moins un dépassement.
+  moyenne ou maximum. Un résultat non quantifié compte zéro. Les
+  solvants chlorés suivent l'ordre de dégradation (`cohv.ts` : PCE, TCE, DCE,
+  CV, éthène). Sous le disque, le total en noir, puis en rouge chaque composé
+  en dépassement et sa teneur en nombre de fois sa valeur de comparaison
+  (« CV ×180 »).
 
 ## Fond, couches, mise en page
 
@@ -44,7 +51,9 @@ logs restent lus pour leurs coordonnées).
   cours d'eau, géologie en transparence, BSS (un clic ouvre la fiche).
 - Croix du nord (nord de la grille Lambert 93), barre d'échelle et échelle
   numérique valable pour une impression en A4, légende, sources.
-- Les graphiques se placent seuls sans se recouvrir ; on peut les glisser.
+- Les graphiques se placent seuls sans se recouvrir, les courbes hors de la
+  parcelle quand il y a la place (réglable ; les disques restent sur leur
+  point) ; on peut les glisser.
 
 ## Exports
 
