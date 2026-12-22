@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, test } from 'vitest'
 import { preparerDonnees } from '../modele3d/calcul'
 import { exemple } from '../modele3d/exemple'
 import { cadrer, contour, croisements, defautsPlacement, DIMENSIONS_COURBE, grandeurAuto, camembertSvg, carteSvg, courbeSvg, denominateur, domaine, FORMATS, hautRond, longueurEchelle, mppPour, placerVignettes, versFeuille, versTerrain, type OptionsCarte } from './carte'
-import { boitesParAnnee, camemberts, donneesCarto, facteursParts, famillesParts, groupesAxe, ordreDegradation, parametreParDefaut, principaux, series, type DonneesCarto, type JeuCarto, type ParametreCarto } from './donnees'
+import { boitesParAnnee, camemberts, memeUnite, seriesReunies, donneesCarto, facteursParts, famillesParts, groupesAxe, ordreDegradation, parametreParDefaut, principaux, series, type DonneesCarto, type JeuCarto, type ParametreCarto } from './donnees'
 import { lireBss, SUPERPOSITIONS, urlCouche } from './fonds'
 import { isopiezesCarte } from './isopiezes'
 
@@ -56,10 +56,23 @@ describe('lecture des graphiques', () => {
     const [a, b] = boitesParAnnee(l)
     expect(a).toMatchObject({ annee: 2023, min: 10, q1: 17.5, mediane: 25, q3: 35, max: 50 })
     expect(b).toMatchObject({ annee: 2024, min: 1, q1: 1, mediane: 1, q3: 1, max: 1 })
-    const svg = courbeSvg('A', l, { forme: 'boites', parametre: param('a', 'µg/l', 40), log: false, axe: l, groupe: null, debut: '2023-02-01', fin: '2024-01-01' })
+    const svg = courbeSvg('A', l, { forme: 'boites', series: [{ parametre: param('a', 'µg/l', 40), couleur: 0 }], log: false, axe: l, groupe: null, debut: '2023-02-01', fin: '2024-01-01' })
     expect(svg.match(/mesures\) : médiane/g)).toHaveLength(1)
     expect(svg.match(/<circle/g)).toHaveLength(5)
     expect(svg).not.toMatch(/NaN|undefined/)
+  })
+  test('plusieurs composés sur un graphique : une unité, une couleur et une valeur de comparaison chacun', () => {
+    const [a, , ph] = jeu.parametres
+    const b = param('b', 'mg/l', 0.05)
+    const reunis = memeUnite([a, b, ph])
+    expect(reunis.map((x) => [x.parametre.cle, x.parametre.unite, x.parametre.reference?.valeur])).toEqual([['a', 'µg/l', 50], ['b', 'µg/l', 50]])
+    const m = seriesReunies(jeu, [a, b, ph], toutes).get('PZ1')!
+    expect(m.map((x) => x.valeur)).toEqual([100, 20, 300, 10])
+    const o = { series: reunis.map((x, couleur) => ({ parametre: x.parametre, couleur })), log: false, axe: m, groupe: null, debut: '2024-03-01', fin: '2025-03-01' }
+    const svg = courbeSvg('PZ1', m, { ...o, forme: 'courbe' })
+    expect(svg.match(/<polyline/g)).toHaveLength(2)
+    expect(svg.match(/stroke-dasharray="5 5"/g)).toHaveLength(2)
+    expect(svg + courbeSvg('PZ1', m, { ...o, forme: 'boites' })).not.toMatch(/NaN|undefined/)
   })
   test('composés des parents aux produits de dégradation, dans l’ordre', () => {
     const l = ['Benzène', 'Chlorure de vinyle', 'Éthène', 'cis-1,2-Dichloroéthylène', 'Trichloroéthylène', 'Tétrachloroéthylène'].map((nom) => ({ nom }))
@@ -129,10 +142,10 @@ describe('géométrie', () => {
   })
   test('hauts d’axe ronds', () => expect([404, 19.4, 0.5, 100, 0].map(hautRond)).toEqual([500, 20, 0.5, 100, 1]))
   test('valeur de comparaison sur l’axe, sauf très au-dessus des valeurs', () => {
-    expect(domaine([1, 8], 10, { log: false, zero: true })).toMatchObject({ min: 0, refVisible: true })
-    expect(domaine([1, 8], 1000, { log: false, zero: true }).refVisible).toBe(false)
-    expect(domaine([1, 8], 1000, { log: true, zero: true }).refVisible).toBe(true)
-    expect(domaine([5, 5], null, { log: false, zero: false }).max).toBeGreaterThan(5)
+    expect(domaine([1, 8], [10], { log: false, zero: true })).toMatchObject({ min: 0, refs: [10] })
+    expect(domaine([1, 8], [10, 1000], { log: false, zero: true }).refs).toEqual([10])
+    expect(domaine([1, 8], [1000], { log: true, zero: true }).refs).toEqual([1000])
+    expect(domaine([5, 5], [], { log: false, zero: false }).max).toBeGreaterThan(5)
   })
 })
 
@@ -160,7 +173,7 @@ describe('sur l’exemple', () => {
     const [cle, l] = [...m][0]
     const o: OptionsCarte = {
       vue: cadrer(eau.points, [], 'paysage'), format: 'paysage', points: eau.points, decalages: {}, parcelles: [], isopiezes: null, titre: 'A & <B>', sousTitre: '', legende: [{ type: 'texte', texte: 'x' }], nord: true, echelle: true, georef: true, sources: [],
-      vignettes: [{ cle, l: 176, h: 112, svg: courbeSvg('PZ<1>', l, { forme: 'courbe', parametre: p, log: false, axe: l, groupe: 'fort', debut: l[0].date, fin: l[l.length - 1].date }) }],
+      vignettes: [{ cle, l: 176, h: 112, svg: courbeSvg('PZ<1>', l, { forme: 'courbe', series: [{ parametre: p, couleur: 0 }], log: false, axe: l, groupe: 'fort', debut: l[0].date, fin: l[l.length - 1].date }) }],
     }
     const svg = carteSvg(o, [{ href: 'https://a.fr/?a=1&b=2', opacite: 1, emprise: { xmin: 0, ymin: 0, xmax: 1, ymax: 1 } }])
     expect(svg).toContain('A &amp; &lt;B&gt;')

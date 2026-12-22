@@ -32,12 +32,14 @@ import {
   type ImageCarte,
   type Forme,
   type LigneLegende,
+  type TrancheCarte,
   type OptionsCarte,
   type VignetteCarte,
   type Vue,
 } from '../lib/cartographie/carte'
 import {
   boitesParAnnee,
+  memeUnite,
   camemberts,
   donneesCarto,
   facteursParts,
@@ -48,7 +50,7 @@ import {
   ordreDegradation,
   parametreParDefaut,
   principaux,
-  series,
+  seriesReunies,
   type Agregat,
   type DonneesCarto,
   type JeuCarto,
@@ -84,7 +86,10 @@ interface Tranche {
 interface Reglages {
   matrice: MatriceCarto | null
   mode: Mode
-  parametre: Partial<Record<MatriceCarto, string>>
+  /** Older dossiers: the only parameter drawn. */
+  parametre?: Partial<Record<MatriceCarto, string>>
+  /** Parameters of the curves; the first one gives the unit. */
+  suivis: Partial<Record<MatriceCarto, Tranche[]>>
   tranches: Partial<Record<MatriceCarto, Tranche[]>>
   /** Campaigns left out, so that a new one is taken in by itself. */
   campagnesExclues: string[]
@@ -117,7 +122,7 @@ interface Reglages {
 const DEFAUT: Reglages = {
   matrice: null,
   mode: 'courbes',
-  parametre: {},
+  suivis: {},
   tranches: {},
   campagnesExclues: [],
   pointsExclus: [],
@@ -247,10 +252,27 @@ export default function Cartographie() {
   const idsCampagnes = useMemo(() => new Set(campagnes.map((c) => c.id)), [campagnes])
   const points = useMemo(() => (jeu?.points ?? []).filter((p) => !reglages.pointsExclus.includes(p.cle)), [jeu, reglages.pointsExclus])
   const parametres = jeu?.parametres ?? SANS_JEU
-  const parametre = useMemo(() => {
-    const voulu = matrice && reglages.parametre[matrice]
-    return parametres.find((p) => p.cle === voulu) ?? parametres.find((p) => jeu && p.cle === parametreParDefaut(jeu)) ?? null
-  }, [parametres, jeu, matrice, reglages.parametre])
+  const choixSuivis = useMemo<Tranche[]>(() => {
+    const connus = (matrice && reglages.suivis[matrice])?.filter((t) => parametres.some((p) => p.cle === t.cle))
+    if (connus?.length) return connus
+    const voulu = matrice && reglages.parametre?.[matrice]
+    const p = parametres.find((x) => x.cle === voulu) ?? parametres.find((x) => jeu && x.cle === parametreParDefaut(jeu))
+    return p ? [{ cle: p.cle, couleur: 0 }] : []
+  }, [parametres, jeu, matrice, reglages.suivis, reglages.parametre])
+  const setSuivis = (l: Tranche[]) => matrice && regler('suivis', { ...reglages.suivis, [matrice]: l })
+  const parametresSuivis = useMemo(() => choixSuivis.map((t) => parametres.find((p) => p.cle === t.cle)!), [choixSuivis, parametres])
+  // Drawn and listed from the parent compounds to the daughter products, in the unit of the first one chosen.
+  const suivis = useMemo<TrancheCarte[]>(
+    () => ordreDegradation(memeUnite(parametresSuivis).map(({ parametre: p }) => ({ nom: p.nom, parametre: p, couleur: choixSuivis.find((t) => t.cle === p.cle)!.couleur }))).map(({ parametre: p, couleur }) => ({ parametre: p, couleur })),
+    [parametresSuivis, choixSuivis],
+  )
+  const parametre = suivis[0]?.parametre ?? null
+  const plusieurs = suivis.length > 1
+  /** The parameters that can be drawn with those chosen, `sauf` one that is replaced. */
+  const ajoutables = (sauf?: string) => {
+    const gardes = parametresSuivis.filter((p) => p.cle !== sauf)
+    return parametres.filter((p) => !gardes.includes(p) && (!gardes.length || memeUnite([gardes[0], p]).length > 1))
+  }
   const familles = useMemo(() => (jeu ? famillesParts(jeu) : []), [jeu])
   const tranches = useMemo(() => {
     if (!jeu || !matrice) return []
@@ -269,7 +291,7 @@ export default function Cartographie() {
   const incompatibles = tranches.filter((t) => facteurs.get(t.parametre.cle) === null).map((t) => t.parametre)
   const sommes = tranches.filter((t) => t.parametre.somme && tranches.some((u) => u !== t && u.parametre.famille === t.parametre.famille)).map((t) => t.parametre.nom)
 
-  const mesures = useMemo(() => (jeu && parametre ? series(jeu, parametre.cle, idsCampagnes) : new Map()) as ReturnType<typeof series>, [jeu, parametre, idsCampagnes])
+  const mesures = useMemo(() => (jeu ? seriesReunies(jeu, parametresSuivis, idsCampagnes) : new Map()) as ReturnType<typeof seriesReunies>, [jeu, parametresSuivis, idsCampagnes])
   const parts = useMemo(
     () =>
       jeu
@@ -297,7 +319,7 @@ export default function Cartographie() {
       const axe = (cle: string, m: typeof toutes) => (axeChoisi === 'propre' ? m : groupes ? vues.filter((v) => groupes.get(v.p.cle) === groupes.get(cle)).flatMap((v) => v.m) : toutes)
       const dates = toutes.map((m) => m.date).sort()
       const { l, h } = DIMENSIONS_COURBE
-      return vues.map(({ p, m }) => ({ cle: p.cle, l, h, svg: courbeSvg(p.nom, m, { forme, parametre, log: reglages.log, axe: axe(p.cle, m), groupe: groupes?.get(p.cle) ?? null, debut: dates[0], fin: dates[dates.length - 1] }) }))
+      return vues.map(({ p, m }) => ({ cle: p.cle, l, h, svg: courbeSvg(p.nom, m, { forme, series: suivis, log: reglages.log, axe: axe(p.cle, m), groupe: groupes?.get(p.cle) ?? null, debut: dates[0], fin: dates[dates.length - 1] }) }))
     }
     const vus = points.flatMap((p) => (parts.get(p.cle)?.parts.length ? [{ p, c: parts.get(p.cle)! }] : []))
     const o = { tranches, unite: unitePart, maxTotal: reglages.proportionnel ? Math.max(0, ...vus.map((v) => v.c.total)) : null }
@@ -305,7 +327,7 @@ export default function Cartographie() {
       const d = dimensionsCamembert(p.nom, c, o)
       return { cle: p.cle, l: d.l, h: d.h, centre: d.centre, svg: camembertSvg(p.nom, c, o) }
     })
-  }, [mode, parametre, points, courbes, groupes, axeChoisi, parts, tranches, unitePart, forme, reglages.log, reglages.proportionnel])
+  }, [mode, parametre, suivis, points, courbes, groupes, axeChoisi, parts, tranches, unitePart, forme, reglages.log, reglages.proportionnel])
 
   // Water table of the latest chosen campaign that has levels.
   const campagneNappe = useMemo(() => {
@@ -327,10 +349,12 @@ export default function Cartographie() {
   const georef = !!carto?.georef
 
   const periode = !campagnes.length ? 'aucune campagne' : campagnes.length === 1 ? campagnes[0].libelle : `${pluriel(campagnes.length, 'campagne')}, de ${campagnes[0].libelle} à ${campagnes[campagnes.length - 1].libelle}`
+  const familleSuivis = parametre && suivis.every((t) => t.parametre.famille === parametre.famille) ? parametre.famille : ''
+  const nomSuivis = suivis.length <= 3 ? suivis.map((t) => t.parametre.nom).join(', ') : familleSuivis || 'Plusieurs paramètres'
   const titreAuto =
     mode === 'courbes'
       ? parametre
-        ? `${parametre.nom} (${parametre.unite}) – ${forme === 'boites' ? 'boxplots par année' : 'évolution par point'}`
+        ? `${nomSuivis} (${parametre.unite}) – ${forme === 'boites' ? 'boxplots par année' : 'évolution par point'}`
         : 'Évolution par point'
       : `Répartition ${tranches.length && tranches.every((t) => t.parametre.famille === tranches[0].parametre.famille) && tranches[0].parametre.famille ? `: ${tranches[0].parametre.famille}` : 'des polluants'} (${unitePart})`
   const titre = reglages.titre.trim() || titreAuto
@@ -342,23 +366,29 @@ export default function Cartographie() {
     if (!avecLegende) return []
     const l: LigneLegende[] = []
     if (mode === 'courbes' && parametre) {
-      const ref = parametre.reference
       const toutes = points.flatMap((p) => mesures.get(p.cle) ?? [])
+      const refs = new Map(suivis.flatMap((t) => (t.parametre.reference ? [[t.parametre.cle, t.parametre.reference] as const] : [])))
+      const depasse = toutes.some((m) => !m.inferieur && m.valeur > (refs.get(m.parametre)?.valeur ?? Infinity))
+      const neutre = plusieurs
+      if (plusieurs)
+        for (const { parametre: p, couleur } of suivis) l.push({ type: 'serie', couleur, texte: `${p.nom}${p.reference ? ` – VC ${nombre(p.reference.valeur)} ${p.unite}` : ' – sans VC'}` })
       if (forme === 'boites') {
-        l.push({ type: 'symbole', symbole: 'boite', texte: `${parametre.nom}, ${parametre.unite}, par année : la boîte contient la moitié centrale des mesures, le trait épais est la médiane, les moustaches vont du minimum au maximum` })
-        if ([...courbes.values()].some((m) => boitesParAnnee(m).some((b) => b.mesures.length < 5))) l.push({ type: 'texte', texte: 'Points : chaque mesure. Moins de 5 mesures certaines années : boîtes indicatives.' })
-        else l.push({ type: 'texte', texte: 'Points : chaque mesure.' })
-      } else l.push({ type: 'symbole', symbole: 'courbe', texte: `${parametre.nom}, ${parametre.unite}` })
-      if (toutes.some((m) => m.inferieur)) l.push({ type: 'symbole', symbole: 'vide', texte: 'Non quantifié (placé à la limite de quantification)' })
-      if (ref) {
-        l.push({ type: 'symbole', symbole: 'reference', texte: `Valeur de comparaison (VC) : ${nombre(ref.valeur)} ${parametre.unite} – ${ref.source}` })
-        if (toutes.some((m) => !m.inferieur && m.valeur > ref.valeur)) l.push({ type: 'symbole', symbole: 'depasse', texte: 'Au-dessus de la valeur de comparaison' })
-      } else l.push({ type: 'texte', texte: 'Pas de valeur de comparaison pour ce paramètre' })
-      l.push({ type: 'texte', texte: `En haut à droite : dernière valeur.${groupes ? ' Deux axes verticaux' : ` Axe vertical ${axeChoisi === 'propre' ? 'propre à chaque point' : 'identique pour tous les points'}`}${log && parametre.concentration ? ', logarithmique' : ''}${groupes ? ' :' : '.'}` })
+        l.push({ type: 'symbole', symbole: 'boite', neutre, texte: `${plusieurs ? 'Par' : `${parametre.nom}, ${parametre.unite}, par`} année : la boîte contient la moitié centrale des mesures, le trait épais est la médiane, les moustaches vont du minimum au maximum` })
+        const peu = [...courbes.values()].some((m) => suivis.some((t) => boitesParAnnee(m.filter((x) => x.parametre === t.parametre.cle)).some((b) => b.mesures.length < 5)))
+        l.push({ type: 'texte', texte: `${plusieurs ? 'Point : une seule mesure dans l’année. Non quantifié compté à la limite de quantification.' : 'Points : chaque mesure.'}${peu ? ' Moins de 5 mesures certaines années : boîtes indicatives.' : ''}` })
+      } else if (!plusieurs) l.push({ type: 'symbole', symbole: 'courbe', texte: `${parametre.nom}, ${parametre.unite}` })
+      if (!(plusieurs && forme === 'boites') && toutes.some((m) => m.inferieur)) l.push({ type: 'symbole', symbole: 'vide', neutre, texte: 'Non quantifié (placé à la limite de quantification)' })
+      if (refs.size) {
+        const sources = [...new Set([...refs.values()].map((r) => r.source))].join(' ; ')
+        const ref = parametre.reference
+        l.push({ type: 'symbole', symbole: 'reference', neutre, texte: plusieurs || !ref ? `Valeur de comparaison (VC), de la couleur du composé ; absente d’un graphique si elle dépasse son axe – ${sources}` : `Valeur de comparaison (VC) : ${nombre(ref.valeur)} ${parametre.unite} – ${sources}` })
+        if (depasse && !(plusieurs && forme === 'boites')) l.push({ type: 'symbole', symbole: 'depasse', neutre, texte: 'Au-dessus de la valeur de comparaison' })
+      } else l.push({ type: 'texte', texte: `Pas de valeur de comparaison pour ${plusieurs ? 'ces paramètres' : 'ce paramètre'}` })
+      l.push({ type: 'texte', texte: `${plusieurs ? '' : 'En haut à droite : dernière valeur. '}${groupes ? 'Deux axes verticaux' : `Axe vertical ${axeChoisi === 'propre' ? 'propre à chaque point' : 'identique pour tous les points'}`}${log && parametre.concentration ? ', logarithmique' : ''}${groupes ? ' :' : '.'}` })
       for (const g of ['fort', 'faible'] as const) {
         const siens = groupes ? points.filter((p) => groupes.get(p.cle) === g) : []
         if (!siens.length) continue
-        const d = domaine(siens.flatMap((p) => (courbes.get(p.cle) ?? []).map((m) => m.valeur)), ref?.valeur ?? null, { log: false, zero: true })
+        const d = domaine(siens.flatMap((p) => (courbes.get(p.cle) ?? []).map((m) => m.valeur)), [...refs.values()].map((r) => r.valeur), { log: false, zero: true })
         const noms = siens.length <= 4 ? siens.map((p) => p.nom).join(', ') : pluriel(siens.length, 'point')
         l.push({ type: 'symbole', symbole: g, texte: `${g === 'fort' ? 'Teneurs les plus fortes' : 'Teneurs plus faibles'}${log ? '' : `, de 0 à ${nombre(d.max)} ${parametre.unite}`} (${noms})` })
       }
@@ -379,7 +409,7 @@ export default function Cartographie() {
     }
     if (georef && choixCouches.bss && !bssEnEchec) l.push({ type: 'texte', texte: 'Ouvrages de la BSS : symboles du BRGM (InfoTerre).' })
     return l
-  }, [mode, parametre, points, mesures, matrice, tranches, facteurs, vignettes, parts, avecLegende, axeChoisi, groupes, courbes, forme, log, agregat, proportionnel, avecParcelle, choixCouches, parcelles, isopiezes, campagneNappe, georef, bssEnEchec])
+  }, [mode, parametre, suivis, plusieurs, points, mesures, matrice, tranches, facteurs, vignettes, parts, avecLegende, axeChoisi, groupes, courbes, forme, log, agregat, proportionnel, avecParcelle, choixCouches, parcelles, isopiezes, campagneNappe, georef, bssEnEchec])
 
   const empriseImages = useMemo(() => empriseVue(vuePosee, format), [vuePosee, format])
   const couches = useMemo<CoucheImage[]>(() => {
@@ -609,7 +639,7 @@ export default function Cartographie() {
                   )}
                   <div className="cart-mode" role="group" aria-label="Type de graphique">
                     <button type="button" aria-pressed={mode === 'courbes'} onClick={() => regler('mode', 'courbes')}>
-                      Évolution d’un paramètre
+                      Évolution dans le temps
                     </button>
                     <button type="button" aria-pressed={mode === 'camemberts'} onClick={() => regler('mode', 'camemberts')}>
                       Camembert de plusieurs
@@ -617,15 +647,53 @@ export default function Cartographie() {
                   </div>
                   {mode === 'courbes' ? (
                     <>
-                      <label className="champ">
-                        <span>Paramètre</span>
-                        <select value={parametre?.cle ?? ''} onChange={(e) => regler('parametre', { ...reglages.parametre, [matrice]: e.target.value })}>
-                          <OptionsParametres parametres={parametres} />
-                        </select>
-                      </label>
-                      <p className="st-note">
-                        {parametre?.reference ? `Valeur de comparaison : ${nombre(parametre.reference.valeur)} ${parametre.unite} (${parametre.reference.source})` : 'Pas de valeur de comparaison pour ce paramètre.'}
-                      </p>
+                      {familles.length > 0 && (
+                        <div className="st-puces" role="group" aria-label="Tracer une famille">
+                          {familles.map((f) => (
+                            <button key={f || '—'} type="button" className="st-puce" title="Les composés principaux de la famille (5 au plus)" onClick={() => setSuivis(principaux(jeu, f, 5).map((cle, couleur) => ({ cle, couleur })))}>
+                              {f || 'Sans famille'}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      <div className="champ">
+                        <span>{plusieurs ? 'Paramètres' : 'Paramètre'}</span>
+                        <ul className="cart-tranches">
+                          {suivis.map((t) => (
+                            <li key={t.parametre.cle}>
+                              {plusieurs && <span className="cart-couleur" style={{ background: COULEURS_PARTS[t.couleur] }} />}
+                              <select aria-label={`Paramètre tracé : ${t.parametre.nom}`} value={t.parametre.cle} onChange={(e) => setSuivis(choixSuivis.map((x) => (x.cle === t.parametre.cle ? { ...x, cle: e.target.value } : x)))}>
+                                <OptionsParametres parametres={ajoutables(t.parametre.cle)} />
+                              </select>
+                              {plusieurs && (
+                                <button type="button" className="lien-bouton" aria-label={`Retirer ${t.parametre.nom}`} onClick={() => setSuivis(choixSuivis.filter((x) => x.cle !== t.parametre.cle))}>
+                                  Retirer
+                                </button>
+                              )}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                      {suivis.length < MAX_PARTS && ajoutables().length > 0 && (
+                        <label className="champ">
+                          <span>Ajouter une courbe</span>
+                          <select
+                            value=""
+                            onChange={(e) => {
+                              const libre = COULEURS_PARTS.findIndex((_, i) => !choixSuivis.some((t) => t.couleur === i))
+                              if (e.target.value && libre >= 0) setSuivis([...choixSuivis, { cle: e.target.value, couleur: libre }])
+                            }}
+                          >
+                            <option value="">Choisir…</option>
+                            <OptionsParametres parametres={ajoutables()} />
+                          </select>
+                        </label>
+                      )}
+                      {!plusieurs && (
+                        <p className="st-note">
+                          {parametre?.reference ? `Valeur de comparaison : ${nombre(parametre.reference.valeur)} ${parametre.unite} (${parametre.reference.source})` : 'Pas de valeur de comparaison pour ce paramètre.'}
+                        </p>
+                      )}
                       <label className="champ">
                         <span>Représentation</span>
                         <select value={forme} onChange={(e) => regler('forme', e.target.value as Forme)}>
@@ -873,11 +941,12 @@ export default function Cartographie() {
                     {mode === 'courbes' && parametre ? (
                       <table className="tableau">
                         <caption className="st-note">
-                          {parametre.nom}, {parametre.unite}
+                          {nomSuivis}, {parametre.unite}
                         </caption>
                         <thead>
                           <tr>
                             <th scope="col">Point</th>
+                            {plusieurs && <th scope="col">Paramètre</th>}
                             {campagnes.map((c) => (
                               <th key={c.id} scope="col">
                                 {c.libelle}
@@ -886,20 +955,23 @@ export default function Cartographie() {
                           </tr>
                         </thead>
                         <tbody>
-                          {points.map((p) => (
-                            <tr key={p.cle}>
-                              <th scope="row">{p.nom}</th>
-                              {campagnes.map((c) => {
-                                const m = mesures.get(p.cle)?.find((x) => x.campagne === c.id)
-                                const depasse = m && !m.inferieur && parametre.reference && m.valeur > parametre.reference.valeur
-                                return (
-                                  <td key={c.id} className={depasse ? 'st-depasse' : undefined}>
-                                    {m ? `${m.inferieur ? '< ' : ''}${nombre(m.valeur)}${m.detail ? ` (${m.detail})` : ''}` : '–'}
-                                  </td>
-                                )
-                              })}
-                            </tr>
-                          ))}
+                          {points.flatMap((p) =>
+                            suivis.map(({ parametre: q }) => (
+                              <tr key={`${p.cle} ${q.cle}`}>
+                                <th scope="row">{p.nom}</th>
+                                {plusieurs && <td>{q.nom}</td>}
+                                {campagnes.map((c) => {
+                                  const m = mesures.get(p.cle)?.find((x) => x.campagne === c.id && x.parametre === q.cle)
+                                  const depasse = m && !m.inferieur && q.reference && m.valeur > q.reference.valeur
+                                  return (
+                                    <td key={c.id} className={depasse ? 'st-depasse' : undefined}>
+                                      {m ? `${m.inferieur ? '< ' : ''}${nombre(m.valeur)}${m.detail ? ` (${m.detail})` : ''}` : '–'}
+                                    </td>
+                                  )
+                                })}
+                              </tr>
+                            )),
+                          )}
                         </tbody>
                       </table>
                     ) : (

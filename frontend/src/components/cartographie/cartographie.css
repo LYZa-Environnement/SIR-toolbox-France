@@ -79,12 +79,18 @@
   align-items: center;
   gap: 0.5rem;
 }
+.cart-tranches select {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+}
 .cart-tranches li > span:nth-child(2) {
   flex: 1;
   min-width: 0;
 }
 .cart-couleur {
   display: inline-block;
+  flex: none;
   width: 1.4rem;
   height: 1.2rem;
   border-radius: 3px;

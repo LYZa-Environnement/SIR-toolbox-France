@@ -39,7 +39,6 @@ export const COULEURS_PARTS = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7
 export const MAX_PARTS = COULEURS_PARTS.length
 export const ROUGE = '#c62828'
 const BLEU = '#257de0'
-const BLEU_CLAIR = '#d6e6f9'
 const ENCRE = '#191919'
 const GRIS = '#5b5b5b'
 const POLICE = 'font-family="Figtree, Arial, Helvetica, sans-serif"'
@@ -355,7 +354,8 @@ export type Forme = 'courbe' | 'boites'
 
 export interface OptionsCourbe {
   forme: Forme
-  parametre: ParametreCarto
+  /** The parameters drawn, in one unit; a colour each when there are several. */
+  series: TrancheCarte[]
   log: boolean
   /** The measurements the vertical axis is made for: the point's own, or those of all the points sharing it. */
   axe: MesureCarto[]
@@ -383,33 +383,35 @@ export function hautRond(max: number): number {
   return Number((k * p).toPrecision(3))
 }
 
-/** Vertical domain of a curve, and whether the comparison value is on it (left off when far above the values). */
-export function domaine(valeurs: number[], ref: number | null, o: { log: boolean; zero: boolean }): { min: number; max: number; refVisible: boolean } {
-  let min = Math.min(...valeurs)
-  let max = Math.max(...valeurs)
-  const log = o.log && min > 0
-  const refVisible = ref !== null && (log ? ref > 0 : ref <= max * 5)
-  if (refVisible) {
-    min = Math.min(min, ref)
-    max = Math.max(max, ref)
-  }
+/** Vertical domain of a curve, and the comparison values that are on it (left off when far above the values). */
+export function domaine(valeurs: number[], refs: number[], o: { log: boolean; zero: boolean }): { min: number; max: number; refs: number[] } {
+  const haut = Math.max(...valeurs)
+  const log = o.log && Math.min(...valeurs) > 0
+  const vues = refs.filter((r) => (log ? r > 0 : r <= haut * 5))
+  const min = Math.min(...valeurs, ...vues)
+  const max = Math.max(haut, ...vues)
   if (log) {
-    if (max / min < 1.5) return { min: min / 2, max: max * 2, refVisible }
-    return { min: min / 1.25, max: max * 1.25, refVisible }
+    if (max / min < 1.5) return { min: min / 2, max: max * 2, refs: vues }
+    return { min: min / 1.25, max: max * 1.25, refs: vues }
   }
-  if (o.zero) return { min: 0, max: hautRond(max), refVisible }
+  if (o.zero) return { min: 0, max: hautRond(max), refs: vues }
   const marge = (max - min) * 0.12 || Math.abs(max) * 0.05 || 1
-  return { min: min - marge, max: max + marge, refVisible }
+  return { min: min - marge, max: max + marge, refs: vues }
 }
 
 /** A point's curve over time, or its yearly box plots, from its top left corner. */
 export function courbeSvg(nom: string, mesures: MesureCarto[], o: OptionsCourbe): string {
   const { l, h, corps } = DIMENSIONS_COURBE
-  const p = o.parametre
-  const ref = p.reference?.valeur ?? null
+  const p = o.series[0].parametre
+  const plusieurs = o.series.length > 1
+  const lignes = o.series.map((t) => ({ parametre: t.parametre, ref: t.parametre.reference?.valeur ?? null, couleur: plusieurs ? COULEURS_PARTS[t.couleur] : BLEU, mesures: mesures.filter((m) => m.parametre === t.parametre.cle) }))
   const valeurs = o.axe.map((m) => m.valeur)
   const log = o.log && p.concentration && valeurs.every((v) => v > 0)
-  const d = domaine(valeurs, ref, { log, zero: p.concentration })
+  const d = domaine(
+    valeurs,
+    lignes.flatMap((x) => (x.ref === null ? [] : [x.ref])),
+    { log, zero: p.concentration },
+  )
   // From zero: round marks, the same on every chart of the axis; else the extreme values.
   const marques = p.concentration && !log ? [d.max, d.max / 2, 0] : [Math.max(...valeurs), Math.min(...valeurs)]
   const gauche = Math.max(...marques.map((v) => largeurTexte(nombre(v), corps * 0.9))) + 9
@@ -423,14 +425,16 @@ export function courbeSvg(nom: string, mesures: MesureCarto[], o: OptionsCourbe)
   const X = (iso: string) => (boites ? milieu(Number(iso.slice(0, 4))) : t1 > t0 ? x0 + 3 + ((temps(iso) - t0) / (t1 - t0)) * (x1 - x0 - 6) : (x0 + x1) / 2)
   const Y = (v: number) => (log ? y0 - ((Math.log(v) - Math.log(d.min)) / (Math.log(d.max) - Math.log(d.min))) * (y0 - y1) : y0 - ((v - d.min) / (d.max - d.min)) * (y0 - y1))
   const axe = (v: number) => `<text x="${f1(x0 - 4)}" y="${f1(Y(v) + corps * 0.32)}" text-anchor="end" font-size="${f1(corps * 0.9)}" fill="${GRIS}">${nombre(v)}</text><line x1="${f1(x0)}" x2="${f1(x1)}" y1="${f1(Y(v))}" y2="${f1(Y(v))}" stroke="#e7e7e7" stroke-width="0.7"/>`
-  const dernier = mesures[mesures.length - 1]
   const s: string[] = []
   s.push(`<rect width="${l}" height="${h}" rx="4" fill="#ffffff" fill-opacity="0.94" stroke="${o.groupe ? BANDEAUX[o.groupe].bord : '#8a9693'}" stroke-width="${o.groupe === 'fort' ? 1.8 : 0.8}"/>`)
   if (o.groupe === 'fort') s.push(`<path d="M1 ${f1(corps + 9)}V5a4 4 0 0 1 4 -4H${l - 5}a4 4 0 0 1 4 4V${f1(corps + 9)}Z" fill="${BANDEAUX.fort.fond}"/>`)
   s.push(`<text x="7" y="${f1(corps + 4)}" font-size="${f1(corps * 1.12)}" font-weight="700" fill="${ENCRE}">${echapper(nom)}</text>`)
-  const valeurTxt = `${dernier.inferieur ? '&lt; ' : ''}${nombre(dernier.valeur)}`
-  const depasseDernier = ref !== null && !dernier.inferieur && dernier.valeur > ref
-  s.push(`<text x="${l - 7}" y="${f1(corps + 4)}" text-anchor="end" font-size="${corps}" ${depasseDernier ? `font-weight="700" fill="${ROUGE}"` : `fill="${ENCRE}"`}>${valeurTxt}</text>`)
+  if (!plusieurs) {
+    const dernier = mesures[mesures.length - 1]
+    const { ref } = lignes[0]
+    const depasse = ref !== null && !dernier.inferieur && dernier.valeur > ref
+    s.push(`<text x="${l - 7}" y="${f1(corps + 4)}" text-anchor="end" font-size="${corps}" ${depasse ? `font-weight="700" fill="${ROUGE}"` : `fill="${ENCRE}"`}>${dernier.inferieur ? '&lt; ' : ''}${nombre(dernier.valeur)}</text>`)
+  }
   marques.forEach((v, i) => {
     if (!i || Math.abs(Y(v) - Y(marques[i - 1])) > corps * 0.9) s.push(axe(v))
   })
@@ -443,33 +447,52 @@ export function courbeSvg(nom: string, mesures: MesureCarto[], o: OptionsCourbe)
     s.push(`<text x="${f1(x0)}" y="${f1(h - 4)}" font-size="${f1(corps * 0.88)}" fill="${GRIS}">${moisCourt(o.debut)}</text>`)
     if (t1 > t0) s.push(`<text x="${f1(x1)}" y="${f1(h - 4)}" text-anchor="end" font-size="${f1(corps * 0.88)}" fill="${GRIS}">${moisCourt(o.fin)}</text>`)
   }
-  if (ref !== null && d.refVisible) {
-    s.push(`<line x1="${f1(x0)}" x2="${f1(x1)}" y1="${f1(Y(ref))}" y2="${f1(Y(ref))}" stroke="${ROUGE}" stroke-width="1.2" stroke-dasharray="5 3"><title>Valeur de comparaison : ${nombre(ref)} ${echapper(p.unite)}</title></line>`)
+  lignes.forEach(({ parametre, ref, couleur }, i) => {
+    if (ref === null) return
+    if (!d.refs.includes(ref)) {
+      if (!plusieurs) s.push(`<text x="${f1(x1)}" y="${f1(y1 - 1)}" text-anchor="end" font-size="${f1(corps * 0.8)}" fill="${ROUGE}">VC ${nombre(ref)} ↑</text>`)
+      return
+    }
+    // Compounds with the same comparison value share its line, dash by dash.
+    const memes = lignes.flatMap((x, k) => (x.ref === ref ? [k] : []))
+    const tirets = memes.length > 1 ? `stroke-dasharray="5 ${5 * (memes.length - 1)}" stroke-dashoffset="${-5 * memes.indexOf(i)}"` : 'stroke-dasharray="5 3"'
+    s.push(`<line x1="${f1(x0)}" x2="${f1(x1)}" y1="${f1(Y(ref))}" y2="${f1(Y(ref))}" stroke="${plusieurs ? couleur : ROUGE}" stroke-width="1.2" ${tirets}><title>Valeur de comparaison${plusieurs ? `, ${echapper(parametre.nom)}` : ''} : ${nombre(ref)} ${echapper(p.unite)}</title></line>`)
+    if (plusieurs) return
     // Its value above the line, or below it at the top of the chart.
     const yVc = Y(ref) - y1 < corps ? Y(ref) + corps * 0.95 : Y(ref) - 2.5
     s.push(`<text x="${f1(x1)}" y="${f1(yVc)}" text-anchor="end" font-size="${f1(corps * 0.8)}" fill="${ROUGE}" paint-order="stroke" stroke="#ffffff" stroke-width="2.4">VC ${nombre(ref)}</text>`)
-  } else if (ref !== null) s.push(`<text x="${f1(x1)}" y="${f1(y1 - 1)}" text-anchor="end" font-size="${f1(corps * 0.8)}" fill="${ROUGE}">VC ${nombre(ref)} ↑</text>`)
-  if (boites) {
-    const demi = Math.min(bande * 0.36, 11)
-    for (const b of boitesParAnnee(mesures)) {
-      if (b.mesures.length < 2) continue
-      const [x, haut, bas] = [milieu(b.annee), Y(b.q3), Y(b.q1)]
+  })
+  // Boxes of one year side by side, one per parameter.
+  const largeurBoite = (bande * 0.8) / lignes.length
+  const r = (boites ? 1.6 : 2.7) * (plusieurs ? 0.85 : 1)
+  lignes.forEach(({ parametre, ref, couleur, mesures: siennes }, i) => {
+    const decale = boites ? (i - (lignes.length - 1) / 2) * largeurBoite : 0
+    const qui = `${echapper(nom)}${plusieurs ? ` · ${echapper(parametre.nom)}` : ''}`
+    if (boites) {
+      const demi = Math.min(largeurBoite * 0.45, 11)
+      for (const b of boitesParAnnee(siennes)) {
+        if (b.mesures.length < 2) continue
+        const [x, haut, bas] = [milieu(b.annee) + decale, Y(b.q3), Y(b.q1)]
+        s.push(
+          `<g stroke="${couleur}"><title>${qui} · ${b.annee} (${b.mesures.length} mesures) : médiane ${nombre(b.mediane)}, de ${nombre(b.min)} à ${nombre(b.max)} ${echapper(p.unite)}</title>` +
+            `<path d="M${f1(x)} ${f1(Y(b.max))}V${f1(haut)}M${f1(x)} ${f1(bas)}V${f1(Y(b.min))}M${f1(x - demi / 2)} ${f1(Y(b.max))}H${f1(x + demi / 2)}M${f1(x - demi / 2)} ${f1(Y(b.min))}H${f1(x + demi / 2)}" stroke-width="1"/>` +
+            `<rect x="${f1(x - demi)}" y="${f1(haut)}" width="${f1(2 * demi)}" height="${f1(Math.max(bas - haut, 0.5))}" fill="${couleur}" fill-opacity="0.2" stroke-width="1"/>` +
+            `<line x1="${f1(x - demi)}" x2="${f1(x + demi)}" y1="${f1(Y(b.mediane))}" y2="${f1(Y(b.mediane))}" stroke-width="2.2"/></g>`,
+        )
+      }
+    } else if (siennes.length > 1) s.push(`<polyline points="${siennes.map((m) => `${f1(X(m.date))},${f1(Y(m.valeur))}`).join(' ')}" fill="none" stroke="${couleur}" stroke-width="1.8" stroke-linejoin="round"/>`)
+    // Narrow boxes side by side would vanish under their points: only the years of one measurement keep theirs.
+    const pointees = boites && plusieurs ? boitesParAnnee(siennes).flatMap((b) => (b.mesures.length < 2 ? b.mesures : [])) : siennes
+    for (const m of pointees) {
+      const depasse = !(boites && plusieurs) && ref !== null && !m.inferieur && m.valeur > ref
+      // Alone, an exceedance is red; among several, it keeps its colour, ringed in red.
+      const fond = m.inferieur ? '#ffffff' : depasse && !plusieurs ? ROUGE : couleur
+      const bord = m.inferieur ? couleur : depasse && plusieurs ? ROUGE : '#ffffff'
       s.push(
-        `<g stroke="${BLEU}"><title>${echapper(nom)} · ${b.annee} (${b.mesures.length} mesures) : médiane ${nombre(b.mediane)}, de ${nombre(b.min)} à ${nombre(b.max)} ${echapper(p.unite)}</title>` +
-          `<path d="M${f1(x)} ${f1(Y(b.max))}V${f1(haut)}M${f1(x)} ${f1(bas)}V${f1(Y(b.min))}M${f1(x - demi / 2)} ${f1(Y(b.max))}H${f1(x + demi / 2)}M${f1(x - demi / 2)} ${f1(Y(b.min))}H${f1(x + demi / 2)}" stroke-width="1"/>` +
-          `<rect x="${f1(x - demi)}" y="${f1(haut)}" width="${f1(2 * demi)}" height="${f1(Math.max(bas - haut, 0.5))}" fill="${BLEU_CLAIR}" stroke-width="1"/>` +
-          `<line x1="${f1(x - demi)}" x2="${f1(x + demi)}" y1="${f1(Y(b.mediane))}" y2="${f1(Y(b.mediane))}" stroke-width="2.2"/></g>`,
+        `<circle cx="${f1(X(m.date) + decale)}" cy="${f1(Y(m.valeur))}" r="${f1(depasse ? r + 0.4 : r)}" fill="${fond}" stroke="${bord}" stroke-width="${m.inferieur || (depasse && plusieurs) ? 1.2 : 0.7}"><title>${qui} · ${moisCourt(m.date)} : ${m.inferieur ? '&lt; ' : ''}${nombre(m.valeur)} ${echapper(p.unite)}${m.detail ? ` (${echapper(m.detail)})` : ''}</title></circle>`,
       )
     }
-  } else if (mesures.length > 1) s.push(`<polyline points="${mesures.map((m) => `${f1(X(m.date))},${f1(Y(m.valeur))}`).join(' ')}" fill="none" stroke="${BLEU}" stroke-width="1.8" stroke-linejoin="round"/>`)
-  const r = boites ? 1.6 : 2.7
-  for (const m of mesures) {
-    const depasse = ref !== null && !m.inferieur && m.valeur > ref
-    const c = depasse ? ROUGE : BLEU
-    s.push(
-      `<circle cx="${f1(X(m.date))}" cy="${f1(Y(m.valeur))}" r="${depasse ? r + 0.4 : r}" fill="${m.inferieur ? '#ffffff' : c}" stroke="${m.inferieur ? c : '#ffffff'}" stroke-width="${m.inferieur ? 1.2 : 0.7}"><title>${echapper(nom)} · ${moisCourt(m.date)} : ${m.inferieur ? '&lt; ' : ''}${nombre(m.valeur)} ${echapper(p.unite)}${m.detail ? ` (${echapper(m.detail)})` : ''}</title></circle>`,
-    )
-  }
+  })
   return s.join('')
 }
 
@@ -551,7 +574,8 @@ export interface VignetteCarte {
 export type LigneLegende =
   | { type: 'texte'; texte: string; gras?: boolean }
   | { type: 'part'; couleur: number; texte: string }
-  | { type: 'symbole'; symbole: 'courbe' | 'vide' | 'depasse' | 'reference' | 'anneau' | 'boite' | 'fort' | 'faible' | 'parcelle' | 'isopieze' | 'point' | 'ecoulement'; texte: string; azimut?: number }
+  | { type: 'symbole'; symbole: 'courbe' | 'vide' | 'depasse' | 'reference' | 'anneau' | 'boite' | 'fort' | 'faible' | 'parcelle' | 'isopieze' | 'point' | 'ecoulement'; texte: string; azimut?: number; /** For several parameters: grey, no parameter's own colour. */ neutre?: boolean }
+  | { type: 'serie'; couleur: number; texte: string }
 
 export interface OptionsCarte {
   vue: Vue
@@ -619,21 +643,23 @@ export function longueurEchelle(mpp: number): number {
 
 function symbole(l: LigneLegende, y: number): string {
   if (l.type === 'part') return `<rect x="0" y="${y - 11}" width="22" height="14" rx="3" fill="${COULEURS_PARTS[l.couleur]}"/>`
-  if (l.type !== 'symbole') return ''
   const m = y - 4
+  if (l.type === 'serie') return `<line x1="0" x2="24" y1="${m}" y2="${m}" stroke="${COULEURS_PARTS[l.couleur]}" stroke-width="2.4"/><circle cx="12" cy="${m}" r="3.4" fill="${COULEURS_PARTS[l.couleur]}"/>`
+  if (l.type !== 'symbole') return ''
+  const bleu = l.neutre ? GRIS : BLEU
   switch (l.symbole) {
     case 'courbe':
-      return `<line x1="0" x2="24" y1="${m}" y2="${m}" stroke="${BLEU}" stroke-width="2"/><circle cx="12" cy="${m}" r="3.2" fill="${BLEU}"/>`
+      return `<line x1="0" x2="24" y1="${m}" y2="${m}" stroke="${bleu}" stroke-width="2"/><circle cx="12" cy="${m}" r="3.2" fill="${bleu}"/>`
     case 'vide':
-      return `<circle cx="12" cy="${m}" r="3.4" fill="#ffffff" stroke="${BLEU}" stroke-width="1.4"/>`
+      return `<circle cx="12" cy="${m}" r="3.4" fill="#ffffff" stroke="${bleu}" stroke-width="1.4"/>`
     case 'depasse':
-      return `<circle cx="12" cy="${m}" r="3.8" fill="${ROUGE}"/>`
+      return `<circle cx="12" cy="${m}" r="3.8" ${l.neutre ? `fill="${GRIS}" stroke="${ROUGE}" stroke-width="1.6"` : `fill="${ROUGE}"`}/>`
     case 'reference':
-      return `<line x1="0" x2="24" y1="${m}" y2="${m}" stroke="${ROUGE}" stroke-width="1.6" stroke-dasharray="5 3"/>`
+      return `<line x1="0" x2="24" y1="${m}" y2="${m}" stroke="${l.neutre ? GRIS : ROUGE}" stroke-width="1.6" stroke-dasharray="5 3"/>`
     case 'anneau':
       return `<circle cx="12" cy="${m}" r="6" fill="none" stroke="${ROUGE}" stroke-width="2.4"/>`
     case 'boite':
-      return `<path d="M12 ${m - 8}V${m + 8}M8 ${m - 8}H16M8 ${m + 8}H16" stroke="${BLEU}" stroke-width="1.2"/><rect x="6" y="${m - 4.5}" width="12" height="9" fill="${BLEU_CLAIR}" stroke="${BLEU}" stroke-width="1.2"/><line x1="6" x2="18" y1="${m}" y2="${m}" stroke="${BLEU}" stroke-width="2.4"/>`
+      return `<path d="M12 ${m - 8}V${m + 8}M8 ${m - 8}H16M8 ${m + 8}H16" stroke="${bleu}" stroke-width="1.2"/><rect x="6" y="${m - 4.5}" width="12" height="9" fill="${bleu}" fill-opacity="0.2" stroke="${bleu}" stroke-width="1.2"/><line x1="6" x2="18" y1="${m}" y2="${m}" stroke="${bleu}" stroke-width="2.4"/>`
     case 'fort':
     case 'faible':
       return `<rect x="1" y="${m - 7}" width="22" height="14" rx="2" fill="#ffffff" stroke="${BANDEAUX[l.symbole].bord}" stroke-width="${l.symbole === 'fort' ? 1.8 : 0.8}"/><rect x="2" y="${m - 6}" width="20" height="5" fill="${BANDEAUX[l.symbole].fond}"/>`

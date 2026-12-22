@@ -230,6 +230,23 @@ export function series(jeu: JeuCarto, parametre: string, campagnes: Set<string>)
   return m
 }
 
+/** The parameters that can share a vertical axis, brought to the unit of the first one, comparison values included. */
+export function memeUnite(parametres: ParametreCarto[]): { parametre: ParametreCarto; facteur: number }[] {
+  const f = facteursParts(parametres)
+  return parametres.flatMap((p) => {
+    const facteur = p === parametres[0] ? 1 : f.get(p.cle)
+    return facteur ? [{ facteur, parametre: { ...p, unite: parametres[0].unite, reference: p.reference && { ...p.reference, valeur: p.reference.valeur * facteur } } }] : []
+  })
+}
+
+/** Measurements of several parameters by point, in the unit of the first one, one parameter after the other. */
+export function seriesReunies(jeu: JeuCarto, parametres: ParametreCarto[], campagnes: Set<string>): Map<string, MesureCarto[]> {
+  const out = new Map<string, MesureCarto[]>()
+  for (const { parametre, facteur } of memeUnite(parametres))
+    for (const [point, l] of series(jeu, parametre.cle, campagnes)) out.set(point, [...(out.get(point) ?? []), ...(facteur === 1 ? l : l.map((m) => ({ ...m, valeur: m.valeur * facteur })))])
+  return out
+}
+
 export type Agregat = 'derniere' | 'moyenne' | 'max'
 export const LIBELLES_AGREGAT: Record<Agregat, string> = {
   derniere: 'Dernière campagne de chaque point',

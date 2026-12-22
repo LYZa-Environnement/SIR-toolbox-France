@@ -33,10 +33,16 @@ logs restent lus pour leurs coordonnées).
   courbes les plus lisibles ; réglable (commun, deux, propre à chaque point).
   Le niveau de la nappe et les paramètres de terrain se tracent
   aussi.
-- **Boxplot par année** du même paramètre, au choix : boîte du premier au
+- **Plusieurs composés** par graphique (sept au plus, ou une famille en un
+  clic), ramenés à l'unité du premier choisi : une couleur chacun, dans l'ordre
+  de dégradation, valeur de comparaison en tireté de la même couleur,
+  dépassements cerclés de rouge. Seuls les paramètres de même nature d'unité
+  se proposent.
+- **Boxplot par année** des mêmes paramètres, au choix : boîte du premier au
   troisième quartile, médiane, moustaches du minimum au maximum, chaque mesure
   en point (non quantifiés à la LQ). La légende signale les années de moins de
-  5 mesures ; une mesure seule reste un point.
+  5 mesures ; une mesure seule reste un point. À plusieurs composés, les
+  boîtes sont côte à côte, sans les points.
 - **Camembert** : sept paramètres au plus, ramenés à l'unité du premier ; ceux
   qui ne s'additionnent pas sont écartés et signalés, ainsi qu'une somme
   choisie avec ses propres composés. Valeur : dernière campagne du point,
