@@ -59,7 +59,10 @@ logs restent lus pour leurs coordonnées).
   campagne choisie ayant trois niveaux NGF (krigeage du modèle 3D), cadastre,
   cours d'eau, géologie en transparence, BSS (un clic ouvre la fiche).
 - Croix du nord (nord de la grille Lambert 93), barre d'échelle et échelle
-  numérique valable pour une impression en A4, légende, sources.
+  numérique valable pour une impression en A4, sources.
+- Légende facultative (case « Afficher la légende », au-dessus de la carte) :
+  elle rappelle la valeur de comparaison de chaque composé et sa source, en
+  courbes, boxplots et camemberts.
 - Les courbes se placent seules autour du site, sans se recouvrir
   ni croiser leurs traits de rappel : la
   parcelle (à défaut, le contour des points) reste dégagée. Le cadrage laisse
