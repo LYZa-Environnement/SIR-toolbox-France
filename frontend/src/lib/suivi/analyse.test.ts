@@ -44,6 +44,31 @@ describe('analyse du jeu d’exemple', () => {
     expect(a.ecoulement!.ordre[0].ouvrage.nom).toBe('PZ1')
   })
 
+  it('retrouve l’influence des hautes eaux là où l’exemple la met, et seulement là', () => {
+    const nettes = a.influences.series.filter((x) => x.verdict === 'nette' && !x.serie.compose.calcule)
+    expect(nettes.map((x) => `${x.serie.ouvrage.nom} ${x.serie.compose.nom}`).sort()).toEqual(['PZ2 Trichloroéthylène', 'PZ2 Tétrachloroéthylène', 'PZ3 Tétrachloroéthylène', 'PZ5 Benzène'])
+    expect(nettes.every((x) => x.sens === 'haut' && x.regime!.facteur > 1.2)).toBe(true)
+    expect(a.influences.regimesDouteux).toEqual([])
+    expect(a.faits.some((f) => f.titre.startsWith('Concentrations plus fortes en hautes eaux'))).toBe(true)
+  })
+
+  it('signale un résultat conforme mesuré dans le régime le plus favorable', () => {
+    const f = exemple()
+    const base = construireBase({ lots: f.lots, campagnes: placerLots([], f.lots), releves: f.releves, ouvragesDecrits: f.ouvrages, corrections: CORRECTIONS_VIDES })
+    // Dernière campagne en basses eaux ; référence placée juste au-dessus du dernier résultat.
+    const s = serie(a, 'PZ2', 'Tétrachloroéthylène')
+    const b = analyser(base, { ...CORRECTIONS_VIDES, references: { [s.compose.cle]: s.derniere!.valeur * 1.1 } }, REGLAGES_DEFAUT)
+    const x = b.influences.series.find((y) => y.serie.ouvrage.nom === 'PZ2' && y.serie.compose.nom === 'Tétrachloroéthylène')!
+    expect(x.attendu).toBeGreaterThan(s.derniere!.valeur * 1.2)
+    expect(b.faits.some((y) => y.titre.startsWith('Conforme, mais mesuré en basses eaux'))).toBe(true)
+  })
+
+  it('repère des campagnes au régime inversé', () => {
+    const f = exemple()
+    const base = construireBase({ lots: f.lots.map((l) => ({ ...l, regime: l.regime === 'HE' ? ('BE' as const) : ('HE' as const) })), campagnes: placerLots([], f.lots).map((c) => ({ ...c, regime: c.regime === 'HE' ? ('BE' as const) : ('HE' as const) })), releves: f.releves, ouvragesDecrits: f.ouvrages, corrections: CORRECTIONS_VIDES })
+    expect(analyser(base, CORRECTIONS_VIDES, REGLAGES_DEFAUT).influences.regimesDouteux).toHaveLength(5)
+  })
+
   it('ne propose de supprimer que des familles entières ou des ouvrages, jamais l’amont ni ce qui dépasse', () => {
     const verdict = (cible: string) => a.pistes.find((p) => p.cible === cible)?.verdict
     expect(verdict('PZ1')).toBe('conserver')

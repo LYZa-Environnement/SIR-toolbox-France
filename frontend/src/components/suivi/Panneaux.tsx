@@ -378,7 +378,6 @@ export function Piezometrie({ analyse }: { analyse: Analyse }) {
               <th>Min – max</th>
               <th>Battement</th>
               <th>Évolution de la nappe</th>
-              <th>Liens concentration – niveau (tau de Kendall)</th>
             </tr>
           </thead>
           <tbody>
@@ -397,12 +396,6 @@ export function Piezometrie({ analyse }: { analyse: Analyse }) {
                   <td>
                     {p.mk ? `${sens} (${pTexte(p.mk.pBilateral)}${p.sen ? `, ${p.sen.pente > 0 ? '+' : ''}${fr(p.sen.pente, 2)} m/an` : ''})` : '–'}
                   </td>
-                  <td style={{ fontSize: '0.82rem' }}>
-                    {p.correlations
-                      .filter((c) => c.c.p <= 0.1)
-                      .map((c) => `${c.compose.nom} ${c.c.tau > 0 ? '+' : ''}${fr(c.c.tau, 2)} (${pTexte(c.c.p)})`)
-                      .join(' ; ') || 'aucun lien net'}
-                  </td>
                 </tr>
               )
             })}
@@ -411,9 +404,8 @@ export function Piezometrie({ analyse }: { analyse: Analyse }) {
       </div>
       <Ecoulement analyse={analyse} />
       <p className="st-note">
-        Évolution et liens se calculent sur le niveau de la nappe (une profondeur qui diminue est une nappe qui monte), ouvrage par ouvrage : ils restent valables avec les seules
-        profondeurs. Un tau positif : concentrations plus fortes quand la nappe est haute (remobilisation dans la zone de battement, lessivage de la zone non saturée) ; négatif : plus
-        fortes en basses eaux (moindre dilution). Liens affichés pour p ≤ 0,10, sur au moins 6 campagnes appariées.
+        L'évolution se calcule sur le niveau de la nappe (une profondeur qui diminue est une nappe qui monte), ouvrage par ouvrage : elle reste valable avec les seules profondeurs. Le lien avec
+        les concentrations est dans « Influence des hautes et basses eaux ».
       </p>
     </>
   )

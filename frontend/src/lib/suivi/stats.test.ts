@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { anneeDecimale, dateDepuisAnnee, kendallSaisonnier, kendallTau, lowess, mannKendall, pettitt, phi, phiInverse, sen } from './stats.ts'
+import { anneeDecimale, dateDepuisAnnee, kendallSaisonnier, kendallTau, lowess, mannKendall, mannWhitney, pettitt, phi, phiInverse, sen } from './stats.ts'
 
 describe('loi normale', () => {
   it('donne les quantiles usuels', () => {
@@ -83,6 +83,24 @@ describe('Kendall saisonnier, corrélation et lissage', () => {
   it('laisse une droite inchangée au lissage LOWESS', () => {
     const x = [1, 2, 3, 4, 5, 6, 7, 8]
     lowess(x, x).forEach((v, i) => expect(v).toBeCloseTo(x[i], 6))
+  })
+})
+
+describe('Mann-Whitney', () => {
+  it('donne la loi exacte sur de petits échantillons', () => {
+    // 4 contre 4, tout séparé : 2 / C(8, 4) = 2 / 70.
+    const r = mannWhitney([5, 6, 7, 8], [1, 2, 3, 4])
+    expect(r.U).toBe(16)
+    expect(r.p).toBeCloseTo(2 / 70, 10)
+    expect(r.ecart).toBe(4)
+    // U = 2 sur 3 × 3 : 4 des 20 arrangements ont U ≤ 2.
+    expect(mannWhitney([1, 2, 6], [3, 4, 5]).p).toBeCloseTo(0.7, 10)
+    expect(mannWhitney([1, 2, 5], [3, 4, 6]).p).toBeCloseTo(8 / 20, 10)
+  })
+  it('ne conclut rien de valeurs toutes égales', () => {
+    const r = mannWhitney([1, 1, 1], [1, 1, 1])
+    expect(r.p).toBeCloseTo(1, 6)
+    expect(r.ecart).toBe(0)
   })
 })
 

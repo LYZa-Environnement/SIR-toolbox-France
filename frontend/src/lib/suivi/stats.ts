@@ -320,6 +320,41 @@ export function kendallTau(x: number[], y: number[]): Correlation | null {
   return { n, tau: S / den, p: S === 0 ? 1 : Math.min(1, 2 * (1 - phi(Math.abs(Z)))) }
 }
 
+// ---- Mann-Whitney ---------------------------------------------------------------------------
+
+export interface MannWhitney {
+  U: number
+  /** Two-sided. */
+  p: number
+  /** Hodges-Lehmann shift: median of the differences x − y. */
+  ecart: number
+}
+
+/** Mann-Whitney test of two samples: exact distribution without ties up to 30 values, else normal with tie and continuity corrections. */
+export function mannWhitney(x: number[], y: number[]): MannWhitney {
+  const [m, n] = [x.length, y.length]
+  const ecarts = x.flatMap((a) => y.map((b) => a - b))
+  const U = ecarts.reduce((s, d) => s + (d > 0 ? 1 : d === 0 ? 0.5 : 0), 0)
+  const ecart = mediane(ecarts)
+  const ex = groupesEgaux([...x, ...y])
+  const N = m + n
+  if (!ex.length && N <= 30) {
+    // Number of orderings for each U: f(m, n, u) = f(m − 1, n, u − n) + f(m, n − 1, u).
+    let f: number[][] = Array.from({ length: n + 1 }, () => [1])
+    for (let i = 1; i <= m; i++) {
+      const g: number[][] = [[1]]
+      for (let j = 1; j <= n; j++) g.push(Array.from({ length: i * j + 1 }, (_, u) => (f[j][u - j] ?? 0) + (g[j - 1][u] ?? 0)))
+      f = g
+    }
+    const total = f[n].reduce((a, b) => a + b, 0)
+    const queue = f[n].slice(0, Math.min(U, m * n - U) + 1).reduce((a, b) => a + b, 0)
+    return { U, p: Math.min(1, (2 * queue) / total), ecart }
+  }
+  const varU = ((m * n) / 12) * (N + 1 - ex.reduce((s, t) => s + t ** 3 - t, 0) / (N * (N - 1)))
+  const Z = varU > 0 ? Math.max(0, Math.abs(U - (m * n) / 2) - 0.5) / Math.sqrt(varU) : 0
+  return { U, p: Math.min(1, 2 * (1 - phi(Z))), ecart }
+}
+
 // ---- LOWESS -----------------------------------------------------------------------------------
 
 /**

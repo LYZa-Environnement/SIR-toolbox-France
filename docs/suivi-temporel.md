@@ -70,10 +70,30 @@ Par série ouvrage × composé, sur la période analysée (`analyse.ts`,
 
 À l'échelle du réseau : faits marquants classés, par famille de composés
 (dix au plus par niveau), déchloration des chloroéthènes (parts molaires,
-chlore moyen, total en moles, blocage au stade DCE), piézométrie (battement, lien concentration – niveau, sens
+chlore moyen, total en moles, blocage au stade DCE), piézométrie (battement, sens
 d'écoulement et gradient par campagne quand les cotes NGF et les
 coordonnées sont connues). La comparaison amont / aval n'a plus de section
 à elle ; elle sert encore aux faits marquants et à la grille.
+
+## Influence des hautes et basses eaux
+
+`saison.ts`, par série ouvrage × composé quantifiée à moitié au moins, sur le
+logarithme des concentrations :
+
+- la tendance de Theil-Sen est retirée quand la série en a une : sans cela,
+  une baisse des teneurs pendant une baisse de la nappe passe pour un lien ;
+- hautes contre basses eaux : test de Mann-Whitney (loi exacte sans ex aequo
+  jusqu'à 30 résultats), facteur de Hodges-Lehmann, 3 résultats par régime ;
+- niveau mesuré à la même campagne : tau de Kendall, 6 campagnes ;
+- influence nette à p ≤ α, à confirmer à p ≤ 2α, et d'un facteur 1,2 au moins
+  (`FACTEUR_NOTABLE`, seuil propre à l'outil) ; les deux lectures en sens
+  contraire sont signalées comme telles.
+
+En sont tirés : la saison à garder dans le programme ; les derniers résultats
+conformes qui pourraient dépasser la valeur de référence dans l'autre régime ;
+les tendances qui ne tiennent plus au Kendall saisonnier ; les ouvrages dont
+les campagnes « hautes eaux » n'ont pas les niveaux les plus hauts, ou
+prélevés dans un seul régime.
 
 ## Lecture à l'écran
 
@@ -131,6 +151,7 @@ mêmes à l'écran et dans les exports (`export.ts`) :
 - classeur Excel : synthèse et faits marquants, grille du guide 2022,
   tendances de toutes les séries, matrice colorée, chroniques par ouvrage et
   par composé, graphiques intégrés, piézométrie et écoulement,
+  influence des hautes et basses eaux,
   déchloration, pistes, données consolidées ;
 - archive des graphiques en PNG et SVG ;
 - données consolidées seules, rechargeables pour le bilan suivant.

@@ -8,13 +8,14 @@
  */
 
 import type { Workbook, Worksheet } from 'exceljs'
+import { FACTEUR_NOTABLE, influencees, lectureInfluence, MIN_AVEC_NIVEAU, MIN_PAR_REGIME, NOMS_SENS } from './saison.ts'
 import { telechargerBlob, telechargerClasseurExcel } from '../fichiers.ts'
 import { LIBELLES_POSITION } from '../resultats/expert/amontAval.ts'
 import { argb, BANDEAU, eclaircir, ETAT } from '../resultats/couleurs.ts'
 import { ecrire, VERT_ENTETE, type Style } from '../resultats/export.ts'
 import { CLASSES, ciblePiste, direction, FAITS_PAR_NIVEAU, faitsParFamille, faitsPrincipaux, fr, LIBELLES_CENSURE, LIBELLES_PISTE, LIBELLES_STATUT_GRILLE, ORDRE_CLASSES, pTexte, type Analyse, type AnalyseSerie, type NiveauFait } from './analyse.ts'
 import { formatDate } from './dates.ts'
-import { figureCompose, figureDegradation, figureEcoulement, figureNiveaux, figureOuvrage, figureSerie } from './figures.ts'
+import { figureCompose, figureDegradation, figureEcoulement, figureInfluence, figureNiveaux, figureOuvrage, figureSerie } from './figures.ts'
 import { barresSvg, svgEnPng } from './graphique.ts'
 import { COLONNES_NIVEAUX, COLONNES_OUVRAGES, COLONNES_RESULTATS } from './historique.ts'
 import type { Compose } from './modele.ts'
@@ -479,22 +480,15 @@ function feuillePiezo(wb: Workbook, ws: Worksheet, a: Analyse, images: Image[]) 
     r++
   }
   r++
-  r = bandeau(ws, r, 'Statistiques et liens avec les concentrations', 8)
-  entete(ws, r++, ['Ouvrage', 'Relevés', 'Amplitude (m)', 'Tendance du niveau (p)', 'Pente (m/an)', 'Composé', 'tau de Kendall', 'p'])
-  ws.getColumn(6).width = Math.max(ws.getColumn(6).width ?? 10, 30)
+  r = bandeau(ws, r, 'Statistiques', 5)
+  entete(ws, r++, ['Ouvrage', 'Relevés', 'Amplitude (m)', 'Tendance du niveau (p)', 'Pente (m/an)'])
   for (const p of a.piezo) {
-    const liens = p.correlations.length ? p.correlations : [null]
-    for (const l of liens) {
-      ecrire(ws, r, 1, p.ouvrage.nom, { taille: 9 })
-      ecrire(ws, r, 2, p.serie.length, { taille: 9 })
-      ecrire(ws, r, 3, n3(p.amplitude), { taille: 9 })
-      ecrire(ws, r, 4, n3(p.mk?.pBilateral), { taille: 9 })
-      ecrire(ws, r, 5, n3(p.sen?.pente), { taille: 9 })
-      ecrire(ws, r, 6, l ? l.compose.nom : '–', { taille: 9 })
-      ecrire(ws, r, 7, l ? n3(l.c.tau) : null, { taille: 9 })
-      ecrire(ws, r, 8, l ? n3(l.c.p) : null, l && l.c.p <= a.reglages.alpha ? { taille: 9, gras: true, fond: ETAT.vigilance.fond } : { taille: 9 })
-      r++
-    }
+    ecrire(ws, r, 1, p.ouvrage.nom, { taille: 9 })
+    ecrire(ws, r, 2, p.serie.length, { taille: 9 })
+    ecrire(ws, r, 3, n3(p.amplitude), { taille: 9 })
+    ecrire(ws, r, 4, n3(p.mk?.pBilateral), { taille: 9 })
+    ecrire(ws, r, 5, n3(p.sen?.pente), { taille: 9 })
+    r++
   }
   r++
   const e = a.ecoulement
@@ -516,6 +510,44 @@ function feuillePiezo(wb: Workbook, ws: Worksheet, a: Analyse, images: Image[]) 
     }
     r++
   }
+  placerImages(wb, ws, r, images)
+}
+
+function feuilleInfluence(wb: Workbook, ws: Worksheet, a: Analyse, images: Image[]) {
+  ;[12, 32, 9, 14, 14, 11, 10, 11, 10, 12, 34, 24, 34].forEach((l, i) => (ws.getColumn(i + 1).width = l))
+  let r = 1
+  ecrire(ws, r++, 1, 'Influence des hautes et basses eaux sur les concentrations', { gras: true, taille: 12, bord: false })
+  r = texte(
+    ws,
+    r,
+    `Hautes contre basses eaux : test de Mann-Whitney (${MIN_PAR_REGIME} résultats par régime au moins). Niveau mesuré : tau de Kendall (${MIN_AVEC_NIVEAU} campagnes au moins). Sur le logarithme des concentrations, tendance de Theil-Sen retirée quand la série en a une. Retenu à p ≤ ${fr(a.reglages.alpha)} (à confirmer à p ≤ ${fr(2 * a.reglages.alpha)}) et d'un facteur ${fr(FACTEUR_NOTABLE)} au moins. Une association n'est pas une preuve de cause.`,
+    13,
+  )
+  for (const x of a.influences.regimesDouteux) r = texte(ws, r, `${x.ouvrage.nom} : les campagnes « hautes eaux » n'ont pas les niveaux les plus hauts, régime des campagnes à vérifier.`, 13, { couleur: ETAT.alerte.texte, gras: true })
+  r++
+  entete(ws, r++, ['Ouvrage', 'Composé', 'Unité', 'Médiane hautes eaux', 'Médiane basses eaux', 'Facteur HE / BE', 'p (saison)', 'tau (niveau)', 'p (niveau)', 'Tendance retirée', 'Lecture', 'Tendance, saison prise en compte', 'Point de vigilance'])
+  for (const x of a.influences.series) {
+    const s = x.serie
+    const cellules = [
+      s.ouvrage.nom,
+      s.compose.nom,
+      s.compose.unite,
+      n3(x.regime?.medianeHaut),
+      n3(x.regime?.medianeBas),
+      n3(x.regime?.facteur),
+      n3(x.regime?.p),
+      n3(x.niveau?.c.tau),
+      n3(x.niveau?.c.p),
+      x.tendanceRetiree ? 'oui' : 'non',
+      `${lectureInfluence(x)}${x.motif ? ` : ${x.motif}` : ''}`,
+      x.tendance === 'confirmee' ? 'confirmée' : x.tendance === 'a-confirmer' ? 'à confirmer' : '',
+      x.attendu === null ? '' : `Conforme, mais environ ${fr(x.attendu)} attendus en ${NOMS_SENS[x.sens!]}`,
+    ]
+    const marque = x.verdict === 'nette' ? { gras: true, fond: ETAT.vigilance.fond } : {}
+    cellules.forEach((c, i) => ecrire(ws, r, 1 + i, c, { taille: 9, wrap: i >= 10, ...(i === 10 ? marque : {}) }))
+    r++
+  }
+  r++
   placerImages(wb, ws, r, images)
 }
 
@@ -665,6 +697,7 @@ interface Figures {
   niveaux: { nom: string; svg: string; largeur: number; hauteur: number } | null
   ecoulement: { nom: string; svg: string; largeur: number; hauteur: number } | null
   battement: { nom: string; svg: string; largeur: number; hauteur: number } | null
+  influences: { nom: string; svg: string; largeur: number; hauteur: number }[]
   degradation: { nom: string; svg: string; largeur: number; hauteur: number }[]
   indicateurs: { nom: string; svg: string; largeur: number; hauteur: number }
 }
@@ -715,6 +748,10 @@ function figures(a: Analyse): Figures {
     hauteur: 300,
   }
   const re = figureEcoulement(a)
+  const influences = influencees(a.influences.series).map((x) => {
+      const f = figureInfluence(x)
+      return { nom: `Hautes et basses eaux - ${x.serie.ouvrage.nom} - ${x.serie.compose.nom}`, svg: f.svg, largeur: f.largeur, hauteur: f.hauteur }
+    })
   return {
     composes,
     ouvrages,
@@ -722,6 +759,7 @@ function figures(a: Analyse): Figures {
     niveaux: rn ? { nom: 'Niveaux de la nappe', svg: rn.svg, largeur: rn.largeur, hauteur: rn.hauteur } : null,
     battement: rb ? { nom: 'Battement de la nappe', svg: rb.svg, largeur: rb.largeur, hauteur: rb.hauteur } : null,
     ecoulement: re ? { nom: 'Ecoulement de la nappe', svg: re.svg, largeur: 620, hauteur: 460 } : null,
+    influences,
     degradation,
     indicateurs,
   }
@@ -760,6 +798,7 @@ export async function construireClasseurSuivi(a: Analyse, site: string, familles
 
   feuilleIndicateurs(wb, wb.addWorksheet('Évolution d’ensemble', { views: [{ showGridLines: false }] }), a, [await img(f.indicateurs, 'Dépassements par campagne')])
   feuillePiezo(wb, wb.addWorksheet('Piézométrie', { views: [{ showGridLines: false }] }), a, [...(f.niveaux ? [await img(f.niveaux)] : []), ...(f.battement ? [await img(f.battement, 'Battement de la nappe — écart au niveau médian de chaque ouvrage')] : []), ...(f.ecoulement ? [await img(f.ecoulement, 'Écoulement de la nappe')] : [])])
+  if (a.influences.series.length) feuilleInfluence(wb, wb.addWorksheet('Hautes et basses eaux', { views: [{ showGridLines: false }] }), a, await Promise.all(f.influences.map((x) => img(x))))
   if (a.degradation.length) feuilleDechloration(wb, wb.addWorksheet('Déchloration', { views: [{ showGridLines: false }] }), a, await Promise.all(f.degradation.map((x) => img(x))))
   feuillePistes(wb.addWorksheet('Pistes surveillance', { views: [{ showGridLines: false }] }), a)
   feuillesDonnees(wb, a)
@@ -802,6 +841,7 @@ export async function telechargerGraphiques(a: Analyse, site: string) {
   if (f.niveaux) await ajouter('4 - Piézométrie', f.niveaux)
   if (f.battement) await ajouter('4 - Piézométrie', f.battement)
   if (f.ecoulement) await ajouter('4 - Piézométrie', f.ecoulement)
+  for (const x of f.influences) await ajouter('4 - Piézométrie', x)
   for (const x of f.degradation) await ajouter('5 - Déchloration', x)
   await ajouter('6 - Ensemble', f.indicateurs)
   zip.file(

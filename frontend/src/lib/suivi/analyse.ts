@@ -39,6 +39,7 @@ import { CHAINES, compact } from '../resultats/expert/diagnostics.ts'
 import { familleSomme } from '../resultats/campagnes.ts'
 import { valeurGuideEn } from '../resultats/guides.ts'
 import { formatDate } from './dates.ts'
+import { influencesNappe, NOMS_SENS, type Influence, type InfluencesNappe } from './saison.ts'
 import type { Base, Campagne, Compose, Corrections, Niveau, Ouvrage, Resultat } from './modele.ts'
 import {
   ecartType,
@@ -50,7 +51,6 @@ import {
   moyenne,
   pettitt,
   sen,
-  type Correlation,
   type KendallSaisonnier,
   type MannKendall,
   type Sen,
@@ -570,7 +570,6 @@ export interface PiezoOuvrage {
   amplitude: number | null
   mk: MannKendall | null
   sen: Sen | null
-  correlations: { compose: Compose; c: Correlation }[]
 }
 
 export interface AmontAvalCompose {
@@ -646,6 +645,8 @@ export interface Analyse {
   indicateurs: IndicateurCampagne[]
   degradation: Degradation[]
   piezo: PiezoOuvrage[]
+  /** Concentrations in high and in low water. */
+  influences: InfluencesNappe
   ecoulement: Ecoulement | null
   amontAval: AmontAvalCompose[]
   /** Checks of the BRGM/INERIS 2022 guide on changing or stopping groundwater monitoring. */
@@ -727,7 +728,8 @@ export function analyser(base: Base, corrections: Corrections, r: Reglages): Ana
   })
 
   const degradation = degradations(base, ouvrages, campagnes, r)
-  const piezo = piezometrie(base, ouvrages, actives, r)
+  const piezo = piezometrie(base, ouvrages, r)
+  const influences = influencesNappe(actives, piezo, ouvrages, campagnes, r)
   const ecoulement = ecoulements(base, ouvrages, campagnes)
   const amontAval = comparaisonAmontAval(base, ouvrages, campagnes, composesQuantifies)
   const fluxContinu = fluxAmontAval(amontAval, references)
@@ -751,6 +753,7 @@ export function analyser(base: Base, corrections: Corrections, r: Reglages): Ana
     indicateurs,
     degradation,
     piezo,
+    influences,
     ecoulement,
     amontAval,
     grille: [],
@@ -797,7 +800,7 @@ export function faitsParFamille(a: Analyse, familles: string[] = []): Fait[] {
     a.composesJamais.filter(garde),
     a.campagnes,
     ethenes.some(garde) ? a.degradation : [],
-    a.piezo.map((p) => ({ ...p, correlations: p.correlations.filter((c) => garde(c.compose)) })),
+    a.influences.series.filter((x) => garde(x.serie.compose) && !x.serie.compose.calcule),
     a.amontAval.filter((x) => garde(x.compose)),
     a.reglages,
     a.ecoulement,
@@ -830,7 +833,7 @@ function faitsMarquants(
   jamais: Compose[],
   campagnes: Campagne[],
   degr: Degradation[],
-  piezo: PiezoOuvrage[],
+  influences: Influence[],
   amontAval: AmontAvalCompose[],
   r: Reglages,
   ecoulement: Ecoulement | null,
@@ -967,18 +970,29 @@ function faitsMarquants(
       poids: ecoulement.dispersion > 45 ? 45 : 18,
     })
   }
-  for (const p of piezo) {
-    for (const c of p.correlations) {
-      if (c.c.p > r.alpha) continue
+  for (const x of influences) {
+    const { serie, attendu } = x
+    if (attendu !== null) {
       faits.push({
-        ouvrage: p.ouvrage.cle,
-        compose: c.compose.cle,
-        niveau: 'info',
-        titre: `Lien avec le niveau de la nappe : ${c.compose.nom} sur ${p.ouvrage.nom}`,
-        detail: `Concentrations ${c.c.tau > 0 ? 'plus fortes quand la nappe est haute (lessivage de la zone non saturée ou de la frange capillaire possible)' : 'plus fortes quand la nappe est basse (moindre dilution)'} — tau de Kendall ${fr(c.c.tau, 2)}, ${pTexte(c.c.p)}.`,
-        poids: 25,
+        ouvrage: serie.ouvrage.cle,
+        compose: serie.compose.cle,
+        niveau: 'vigilance',
+        titre: `Conforme, mais mesuré en ${NOMS_SENS[x.sens === 'haut' ? 'bas' : 'haut']} : ${nomSerie(serie)}`,
+        detail: `Dernier résultat ${fr(serie.derniere!.valeur)} ${serie.compose.unite}, sous la valeur de référence (${fr(serie.reference!.valeur)}) ; les concentrations sont d’ordinaire ${fr(Math.max(x.regime!.facteur, 1 / x.regime!.facteur), 2)} fois plus fortes en ${NOMS_SENS[x.sens!]}, soit environ ${fr(attendu)} ${serie.compose.unite} attendus. À vérifier par une campagne en ${NOMS_SENS[x.sens!]}.`,
+        poids: 52,
       })
     }
+  }
+  for (const sens of ['haut', 'bas'] as const) {
+    const nettes = influences.filter((x) => x.verdict === 'nette' && x.sens === sens)
+    if (!nettes.length) continue
+    faits.push({
+      ...(nettes.length === 1 ? { ouvrage: nettes[0].serie.ouvrage.cle, compose: nettes[0].serie.compose.cle } : {}),
+      niveau: 'info',
+      titre: `Concentrations plus fortes en ${NOMS_SENS[sens]} : ${nettes.length === 1 ? nomSerie(nettes[0].serie) : `${nettes.length} séries`}`,
+      detail: `${nettes.map((x) => `${nomSerie(x.serie)} (${x.regime ? `×${fr(Math.max(x.regime.facteur, 1 / x.regime.facteur), 2)}` : `tau ${fr(x.niveau!.c.tau, 2)}`})`).join(', ')}. ${sens === 'haut' ? 'Remobilisation dans la zone de battement ou lessivage de la zone non saturée possibles' : 'Moindre dilution possible'} ; garder une campagne en ${NOMS_SENS[sens]} dans le programme.`,
+      poids: 30,
+    })
   }
   for (const a of amontAval) {
     if (a.frequenceAmont >= 0.5 && !a.compose.calcule && !a.compose.terrain) {
@@ -1464,14 +1478,14 @@ function grilleGuide(a: Analyse): PointGrille[] {
     constat: nTerrain ? 'Tendances des paramètres de terrain calculées comme pour les composés (tableau des tendances).' : 'Aucun paramètre de terrain.',
     page: 18,
   })
-  const liens = a.piezo.some((p) => p.correlations.length)
+  const liens = a.influences.series.filter((x) => x.niveau)
   g.push({
     etape: 4,
     code: '4.4',
     intitule: 'Concentrations mises en relation avec les niveaux de la nappe',
-    statut: liens ? 'ok' : a.piezo.length ? 'partiel' : 'non',
-    constat: liens
-      ? `Lien concentration – niveau testé (tau de Kendall) ; significatif pour ${a.piezo.flatMap((p) => p.correlations.filter((c) => c.c.p <= a.reglages.alpha)).length} série(s).`
+    statut: liens.length ? 'ok' : a.piezo.length ? 'partiel' : 'non',
+    constat: liens.length
+      ? `Lien concentration – niveau testé sur ${liens.length} série(s), tendance retirée (tau de Kendall) ; influence nette du niveau ou de la saison sur ${a.influences.series.filter((x) => x.verdict === 'nette').length}.`
       : a.piezo.length
         ? 'Niveaux chargés mais trop peu de campagnes appariées (6 au moins) pour tester le lien.'
         : 'Aucun niveau d’eau.',
@@ -1650,7 +1664,7 @@ function degradations(base: Base, ouvrages: Ouvrage[], campagnes: Campagne[], r:
 
 // ---- Water levels ----------------------------------------------------------------------------------------
 
-function piezometrie(base: Base, ouvrages: Ouvrage[], series: AnalyseSerie[], r: Reglages): PiezoOuvrage[] {
+function piezometrie(base: Base, ouvrages: Ouvrage[], r: Reglages): PiezoOuvrage[] {
   const out: PiezoOuvrage[] = []
   const dans = (date: string) => (!r.debut || date >= r.debut) && (!r.fin || date <= r.fin)
   for (const o of ouvrages) {
@@ -1664,17 +1678,6 @@ function piezometrie(base: Base, ouvrages: Ouvrage[], series: AnalyseSerie[], r:
     if (!serie.length) continue
     const vs = serie.map((x) => x.v)
     const mk = serie.length >= 4 ? mannKendall(vs) : null
-    const correlations: PiezoOuvrage['correlations'] = []
-    for (const s of series) {
-      if (s.ouvrage !== o || s.nQ < 4 || s.compose.terrain) continue
-      const paires = s.retenus
-        .map((p) => ({ c: p.rang, n: serie.find((x) => x.campagne === p.resultat.campagne)?.v }))
-        .filter((x): x is { c: number; n: number } => x.n !== undefined)
-      if (paires.length < 6) continue
-      const c = kendallTau(paires.map((x) => x.n), paires.map((x) => x.c))
-      if (c) correlations.push({ compose: s.compose, c })
-    }
-    correlations.sort((a, b) => a.c.p - b.c.p)
     out.push({
       ouvrage: o,
       serie,
@@ -1682,7 +1685,6 @@ function piezometrie(base: Base, ouvrages: Ouvrage[], series: AnalyseSerie[], r:
       amplitude: vs.length > 1 ? Math.max(...vs) - Math.min(...vs) : null,
       mk,
       sen: mk ? sen(serie.map((x) => x.t), vs, mk.varS) : null,
-      correlations,
     })
   }
   return out
