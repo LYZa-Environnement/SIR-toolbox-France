@@ -65,7 +65,7 @@ L'accueil propose deux entrées :
   données, ou ce qui manque (`lib/dossier/sorties.ts`). « Ouvrir avec ces
   données » ouvre l'outil avec les fichiers déjà chargés
   (`lib/dossier/transmission.ts`, `useTransmission`) : Résultats labo (la
-  campagne la plus récente, comparée aux précédentes, avec ses fiches ;
+  campagne la plus récente, avec ses fiches ;
   une matrice à la fois), Conditions de la nappe, Suivi temporel (au moins
   deux campagnes), Interprétation PFAS, Chromatogrammes, Logs de forage
   (logs et résultats sur sols), Points d'investigation, Conformité des

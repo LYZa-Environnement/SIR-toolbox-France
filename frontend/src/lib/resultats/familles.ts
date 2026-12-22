@@ -19,6 +19,8 @@
  * Pure.
  */
 
+import { acronyme } from './acronymes.ts'
+
 export interface Variable {
   cle: string
   libelle: string
@@ -26,6 +28,8 @@ export interface Variable {
   unite: string
   /** Read on a log scale. */
   log: boolean
+  /** Compounds: their chemical family (COHV, BTEX, Métaux…), for the names of the families of points. */
+  classe?: string
 }
 
 export interface Mesure {
@@ -84,7 +88,82 @@ export interface ResultatFamilles {
   charges: { variable: Variable; x: number; y: number }[]
 }
 
-const LETTRES = 'ABCDEFGH'
+/** What a field parameter well below / above the campaign's mean says, by variable key. */
+const TERRAIN: Record<string, [bas: string, haut: string]> = {
+  't:ce': ['eau moins minéralisée', 'eau plus minéralisée'],
+  't:ph': ['pH plus bas', 'pH plus élevé'],
+  't:o2': ['moins d’O₂', 'plus d’O₂'],
+  't:co2': ['moins de CO₂', 'plus de CO₂'],
+  't:pid': ['PID plus bas', 'PID plus élevé'],
+}
+
+/** Groundwater variables that tell the redox state, and the sign they take in a reducing water. */
+function signeRedox(v: Variable): number {
+  if (v.cle === 't:orp' || v.cle === 't:od') return -1
+  if (v.groupe === 'terrain' || !/\/\s*l/i.test(v.unite)) return 0
+  if (/^(nitrate|sulfate)s?\b/i.test(v.libelle)) return -1
+  if (/^(fer|mangan[èe]se|m[ée]thane)\b/i.test(v.libelle)) return 1
+  return 0
+}
+
+/** The water's own chemistry, not pollutants. */
+const MAJEURS = /anion|cation|majeur|gaz dissous|physico/i
+
+const moyenneZ = (ts: { z: number }[]) => (ts.length ? ts.reduce((s, t) => s + t.z, 0) / ts.length : 0)
+/** A chemical family inside a sentence: « métaux dissous », « COHV ». */
+const dansPhrase = (c: string) => (c === 'HCT' ? 'hydrocarbures' : /^.[A-Z]/.test(c) ? c : c.charAt(0).toLowerCase() + c.slice(1))
+
+/**
+ * A name that says what sets each family apart from the campaign's mean:
+ * the pollutants it is richest in, by chemical family with the compounds
+ * that lead it, else how little it holds; then the state of the water,
+ * its redox first (field redox and oxygen, iron, manganese, nitrates,
+ * sulphates, methane read together).
+ * « Riche en COHV (CV, cis-DCE) · eau plus réductrice ».
+ */
+function nommer(groupes: { traits: Trait[]; quantifie: (cle: string) => number }[]): string[] {
+  const descriptions = groupes.map(({ traits, quantifie }) => {
+    const polluants = traits.filter((t) => t.variable.groupe === 'compose' && !signeRedox(t.variable) && !MAJEURS.test(t.variable.classe ?? ''))
+    const classes = new Map<string, Trait[]>()
+    for (const t of polluants) {
+      const c = t.variable.classe && !/^autres/i.test(t.variable.classe) ? t.variable.classe : 'Autres'
+      classes.set(c, [...(classes.get(c) ?? []), t])
+    }
+    // High because of its LQ only does not count: quantified in half of the family's samples at least.
+    const meneurs = (ts: Trait[]) => ts.filter((t) => t.z >= 0.3 && quantifie(t.variable.cle) >= 0.5).sort((a, b) => b.z - a.z)
+    const riches = [...classes]
+      .map(([classe, ts]) => ({ classe, n: ts.length, z: moyenneZ(ts), meneurs: meneurs(ts) }))
+      .filter((c) => c.meneurs.length && (c.z >= 0.3 || c.meneurs[0].z >= 0.6))
+      .sort((a, b) => b.z - a.z)
+      .slice(0, 2)
+      .map((c) => {
+        const noms = c.meneurs.slice(0, 2).map((t) => acronyme(t.variable.libelle)).join(', ')
+        return c.classe === 'Autres' ? noms : c.n > 1 && c.meneurs.length === c.n ? dansPhrase(c.classe) : `${dansPhrase(c.classe)} (${noms})`
+      })
+    const part = polluants.length ? polluants.reduce((s, t) => s + quantifie(t.variable.cle), 0) / polluants.length : 1
+    const base = riches.length
+      ? `Riche en ${riches.join(' et ')}`
+      : part <= 0.1
+        ? 'Peu ou pas de polluants quantifiés'
+        : moyenneZ(polluants) <= -0.3
+          ? 'Concentrations plus faibles'
+          : 'Concentrations proches de la moyenne'
+    const redox = moyenneZ(traits.filter((t) => signeRedox(t.variable)).map((t) => ({ z: t.z * signeRedox(t.variable) })))
+    const terrain = [
+      ...(redox >= 0.4 ? ['eau plus réductrice'] : redox <= -0.4 ? ['eau plus oxydante'] : []),
+      ...traits
+        .filter((t) => TERRAIN[t.variable.cle] && Math.abs(t.z) >= 0.6)
+        .sort((a, b) => Math.abs(b.z) - Math.abs(a.z))
+        .map((t) => TERRAIN[t.variable.cle][t.z < 0 ? 0 : 1]),
+    ]
+    return { base, terrain }
+  })
+  // Two families with the same name: one more field trait each, then a number.
+  const noms = descriptions.map((d) => [d.base, ...d.terrain.slice(0, 1)].join(' · '))
+  const double = (n: string) => noms.filter((x) => x === n).length > 1
+  const precis = noms.map((n, i) => (double(n) ? [descriptions[i].base, ...descriptions[i].terrain.slice(0, 2)].join(' · ') : n))
+  return precis.map((n, i) => (precis.filter((x) => x === n).length > 1 ? `${n} (${precis.slice(0, i + 1).filter((x) => x === n).length})` : n))
+}
 
 function transformer(m: Mesure, v: Variable): number {
   const x = m.inferieur ? m.valeur / 2 : m.valeur
@@ -235,19 +314,25 @@ export function construireFamilles(e: EntreeFamilles, kImpose?: number): Resulta
   const choisi = kImpose && kImpose >= 2 && kImpose <= kMax ? kImpose : candidats.reduce((m, s) => (s.s > m.s ? s : m), candidats[0]).k
   const brut = couper(arbre, choisi, n)
   const ordre = feuillesOrdonnees(arbre)
-  // Families lettered in the order of the dendrogram.
+  // Families numbered in the order of the dendrogram.
   const renum = new Map<number, number>()
   for (const i of ordre) if (!renum.has(brut[i])) renum.set(brut[i], renum.size)
   const groupes = brut.map((g) => renum.get(g)!)
 
-  const familles: Famille[] = [...new Set(groupes)]
+  const quantifies = new Map(variables.map((v) => [v.cle, e.echantillons.map((x) => e.mesures[x]?.[v.cle]?.inferieur === false)]))
+  const groupesTraits = [...new Set(groupes)]
     .sort((a, b) => a - b)
     .map((g) => {
       const idx = groupes.map((x, i) => (x === g ? i : -1)).filter((i) => i >= 0)
       const moy = variables.map((v, j) => ({ variable: v, z: idx.reduce((s, i) => s + z[i][j], 0) / idx.length }))
+      return { g, idx, moy }
+    })
+  const noms = nommer(groupesTraits.map(({ idx, moy }) => ({ traits: moy, quantifie: (cle) => idx.filter((i) => quantifies.get(cle)![i]).length / idx.length })))
+  const familles: Famille[] = groupesTraits
+    .map(({ g, idx, moy }, rang) => {
       return {
         id: g,
-        nom: `Famille ${LETTRES[g] ?? g + 1}`,
+        nom: noms[rang],
         membres: idx.map((i) => e.echantillons[i]),
         hauts: moy.filter((t) => t.z >= 0.5).sort((a, b) => b.z - a.z).slice(0, 4),
         bas: moy.filter((t) => t.z <= -0.5).sort((a, b) => a.z - b.z).slice(0, 3),

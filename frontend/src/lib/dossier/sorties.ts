@@ -149,8 +149,6 @@ export interface OptionsResultats {
   matrice: 'eau' | 'sol' | 'air'
   milieu?: 'gaz du sol' | 'air intérieur'
   principale: LotTransmis
-  /** Groundwater: earlier campaigns compared with the main one. */
-  autres: LotTransmis[]
   /** Sampling sheets of the main campaign. */
   fiches: number[]
   /** Open on the aquifer's conditions. */
@@ -224,11 +222,10 @@ function resultats(selection: JeuDonnees[], place: Map<string, string | null>, n
   if (m === 'eau') {
     const [principale, ...autres] = groupes
     const fiches = selection.filter((j) => j.type === 'fiches' && (place.get(j.id) ?? '') === principale[0])
-    const jeux = [...labo, ...fiches]
+    const jeux = [...principale[1], ...fiches]
     const options: OptionsResultats = {
       matrice: 'eau',
       principale: lot(principale[1], jeux, principale[0]),
-      autres: autres.map(([c, l]) => lot(l, jeux, c)),
       fiches: fiches.map((j) => jeux.indexOf(j)),
       nappe,
       associations: associationsDe(jeux),
@@ -237,14 +234,13 @@ function resultats(selection: JeuDonnees[], place: Map<string, string | null>, n
       possible: true,
       jeux,
       options,
-      resume: `${principale[0] ? libelleCampagne(principale[0]) : 'Campagne sans date'}${autres.length ? `, comparée à ${pluriel(autres.length, 'campagne')} précédente${autres.length > 1 ? 's' : ''}` : ''}${fiches.length ? ` · ${pluriel(fiches.length, 'fichier')} de fiches` : ''}`,
+      resume: `${principale[0] ? libelleCampagne(principale[0]) : 'Campagne sans date'}${autres.length ? `, la plus récente des ${groupes.length} campagnes choisies` : ''}${fiches.length ? ` · ${pluriel(fiches.length, 'fichier')} de fiches` : ''}`,
     }
   }
   const options: OptionsResultats = {
     matrice: m === 'sol' ? 'sol' : 'air',
     ...(m === 'gaz' ? { milieu: 'gaz du sol' as const } : m === 'air' ? { milieu: 'air intérieur' as const } : {}),
     principale: lot(labo, labo, groupes[0][0]),
-    autres: [],
     fiches: [],
     associations: associationsDe(labo),
   }

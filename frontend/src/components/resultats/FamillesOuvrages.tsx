@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { acronyme } from '../../lib/resultats/acronymes'
 import { convertir, volumeLitres, type Prelevement, type UniteSortie } from '../../lib/resultats/calc'
 import { construireFamilles, type Mesure, type ResultatFamilles, type Trait, type Variable } from '../../lib/resultats/familles'
+import { familleSomme } from '../../lib/resultats/campagnes'
 import type { Lecture } from '../../lib/resultats/parse'
 
 const COULEURS = ['#00756a', '#2f5f9e', '#c96a1c', '#6b4c9a', '#9c3d2e', '#4a5a6b']
@@ -50,7 +51,7 @@ export function FamillesOuvrages({
   const entree = useMemo(() => {
     const vide: Prelevement = { duree: null, debitDebut: null, debitFin: null }
     const composes = lecture.parametres.CM.filter((p) => !p.somme && /g\s*\//i.test(p.unite))
-    const variables: Variable[] = composes.map((p) => ({ cle: p.cle, libelle: p.nom, groupe: 'compose', unite: conversion ? conversion.unite : p.unite, log: true }))
+    const variables: Variable[] = composes.map((p) => ({ cle: p.cle, libelle: p.nom, groupe: 'compose', classe: familleSomme(p) ?? p.famille, unite: conversion ? conversion.unite : p.unite, log: true }))
     const mesures: Record<string, Record<string, Mesure>> = {}
     for (const e of echantillons) {
       mesures[e] = {}
@@ -137,7 +138,7 @@ export function FamillesOuvrages({
       <p className="visuels__muet">
         Méthode : composés en logarithme (résultat &lt; LQ à la moitié de la LQ), paramètres de terrain tels que mesurés ; chaque variable centrée-réduite,
         composés et paramètres de terrain à poids égal ; classification ascendante hiérarchique (critère de Ward), nombre de familles choisi par la
-        silhouette moyenne ; carte des deux premiers axes d’une analyse en composantes principales. Des familles proches ne signifient pas une même source :
+        silhouette moyenne. Le nom d’une famille dit ce qui la distingue de la moyenne de la campagne, pas un niveau absolu ; carte des deux premiers axes d’une analyse en composantes principales. Des familles proches ne signifient pas une même source :
         elles invitent à la vérifier sur le terrain et dans l’historique du site.
       </p>
     </div>

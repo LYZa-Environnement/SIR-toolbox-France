@@ -34,7 +34,6 @@ import { acronyme } from './acronymes.ts'
 import { dessinerCamembert, dessinerEchelle, HAUTEUR, LARGEUR } from './camembert.ts'
 import { signatures } from './signatures.ts'
 import type { Position } from './expert/amontAval.ts'
-import type { DonneesCampagnes } from './feuillesCampagnes.ts'
 import { libelleProfondeur, lireProfondeur } from './expert/profondeur.ts'
 import { LIBELLES_VERDICT, type QualitePoint } from './qualiteGaz.ts'
 import { telechargerClasseurExcel } from '../fichiers.ts'
@@ -77,9 +76,6 @@ export interface OptionsExport {
    *  downgradient sheet, and the ratio taken as a real difference. */
   positions?: Record<string, Position>
   facteurAmontAval?: number
-  /** Groundwater: other campaigns of the same wells, for the comparison
-   *  sheets (evolution, high / low water, charts). */
-  campagnes?: DonneesCampagnes
 }
 
 // Colours of the ERM Office theme, as resolved in the reference table.
@@ -958,10 +954,6 @@ export async function construireClasseur(lecture: Lecture, opts: OptionsExport):
   if (opts.nappe) {
     const { ajouterFeuillesNappe } = await import('../nappe/export.ts')
     ajouterFeuillesNappe(wb, opts.nappe, !!opts.expert)
-  }
-  if (opts.campagnes) {
-    const { ajouterFeuillesCampagnes } = await import('./feuillesCampagnes.ts')
-    ajouterFeuillesCampagnes(wb, opts.campagnes, opts.titre)
   }
   if (opts.expert) {
     // Signatures are part of the expert reading only.

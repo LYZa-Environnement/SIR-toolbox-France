@@ -42,7 +42,6 @@ function optionsPour(outil: string, lus: Lu[]): unknown {
       matrice: m === 'sol' ? 'sol' : m === 'gaz' || m === 'air' ? 'air' : 'eau',
       ...(m === 'gaz' ? { milieu: 'gaz du sol' as const } : m === 'air' ? { milieu: 'air intérieur' as const } : {}),
       principale: { indices: lus.map((_, i) => i), date: lus[0].reconnu?.date ?? '', regime: null, libelle: '' },
-      autres: [],
       fiches: [],
     }
     return options
