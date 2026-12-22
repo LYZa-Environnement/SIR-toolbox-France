@@ -56,6 +56,7 @@ export interface Filtres {
   fiches: string[]
   tableauComposes: string[]
   tableauOuvrages: string[]
+  influence: string[]
 }
 
-export const FILTRES_VIDES: Filtres = { faits: [], matrice: [], matriceComplete: false, fiches: [], tableauComposes: [], tableauOuvrages: [] }
+export const FILTRES_VIDES: Filtres = { faits: [], matrice: [], matriceComplete: false, fiches: [], tableauComposes: [], tableauOuvrages: [], influence: [] }

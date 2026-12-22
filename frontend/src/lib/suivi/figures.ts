@@ -7,8 +7,9 @@
 
 import { CLASSES, direction, fr, pTexte, type Analyse, type AnalyseSerie } from './analyse.ts'
 import { formatDate } from './dates.ts'
-import { chronique, degradationSvg, PALETTE, planSvg, type OptionsChronique, type Rendu, type SerieGraphique } from './graphique.ts'
+import { chronique, degradationSvg, PALETTE, planSvg, regimesSvg, type OptionsChronique, type Rendu, type SerieGraphique } from './graphique.ts'
 import type { Compose, Ouvrage } from './modele.ts'
+import { lectureInfluence, type Influence } from './saison.ts'
 import { anneeDecimale } from './stats.ts'
 
 export interface OptionsFigure {
@@ -218,6 +219,20 @@ export function figureNiveaux(a: Analyse, o: OptionsFigure & { mode?: ModeNiveau
     tMax: b.tMax,
     largeur: o.largeur,
     hauteur: o.hauteur,
+  })
+}
+
+/** A series in high and low water, and against the level of the water table. */
+export function figureInfluence(x: Influence): Rendu {
+  const s = x.serie
+  return regimesSvg({
+    titre: `${s.compose.nom} — ${s.ouvrage.nom} : ${lectureInfluence(x).toLowerCase()}`,
+    sousTitre: x.tendanceRetiree ? 'Concentrations ramenées au milieu de la période, leur tendance retirée : elles diffèrent des résultats du laboratoire.' : 'Concentrations mesurées (< LQ selon la convention choisie dans les réglages).',
+    unite: s.compose.unite,
+    // The reference applies to results as measured.
+    reference: x.tendanceRetiree ? null : (s.reference?.valeur ?? null),
+    enCharge: x.enCharge,
+    points: x.points.map((p) => ({ ...p, libelle: `${formatDate(p.date)} : ${p.brut} ${s.compose.unite}${x.tendanceRetiree ? `, ${fr(p.valeur)} sans la tendance` : ''}${p.niveau === null ? '' : ` · nappe ${fr(x.enCharge ? p.niveau : -p.niveau, 4)} ${x.enCharge ? 'm NGF' : 'm sous le repère'}`}` })),
   })
 }
 

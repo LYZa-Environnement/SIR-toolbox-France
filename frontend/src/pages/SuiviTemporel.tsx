@@ -15,6 +15,8 @@ import { Explorateur } from '../components/suivi/Explorateur'
 import { FILTRES_VIDES, OPTIONS_VUE, type Filtres, type OptionsVue, type Selection } from '../lib/suivi/ui'
 import { ChoixFamilles } from '../components/suivi/Choix'
 import { Degradation, Faits, GrilleGuide, Indicateurs, Piezometrie, Pistes } from '../components/suivi/Panneaux'
+import { Influences } from '../components/suivi/Influences'
+import { influencees } from '../lib/suivi/saison'
 import { FichesOuvrages, LegendeMatrice, MatriceTendances, TableauTendances } from '../components/suivi/Tendances'
 import type { PointDossier } from '../lib/dossier/points'
 import { usePointsDossier, useSynchroDossier } from '../lib/dossier/useSynchroDossier'
@@ -705,8 +707,20 @@ export default function SuiviTemporel() {
               </Volet>
             )}
 
-            <Volet id="piezo" titre="Piézométrie" teinte="bleu" ouvert={ouverts.has('piezo')} onBasculer={() => basculer('piezo')} resume={analyse.piezo.length ? `Niveaux de ${analyse.piezo.length} ouvrage(s) et lien avec les concentrations` : 'aucun niveau chargé'}>
+            <Volet id="piezo" titre="Piézométrie" teinte="bleu" ouvert={ouverts.has('piezo')} onBasculer={() => basculer('piezo')} resume={analyse.piezo.length ? `Niveaux de ${analyse.piezo.length} ouvrage(s)` : 'aucun niveau chargé'}>
               <Piezometrie analyse={analyse} />
+            </Volet>
+
+            <Volet
+              id="influence"
+              titre="Influence des hautes et basses eaux"
+              teinte="ocre"
+              ouvert={ouverts.has('influence')}
+              onBasculer={() => basculer('influence')}
+              resume={`${influencees(analyse.influences.series).length} série(s) influencée(s) par la saison ou le niveau de la nappe, sur ${analyse.influences.series.filter((x) => x.verdict !== 'insuffisant' && !x.serie.compose.calcule).length} testée(s)`}
+            >
+              <ChoixFamilles familles={familles} choix={filtres.influence} onChoix={(influence) => filtrer({ influence })} />
+              <Influences analyse={analyse} familles={presentes(filtres.influence)} onChoisir={choisirSerie} />
             </Volet>
 
             <Volet id="pistes" titre="Pistes pour le programme de surveillance" teinte="violet" ouvert={ouverts.has('pistes')} onBasculer={() => basculer('pistes')} resume="Familles de composés et ouvrages dont la suppression peut se discuter">

@@ -3654,6 +3654,15 @@ svg .halo {
   height: 0.8rem;
   border-radius: 2px;
 }
+.st-p {
+  display: block;
+  font-size: 0.74rem;
+  color: var(--muted, #6b7480);
+  white-space: nowrap;
+}
+.st-influence .lien-bouton {
+  text-align: left;
+}
 .st-bilan {
   font-weight: 600;
 }

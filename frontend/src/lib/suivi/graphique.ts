@@ -590,6 +590,74 @@ export function planSvg(o: {
   return { svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${L}" height="${H}" viewBox="0 0 ${L} ${H}" font-family="${POLICE}">${parties.join('')}</svg>`, cibles }
 }
 
+// ---- High and low water ---------------------------------------------------------------------------
+
+export const COULEURS_REGIME = { haut: '#2f5f9e', bas: '#c77700' }
+
+/** Concentrations in high and low water side by side, and against the level of the water table when it is known. */
+export function regimesSvg(o: {
+  titre: string
+  sousTitre: string
+  unite: string
+  reference: number | null
+  points: { regime: 'haut' | 'bas' | null; niveau: number | null; valeur: number; inferieur: boolean; libelle: string }[]
+  /** Heads in m NGF; else minus the depth, written as a depth. */
+  enCharge: boolean
+}): Rendu {
+  const [L, H] = [820, 330]
+  const [haut, bas] = [66, H - 58]
+  const avecNiveaux = o.points.some((p) => p.niveau !== null)
+  const valeurs = o.points.map((p) => p.valeur)
+  const [vMin, vMax] = [Math.min(...valeurs), Math.max(...valeurs)]
+  // The reference value is drawn when it is not far from the results.
+  const ref = o.reference !== null && o.reference >= vMin / 5 && o.reference <= vMax * 5 ? o.reference : null
+  const ey = echelleY(ref === null ? valeurs : [...valeurs, ref], vMax / vMin > 8, haut, bas)
+  const parties = [`<rect width="${L}" height="${H}" fill="#fff"/>`, `<text x="10" y="22" font-size="13" font-weight="bold" fill="${ENCRE}">${echapper(o.titre)}</text>`, `<text x="10" y="39" font-size="10" fill="${GRIS}">${echapper(o.sousTitre)}</text>`]
+  const cibles: Cible[] = []
+  const cadre = (x0: number, x1: number) => {
+    for (const g of ey.graduations) {
+      const y = ey.vers(g.v)
+      parties.push(`<line x1="${x0}" x2="${x1}" y1="${n1(y)}" y2="${n1(y)}" stroke="${GRILLE}"/><text x="${x0 - 6}" y="${n1(y + 3.5)}" font-size="10" fill="${GRIS}" text-anchor="end">${fmt(g.v)}</text>`)
+    }
+    if (ref !== null) parties.push(`<line x1="${x0}" x2="${x1}" y1="${n1(ey.vers(ref))}" y2="${n1(ey.vers(ref))}" stroke="${ROUGE}" stroke-width="1.3" stroke-dasharray="6 4"/><text x="${x1}" y="${n1(ey.vers(ref) - 4)}" font-size="9.5" fill="${ROUGE}" text-anchor="end">référence ${fmt(ref)}</text>`)
+  }
+  const point = (x: number, p: (typeof o.points)[number]) => {
+    const y = ey.vers(p.valeur)
+    parties.push(symbole(x, y, p.regime ? COULEURS_REGIME[p.regime] : GRIS, { t: 0, valeur: p.valeur, inferieur: p.inferieur, regime: p.regime === 'bas' ? 'BE' : 'HE', libelle: '' }, 4))
+    cibles.push({ x, y, texte: p.libelle, serie: 0, point: o.points.indexOf(p) })
+  }
+  const [gauche, droite] = [64, avecNiveaux ? 300 : L - 20]
+  cadre(gauche, droite)
+  parties.push(`<text transform="translate(14 ${n1((haut + bas) / 2)}) rotate(-90)" font-size="10.5" text-anchor="middle" fill="${ENCRE}">${echapper(o.unite)}</text>`)
+  ;(['haut', 'bas'] as const).forEach((g, i) => {
+    const x = gauche + ((droite - gauche) * (2 * i + 1)) / 4
+    const siens = o.points.filter((p) => p.regime === g).sort((a, b) => a.valeur - b.valeur)
+    // Neighbouring values spread sideways so that none hides another.
+    siens.forEach((p, k) => point(x + ((k % 3) - 1) * 14, p))
+    if (siens.length) {
+      const vs = siens.map((p) => p.valeur)
+      const y = n1(ey.vers((vs[(vs.length - 1) >> 1] + vs[vs.length >> 1]) / 2))
+      parties.push(`<line x1="${n1(x - 38)}" x2="${n1(x + 38)}" y1="${y}" y2="${y}" stroke="${COULEURS_REGIME[g]}" stroke-width="2.6"/>`)
+    }
+    parties.push(`<text x="${n1(x)}" y="${bas + 18}" font-size="11" text-anchor="middle" fill="${COULEURS_REGIME[g]}" font-weight="bold">${g === 'haut' ? 'Hautes eaux' : 'Basses eaux'}</text><text x="${n1(x)}" y="${bas + 32}" font-size="9.5" text-anchor="middle" fill="${GRIS}">${siens.length} résultat${siens.length > 1 ? 's' : ''}, trait : médiane</text>`)
+  })
+  if (avecNiveaux) {
+    const [x0, x1] = [376, L - 24]
+    cadre(x0, x1)
+    const mesures = o.points.filter((p) => p.niveau !== null)
+    const ex = echelleLibre(
+      mesures.map((p) => p.niveau!),
+      x1,
+      x0,
+    )
+    for (const g of ex.graduations) parties.push(`<line x1="${n1(ex.vers(g.v))}" x2="${n1(ex.vers(g.v))}" y1="${haut}" y2="${bas}" stroke="${GRILLE}"/><text x="${n1(ex.vers(g.v))}" y="${bas + 15}" font-size="10" text-anchor="middle" fill="${GRIS}">${fmt(o.enCharge ? g.v : -g.v)}</text>`)
+    for (const p of mesures) point(ex.vers(p.niveau!), p)
+    parties.push(`<text x="${n1((x0 + x1) / 2)}" y="${bas + 32}" font-size="10.5" text-anchor="middle" fill="${ENCRE}">${o.enCharge ? 'Cote de la nappe (m NGF)' : 'Profondeur de l’eau sous le repère (m)'} : basse à gauche, haute à droite</text>`)
+  }
+  parties.push(`<text x="10" y="${H - 8}" font-size="9.5" fill="${GRIS}">● hautes eaux · ◆ basses eaux · symbole vide : &lt; LQ</text>`)
+  return { svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${L}" height="${H}" viewBox="0 0 ${L} ${H}" font-family="${POLICE}">${parties.join('')}</svg>`, largeur: L, hauteur: H, cibles }
+}
+
 // ---- Bars ---------------------------------------------------------------------------------------------
 
 export function barresSvg(o: { titre: string; unite: string; categories: string[]; series: { nom: string; couleur: string; valeurs: number[] }[]; largeur?: number; hauteur?: number }): string {
