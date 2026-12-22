@@ -28,7 +28,7 @@
  * With one LQ throughout, the three give the same ranks, hence the same test.
  *
  * Network-wide: key facts ranked by importance, prompts for the monitoring
- * programme (to reinforce, keep, lighten), data quality notes, the
+ * programme (families of compounds or wells that could be dropped), the
  * chloroethene dechlorination over time, water levels and their link with
  * concentrations, upgradient / downgradient comparison by campaign.
  *
@@ -36,6 +36,7 @@
  */
 
 import { CHAINES, compact } from '../resultats/expert/diagnostics.ts'
+import { familleSomme } from '../resultats/campagnes.ts'
 import { valeurGuideEn } from '../resultats/guides.ts'
 import { formatDate } from './dates.ts'
 import type { Base, Campagne, Compose, Corrections, Niveau, Ouvrage, Resultat } from './modele.ts'
@@ -472,33 +473,39 @@ export interface Fait {
   poids: number
 }
 
-export type TypePiste = 'renforcer' | 'maintenir' | 'alleger' | 'retirer' | 'completer'
+export type VerdictPiste = 'retirer' | 'a-confirmer' | 'conserver'
 
-export const LIBELLES_PISTE: Record<TypePiste, { libelle: string; couleur: string }> = {
-  renforcer: { libelle: 'À renforcer', couleur: '#B42318' },
-  maintenir: { libelle: 'À maintenir', couleur: '#2F5F9E' },
-  alleger: { libelle: 'Allègement envisageable', couleur: '#3A8F6A' },
-  retirer: { libelle: 'Retrait envisageable', couleur: '#1F6B45' },
-  completer: { libelle: 'À compléter', couleur: '#8A5A12' },
+export const LIBELLES_PISTE: Record<VerdictPiste, { libelle: string; couleur: string; fond: string }> = {
+  retirer: { libelle: 'Suppression envisageable', couleur: '#1F6B45', fond: '#DDF0E4' },
+  'a-confirmer': { libelle: 'À confirmer', couleur: '#8A5300', fond: '#FCE8C8' },
+  conserver: { libelle: 'À conserver', couleur: '#3B4856', fond: '#E9EDF1' },
 }
 
+/** Can a whole family of compounds, or a well, leave the monitoring programme? */
 export interface Piste {
-  type: TypePiste
-  portee: 'ouvrage' | 'compose' | 'reseau'
+  verdict: VerdictPiste
+  portee: 'famille' | 'ouvrage'
+  cle: string
   cible: string
+  /** What the results show, then what stands in the way or remains to be checked. */
   texte: string
-  critere: string
-}
-
-export interface NoteQualite {
-  niveau: 'alerte' | 'vigilance' | 'info'
-  texte: string
+  /** Campaigns with results in the window. */
+  campagnes: number
+  /** Highest quantified result over its reference value (null: nothing quantified, or no reference value). */
+  ratioMax: number | null
 }
 
 export interface EspeceTemps {
   code: string
   libelle: string
   couleur: string
+  chlores: number
+}
+
+export interface MelangeMoyen {
+  /** Molar share of each species. */
+  parts: number[]
+  total: number
   chlores: number
 }
 
@@ -514,6 +521,11 @@ export interface Degradation {
   finAnalysee: boolean
   /** Reading of the last campaigns. */
   stade: 'stagnation-dce' | 'accumulation-cv' | 'complete' | null
+  /** Mean composition of the first and last campaigns quantified (up to three each). */
+  debut: MelangeMoyen
+  fin: MelangeMoyen
+  /** One-line reading, for the overview of the wells. */
+  bilan: { niveau: 'ok' | 'vigilance' | 'alerte' | 'neutre'; texte: string }
   /** Sentences explaining what the mean chlorine number and the total say. */
   lecture: string[]
 }
@@ -623,7 +635,6 @@ export interface Analyse {
   comptes: Record<Classe, number>
   faits: Fait[]
   pistes: Piste[]
-  qualite: NoteQualite[]
   indicateurs: IndicateurCampagne[]
   degradation: Degradation[]
   piezo: PiezoOuvrage[]
@@ -714,11 +725,7 @@ export function analyser(base: Base, corrections: Corrections, r: Reglages): Ana
   const fluxContinu = fluxAmontAval(amontAval, references)
   const baissesNappeBasse = baissesAvecNappeBasse(actives, piezo)
   const rebonds = r.finTraitement ? rebondsApres(actives, campagnes, r) : null
-  const faits = faitsMarquants(actives, composesJamais, campagnes, degradation, piezo, amontAval, r, ecoulement)
-  faits.push(...faitsGuide(fluxContinu, baissesNappeBasse, rebonds, r))
-  faits.sort((a, b) => b.poids - a.poids)
-  const pistes = pistesSurveillance(actives, ouvrages, composesJamais, composesQuantifies, campagnes, base, references, r, ecoulement, rebonds)
-  const qualite = notesQualite(base, actives, ouvrages, campagnes, composesJamais, references)
+  const pistes = pistesSurveillance(actives, ouvrages, campagnes, r, ecoulement, rebonds, baissesNappeBasse)
 
   const resultat: Analyse = {
     base,
@@ -731,9 +738,8 @@ export function analyser(base: Base, corrections: Corrections, r: Reglages): Ana
     composesQuantifies,
     composesJamais,
     comptes,
-    faits,
+    faits: [],
     pistes,
-    qualite,
     indicateurs,
     degradation,
     piezo,
@@ -747,7 +753,64 @@ export function analyser(base: Base, corrections: Corrections, r: Reglages): Ana
     fin: campagnes[campagnes.length - 1]?.date ?? '',
   }
   resultat.grille = grilleGuide(resultat)
+  resultat.faits = faitsParFamille(resultat)
   return resultat
+}
+
+/** Families of the compounds analysed, in the order of the laboratory (field readings and computed sums apart). */
+export function famillesAnalysees(a: Analyse): string[] {
+  return [...new Set(a.base.composes.filter((c) => !c.terrain && !c.calcule && a.series.some((s) => s.compose === c && s.n > 0)).map((c) => c.famille))]
+}
+
+/** Families whose sum is the computed compound: "Somme COHV" goes with the family of the solvents. */
+function famillesDeSomme(a: Analyse): Map<string, Set<string>> {
+  const m = new Map<string, Set<string>>()
+  for (const c of a.base.composes) {
+    if (c.terrain || c.calcule) continue
+    const f = familleSomme(c.parametre)
+    if (f) (m.get(f) ?? m.set(f, new Set()).get(f)!).add(c.famille)
+  }
+  return m
+}
+
+/** Whether a compound belongs to the families chosen (none chosen: every family); a computed sum follows its compounds. */
+export function filtreFamilles(a: Analyse, familles: string[]): (c: Compose) => boolean {
+  if (!familles.length) return () => true
+  const sommes = famillesDeSomme(a)
+  return (c) => (c.calcule ? [...(sommes.get(c.calcule) ?? [])].some((f) => familles.includes(f)) : familles.includes(c.famille))
+}
+
+/** The key facts of the families chosen (none chosen: every family), most important first. */
+export function faitsParFamille(a: Analyse, familles: string[] = []): Fait[] {
+  const garde = filtreFamilles(a, familles)
+  const ethenes = a.base.composes.filter((c) => CHAINES[0].especes.some((e) => e.variantes.includes(compact(c.nom))))
+  const faits = faitsMarquants(
+    a.series.filter((s) => s.n > 0 && garde(s.compose)),
+    a.composesJamais.filter(garde),
+    a.campagnes,
+    ethenes.some(garde) ? a.degradation : [],
+    a.piezo.map((p) => ({ ...p, correlations: p.correlations.filter((c) => garde(c.compose)) })),
+    a.amontAval.filter((x) => garde(x.compose)),
+    a.reglages,
+    a.ecoulement,
+  )
+  faits.push(
+    ...faitsGuide(
+      a.fluxContinu.filter((f) => garde(f.compose)),
+      a.baissesNappeBasse.filter((s) => garde(s.compose)),
+      a.rebonds && { ...a.rebonds, series: a.rebonds.series.filter((s) => garde(s.compose)) },
+      a.reglages,
+    ),
+  )
+  return faits.sort((x, y) => y.poids - x.poids)
+}
+
+/** Facts kept per level (alerte, vigilance…): beyond, they no longer stand out. */
+export const FAITS_PAR_NIVEAU = 10
+
+export function faitsPrincipaux(faits: Fait[], limite = FAITS_PAR_NIVEAU): Fait[] {
+  const vus: Partial<Record<NiveauFait, number>> = {}
+  return faits.filter((f) => (vus[f.niveau] = (vus[f.niveau] ?? 0) + 1) <= limite)
 }
 
 // ---- Key facts ---------------------------------------------------------------------------------------
@@ -960,340 +1023,151 @@ function paires(a: AnalyseSerie, b: AnalyseSerie): { x: number; y: number }[] {
 }
 
 /**
- * Prompts for the monitoring programme, after the questions of the guide
- * « Évolution et arrêt de la surveillance des eaux souterraines »
- * (BRGM/INERIS, 2022, § 2.4 and 2.6): wells (an upgradient well is never
- * given up, nor a well that alone follows a residual source, and the
- * network keeps 3 wells — 5 when the flow direction varies; a well out of
- * the plume or redundant with another may be), frequency, substances (one
- * above a management criterion, even stable, cannot be given up;
- * degradation products are kept), and what the review lacks (piezometry in
- * m NGF, physico-chemistry, LQ).
+ * Adapting the monitoring programme means dropping a whole family of
+ * compounds or a well, never one compound here and there. Each family (over
+ * the network) and each well (over its compounds) is read the same way:
+ *
+ * - kept when a compound rises, exceeded its reference value over the
+ *   window, varies strongly close to it, rebounds after the remediation, or
+ *   has a current LQ above it; an upgradient well always stays, and the
+ *   network keeps 3 wells (5 when the flow direction varies) with 2
+ *   downgradient (guide 2022, p. 12, 19 and 30);
+ * - to be confirmed when nothing stands in the way but the history is too
+ *   short (4 campaigns, 2 years, high and low water), or a compound has no
+ *   reference value; also a well redundant with a neighbour (p. 19 and 46);
+ * - removable otherwise: never quantified, or stable or falling and always
+ *   below the reference value.
  */
 function pistesSurveillance(
   series: AnalyseSerie[],
   ouvrages: Ouvrage[],
-  jamais: Compose[],
-  quantifies: Compose[],
   campagnes: Campagne[],
-  base: Base,
-  references: Map<string, Reference | null>,
   r: Reglages,
   ecoulement: Ecoulement | null,
   rebonds: Analyse['rebonds'],
+  nappeBasse: AnalyseSerie[],
 ): Piste[] {
-  const pistes: Piste[] = []
-  const nC = campagnes.length
-  const enHausse = (s: AnalyseSerie) => s.classe === 'hausse' || s.classe === 'hausse-probable'
-  const labo = (s: AnalyseSerie) => !s.compose.terrain && !s.compose.calcule
+  const labo = series.filter((s) => !s.compose.terrain && !s.compose.calcule)
   const minimum = reseauMinimal(ecoulement)
-  const duree = nC ? campagnes[nC - 1].t - campagnes[0].t : 0
-  const deuxRegimes = new Set(campagnes.map((c) => c.regime).filter(Boolean)).size >= 2
-
-  // ---- Wells ----
-  const candidats: { o: Ouvrage; texte: string; critere: string }[] = []
-  for (const o of ouvrages) {
-    const ss = series.filter((s) => s.ouvrage === o && labo(s))
-    if (!ss.length) continue
-    const prelevees = new Set(ss.flatMap((s) => s.retenus.map((p) => p.resultat.campagne))).size
-    const hausse = ss.filter(enHausse)
-    const depasse = ss.filter((s) => s.depassementsConsecutifs > 0)
-    const variables = ss.filter((s) => s.classe === 'sans-tendance' && (s.ratioMax ?? 0) > r.vigilance)
-    const rien = ss.every((s) => s.nQ === 0)
-    if (o.position === 'amont') {
-      pistes.push({
-        type: 'maintenir',
-        portee: 'ouvrage',
-        cible: o.nom,
-        texte: `Ouvrage amont : référence de la qualité des eaux arrivant sur le site (environnement local témoin), il n'est pas abandonnable.${rien ? ` Aucun composé quantifié sur ${prelevees} campagnes.` : ''}`,
-        critere: `Abandon de l'ouvrage amont non acceptable — ${GUIDE(30)}.`,
-      })
-    } else if (hausse.length || depasse.length) {
-      pistes.push({
-        type: hausse.some((s) => s.classe === 'hausse') ? 'renforcer' : 'maintenir',
-        portee: 'ouvrage',
-        cible: o.nom,
-        texte: `${hausse.length ? `Tendance à la hausse (${hausse.map((s) => s.compose.nom).join(', ')})` : ''}${hausse.length && depasse.length ? ' ; ' : ''}${depasse.length ? `au-dessus de la valeur de référence à la dernière campagne (${depasse.map((s) => s.compose.nom).join(', ')})` : ''} : maintenir l'ouvrage${hausse.some((s) => s.classe === 'hausse') ? ', voire resserrer la fréquence le temps de confirmer la tendance' : ''}${o.position === 'droit' && depasse.length ? ' — il suit une source encore active' : ''}.`,
-        critere: `Ouvrage utile au suivi d'une pollution avérée ; un ouvrage seul à suivre une source résiduelle active n'est pas abandonnable — ${GUIDE('19 et 30')}.`,
-      })
-    } else if (rien && prelevees >= 4) {
-      candidats.push({
-        o,
-        texte: `Aucun composé quantifié sur ${prelevees} campagnes : ouvrage hors panache${duree >= 2 ? '' : ' (sur une période encore courte)'}. Son abandon peut se discuter selon son rôle (limite du panache, sortie de site, enjeu en aval) ; à défaut, il peut être conservé et entretenu pour la piézométrie et une campagne lors du prochain bilan quadriennal.`,
-        critere: `Ouvrage hors panache, < LQ depuis le début du suivi — ${GUIDE('19, 30 et 34')}.`,
-      })
-    }
-    if (variables.length && !hausse.length) {
-      pistes.push({
-        type: 'maintenir',
-        portee: 'ouvrage',
-        cible: o.nom,
-        texte: `Variations fortes et sans tendance (${variables.map((s) => s.compose.nom).join(', ')}) : la fréquence actuelle est à garder tant que ces variations ne sont pas expliquées (niveau de la nappe, travaux, événements climatiques).`,
-        critere: `Variations significatives ou contradictoires inexpliquées : argument pour maintenir ou augmenter la fréquence — ${GUIDE(20)}.`,
-      })
-    } else if (!hausse.length && !depasse.length && !rien && prelevees >= 8 && ss.every((s) => s.classe !== 'sans-tendance') && ss.some((s) => s.classe === 'baisse' || s.classe === 'baisse-probable')) {
-      pistes.push({
-        type: 'alleger',
-        portee: 'ouvrage',
-        cible: o.nom,
-        texte: `Concentrations stables ou en baisse, sous la valeur de référence, sur ${prelevees} campagnes : une diminution de la fréquence sur cet ouvrage peut se discuter, si l'efficacité de la gestion reste suivie ailleurs à fréquence constante.`,
-        critere: `Ouvrage en bordure d'un panache en régression — ${GUIDE(20)}.`,
-      })
-    }
-    const manquees = nC - prelevees
-    if (manquees >= 2) {
-      pistes.push({
-        type: 'completer',
-        portee: 'ouvrage',
-        cible: o.nom,
-        texte: `Non prélevé à ${manquees} des ${nC} campagnes : en rechercher la cause (ouvrage sec, inaccessible, détérioré) — vérifier son état et anticiper sa réhabilitation ou son remplacement.`,
-        critere: `Ouvrage à sec, dégradé ou inadapté — ${GUIDE('12 et 19')}.`,
-      })
-    }
+  const parDate = new Map(campagnes.map((c) => [c.id, c]))
+  const liste = (xs: string[], max = 4) => {
+    const u = [...new Set(xs)]
+    return u.length > max ? `${u.slice(0, max).join(', ')} et ${u.length - max} autre${u.length - max > 1 ? 's' : ''}` : u.join(', ')
   }
 
-  // Redundant wells: same compounds, same levels, moving together.
-  const redondances: string[] = []
+  /** `nom`: how a series is named (its well within a family, its compound within a well). */
+  function lire(ss: AnalyseSerie[], nom: (s: AnalyseSerie) => string) {
+    const blocages: string[] = []
+    const reserves: string[] = []
+    const hausses = ss.filter((s) => s.classe === 'hausse' || s.classe === 'hausse-probable')
+    const depasse = ss.filter((s) => s.depassements > 0)
+    const variables = ss.filter((s) => s.classe === 'sans-tendance' && !s.depassements && (s.ratioMax ?? 0) >= r.vigilance)
+    const lq = ss.filter((s) => s.reference && s.lqDerniere !== null && s.derniere?.inferieur && s.lqDerniere > s.reference.valeur)
+    const rebond = ss.filter((s) => rebonds?.series.includes(s))
+    if (depasse.length) blocages.push(`au-dessus de la valeur de référence sur la période : ${liste(depasse.map(nom))}`)
+    if (hausses.length) blocages.push(`en hausse : ${liste(hausses.map(nom))}`)
+    if (rebond.length) blocages.push(`en remontée depuis l'arrêt du traitement : ${liste(rebond.map(nom))}`)
+    if (variables.length) blocages.push(`variations fortes à l'approche de la valeur de référence : ${liste(variables.map(nom))}`)
+    if (lq.length) blocages.push(`LQ actuelle au-dessus de la valeur de référence : ${liste(lq.map(nom))}`)
+
+    const prelevees = [...new Set(ss.flatMap((s) => s.retenus.map((p) => p.resultat.campagne)))].map((id) => parDate.get(id)).filter((c): c is Campagne => !!c)
+    const ts = prelevees.map((c) => c.t)
+    const duree = ts.length ? Math.max(...ts) - Math.min(...ts) : 0
+    const n = prelevees.length
+    if (n < 4 || duree < 2) reserves.push(`recul insuffisant (${n} campagne${n > 1 ? 's' : ''} sur ${fr(duree, 2)} an${duree >= 2 ? 's' : ''})`)
+    if (new Set(prelevees.map((c) => c.regime).filter(Boolean)).size < 2) reserves.push('hautes et basses eaux non couvertes')
+    const quantifiees = ss.filter((s) => s.nQ > 0)
+    const sansRef = quantifiees.filter((s) => !s.reference)
+    if (sansRef.length) reserves.push(`sans valeur de référence : ${liste(sansRef.map((s) => s.compose.nom))}`)
+    const courtes = ss.filter((s) => s.nQ > 0 && s.statut === 'insuffisant')
+    if (courtes.length && n >= 4) reserves.push(`trop peu de résultats pour juger la stabilité : ${liste(courtes.map(nom))}`)
+    // Without a reference value, `variables` cannot see a strong variability.
+    const instables = quantifiees.filter((s) => s.classe === 'sans-tendance' && !variables.includes(s))
+    if (instables.length) reserves.push(`concentrations variables : ${liste(instables.map(nom))}`)
+    const basses = ss.filter((s) => nappeBasse.includes(s))
+    if (basses.length) reserves.push(`baisse récente avec une nappe basse, à revoir en hautes eaux : ${liste(basses.map(nom))}`)
+
+    const ratios = quantifiees.flatMap((s) => (s.ratioMax !== null ? [s.ratioMax] : []))
+    const ratioMax = ratios.length ? Math.max(...ratios) : null
+    const recul = `sur ${n} campagne${n > 1 ? 's' : ''}`
+    const constat = !quantifiees.length
+      ? `jamais quantifié ${recul}`
+      : `concentrations stables ou en baisse ${recul}${ratioMax !== null ? `, au plus ${Math.round(ratioMax * 100)} % de la valeur de référence` : ''}`
+    return { blocages, reserves, n, ratioMax, constat }
+  }
+  const phrase = (t: string) => `${t.charAt(0).toUpperCase()}${t.slice(1)}.`
+  const conclure = (l: ReturnType<typeof lire>, p: Pick<Piste, 'portee' | 'cle' | 'cible'>): Piste => ({
+    ...p,
+    verdict: l.blocages.length ? 'conserver' : l.reserves.length ? 'a-confirmer' : 'retirer',
+    texte: l.blocages.length ? phrase(l.blocages.join(' ; ')) : l.reserves.length ? phrase(`rien ne s'y oppose dans les résultats, mais ${l.reserves.join(' ; ')}`) : phrase(l.constat),
+    campagnes: l.n,
+    ratioMax: l.ratioMax,
+  })
+
+  const pistes: Piste[] = []
+
+  // ---- Families, over the whole network ----
+  const quantifies = new Map(labo.filter((s) => s.nQ > 0).map((s) => [compact(s.compose.nom), s.compose]))
+  for (const f of new Set(labo.map((s) => s.compose.famille))) {
+    const ss = labo.filter((s) => s.compose.famille === f)
+    const l = lire(ss, (s) => `${s.compose.nom} (${s.ouvrage.nom})`)
+    // Degradation products of compounds present in another family.
+    const filles = [...new Set(ss.map((s) => s.compose))].filter((c) => FILLES[compact(c.nom)]?.some((p) => quantifies.has(p) && quantifies.get(p)!.famille !== f))
+    if (filles.length) l.blocages.push(`produits de dégradation de composés présents : ${liste(filles.map((c) => c.nom))}`)
+    pistes.push(conclure(l, { portee: 'famille', cle: f, cible: f || 'Sans famille' }))
+  }
+
+  // ---- Wells ----
+  const redondants = ouvragesRedondants(labo, ouvrages, r)
+  const nAval = ouvrages.filter((o) => o.position === 'aval').length
+  for (const o of ouvrages) {
+    const ss = labo.filter((s) => s.ouvrage === o)
+    if (!ss.length) continue
+    const l = lire(ss, (s) => s.compose.nom)
+    const structure: string[] = []
+    if (o.position === 'amont') structure.push('ouvrage amont, référence de la qualité des eaux arrivant sur le site')
+    else if (ouvrages.length - 1 < minimum) structure.push(`le réseau passerait sous le minimum de ${minimum} ouvrages`)
+    else if (o.position === 'aval' && nAval <= 2) structure.push("il ne resterait pas deux ouvrages à l'aval")
+    if (o.position === 'autre') l.reserves.push("position amont / aval à renseigner (étape 3)")
+    const voisins = redondants.get(o.cle)
+    const enHausse = ss.some((s) => s.classe === 'hausse' || s.classe === 'hausse-probable')
+    const p = conclure({ ...l, blocages: [...structure, ...l.blocages] }, { portee: 'ouvrage', cle: o.cle, cible: o.nom })
+    if (voisins && !structure.length && !enHausse && p.verdict === 'conserver') {
+      p.verdict = 'a-confirmer'
+      p.texte = `Mêmes composés, mêmes niveaux et mêmes évolutions que ${voisins.join(', ')} : un seul des deux pourrait suffire, à démontrer par la cartographie du panache. ${p.texte}`
+    }
+    pistes.push(p)
+  }
+  const ordre: VerdictPiste[] = ['retirer', 'a-confirmer', 'conserver']
+  return pistes.sort((a, b) => ordre.indexOf(a.verdict) - ordre.indexOf(b.verdict))
+}
+
+/** Wells carrying the same information: same compounds, medians within a factor 2, moving together (tau ≥ 0.6) for each of them. */
+function ouvragesRedondants(labo: AnalyseSerie[], ouvrages: Ouvrage[], r: Reglages): Map<string, string[]> {
+  const out = new Map<string, string[]>()
   const nonAmont = ouvrages.filter((o) => o.position !== 'amont')
   for (let i = 0; i < nonAmont.length; i++)
     for (let j = i + 1; j < nonAmont.length; j++) {
       const a = nonAmont[i]
       const b = nonAmont[j]
-      const communs = series.filter((s) => s.ouvrage === a && labo(s) && s.nQ >= 4)
-      const liens = communs.flatMap((sa) => {
-        const sb = series.find((x) => x.ouvrage === b && x.compose === sa.compose && x.nQ >= 4)
-        if (!sb || !sa.mediane || !sb.mediane) return []
-        const ps = paires(sa, sb)
-        if (ps.length < 6) return []
-        const c = kendallTau(ps.map((p) => p.x), ps.map((p) => p.y))
-        return [{ c, rapport: sa.mediane / sb.mediane }]
-      })
-      const quantifiesA = series.filter((s) => s.ouvrage === a && labo(s) && s.nQ > 0).length
-      const quantifiesB = series.filter((s) => s.ouvrage === b && labo(s) && s.nQ > 0).length
-      if (liens.length >= 1 && liens.length === quantifiesA && quantifiesA === quantifiesB && liens.every((l) => l.c && l.c.tau >= 0.6 && l.c.p <= r.alpha && l.rapport >= 0.5 && l.rapport <= 2))
-        redondances.push(`${a.nom} et ${b.nom}`)
+      const liens = labo
+        .filter((s) => s.ouvrage === a && s.nQ >= 4)
+        .flatMap((sa) => {
+          const sb = labo.find((x) => x.ouvrage === b && x.compose === sa.compose && x.nQ >= 4)
+          if (!sb || !sa.mediane || !sb.mediane) return []
+          const ps = paires(sa, sb)
+          if (ps.length < 6) return []
+          const c = kendallTau(ps.map((p) => p.x), ps.map((p) => p.y))
+          return [{ c, rapport: sa.mediane / sb.mediane }]
+        })
+      const nA = labo.filter((s) => s.ouvrage === a && s.nQ > 0).length
+      const nB = labo.filter((s) => s.ouvrage === b && s.nQ > 0).length
+      if (!liens.length || liens.length !== nA || nA !== nB) continue
+      if (!liens.every((l) => l.c && l.c.tau >= 0.6 && l.c.p <= r.alpha && l.rapport >= 0.5 && l.rapport <= 2)) continue
+      out.set(a.cle, [...(out.get(a.cle) ?? []), b.nom])
+      out.set(b.cle, [...(out.get(b.cle) ?? []), a.nom])
     }
-  if (redondances.length) {
-    pistes.push({
-      type: 'alleger',
-      portee: 'reseau',
-      cible: 'Ouvrages redondants ?',
-      texte: `Mêmes composés, mêmes niveaux et mêmes évolutions campagne après campagne : ${redondances.join(' ; ')}. L'un des deux pourrait apporter une information redondante — à démontrer par la cartographie du panache avant toute demande d'abandon.`,
-      critere: `Informations redondantes avec un ouvrage proche depuis plusieurs campagnes (tau de Kendall ≥ 0,6 et médianes à un facteur 2 près pour chaque composé quantifié) — ${GUIDE('19 et 46')}.`,
-    })
-  }
-  const restants = ouvrages.length - candidats.length
-  for (const c of candidats) {
-    const possible = restants >= minimum || ouvrages.length - 1 >= minimum
-    pistes.push({
-      type: possible ? 'alleger' : 'maintenir',
-      portee: 'ouvrage',
-      cible: c.o.nom,
-      texte: possible
-        ? c.texte
-        : `${c.texte.split(' : ')[0]} : mais le réseau compte ${ouvrages.length} ouvrage${ouvrages.length > 1 ? 's' : ''}, son abandon le ramènerait sous le minimum de ${minimum} ouvrages${minimum === 5 ? " (sens d'écoulement variable)" : ''} — à conserver.`,
-      critere: `${c.critere} Réseau résiduel d'au moins ${minimum} ouvrages${minimum === 5 ? " (5 quand le sens d'écoulement varie)" : ', dont 1 amont et 2 aval'} — ${GUIDE('12 et 19')}.`,
-    })
-  }
-  if (ouvrages.length < 3 || !ouvrages.some((o) => o.position === 'amont') || ouvrages.filter((o) => o.position === 'aval').length < 2) {
-    pistes.push({
-      type: 'renforcer',
-      portee: 'reseau',
-      cible: 'Réseau',
-      texte: `Le réseau analysé compte ${ouvrages.length} ouvrage${ouvrages.length > 1 ? 's' : ''}, dont ${ouvrages.filter((o) => o.position === 'amont').length} amont et ${ouvrages.filter((o) => o.position === 'aval').length} aval : en dessous du réseau minimal (1 amont et 2 aval), ou positions non renseignées à l'étape 3.`,
-      critere: `Réseau minimal de 3 ouvrages (1 amont, 2 aval) pour un site en activité — ${GUIDE(19)}.`,
-    })
-  }
-
-  // ---- Compounds ----
-  const quantifiesNoms = new Set(quantifies.map((c) => compact(c.nom)))
-  for (const c of jamais) {
-    if (c.calcule) continue
-    const ss = series.filter((s) => s.compose === c)
-    const nMax = Math.max(0, ...ss.map((s) => s.n))
-    const ref = references.get(c.cle)
-    const lqMax = Math.max(0, ...ss.map((s) => s.lqDerniere ?? 0))
-    const parents = FILLES[compact(c.nom)]?.filter((p) => quantifiesNoms.has(p))
-    if (parents?.length) {
-      pistes.push({
-        type: 'maintenir',
-        portee: 'compose',
-        cible: c.nom,
-        texte: `Jamais quantifié, mais produit de dégradation de composés présents sur le site : à conserver dans le programme analytique.`,
-        critere: `Les produits fils de dégradation des solvants chlorés (DCE, CV) doivent être recherchés — ${GUIDE(15)}.`,
-      })
-    } else if (ref && lqMax > ref.valeur) {
-      pistes.push({
-        type: 'completer',
-        portee: 'compose',
-        cible: c.nom,
-        texte: `Jamais quantifié, mais la LQ actuelle (${fr(lqMax)} ${c.unite}) dépasse la valeur de référence (${fr(ref.valeur)}) : demander au laboratoire une LQ inférieure avant toute conclusion.`,
-        critere: `Les limites de détection doivent être inférieures aux valeurs de référence auxquelles les résultats sont comparés — ${GUIDE(15)}.`,
-      })
-    } else if (nMax >= 4) {
-      const assez = duree >= 2 && deuxRegimes
-      pistes.push({
-        type: assez ? 'retirer' : 'completer',
-        portee: 'compose',
-        cible: c.nom,
-        texte: assez
-          ? `Jamais quantifié sur ${nMax} campagnes (${fr(duree, 2)} ans, hautes et basses eaux), sur aucun ouvrage, avec une LQ adaptée : son retrait du programme peut être proposé s'il n'est ni un traceur de la source ni une substance encore utilisée ou stockée sur le site.`
-          : `Jamais quantifié sur ${nMax} campagnes, mais sur une période courte ou un seul régime hydrologique : un retrait serait prématuré.`,
-        critere: `Concentrations inférieures aux valeurs seuils depuis plusieurs années, sur une période représentative des variations de la nappe — ${GUIDE('16, 20 et 46')}.`,
-      })
-    }
-  }
-  for (const c of quantifies) {
-    if (c.calcule || c.terrain) continue
-    const ss = series.filter((s) => s.compose === c && s.n > 0)
-    const ref = references.get(c.cle)
-    if (ss.some(enHausse)) {
-      pistes.push({
-        type: ss.some((s) => s.classe === 'hausse') ? 'renforcer' : 'maintenir',
-        portee: 'compose',
-        cible: c.nom,
-        texte: `Tendance à la hausse sur ${ss.filter(enHausse).map((s) => s.ouvrage.nom).join(', ')} : à maintenir au programme.`,
-        critere: 'Hausse significative ou probable sur au moins un ouvrage.',
-      })
-      continue
-    }
-    if (!ref) continue
-    const audessus = ss.filter((s) => (s.ratioDernier ?? 0) > 1)
-    if (audessus.length) {
-      pistes.push({
-        type: 'maintenir',
-        portee: 'compose',
-        cible: c.nom,
-        texte: `Au-dessus de la valeur de référence (${fr(ref.valeur)} ${c.unite}) à la dernière campagne sur ${audessus.map((s) => s.ouvrage.nom).join(', ')}${audessus.every((s) => s.classe === 'stable') ? ', de façon stable' : ''} : son abandon n'est pas envisageable.`,
-        critere: `Abandon d'une substance impossible si la mesure dépasse un critère de gestion, même stable dans le temps — ${GUIDE('9 et 39')}.`,
-      })
-      continue
-    }
-    const nMin = Math.min(...ss.map((s) => s.n))
-    const tousSous = ss.every((s) => s.ratioMax !== null && s.ratioMax < 0.5) && ss.every((s) => s.depassements === 0)
-    if (tousSous && nMin >= 8 && ss.every((s) => s.classe !== 'sans-tendance')) {
-      pistes.push({
-        type: 'alleger',
-        portee: 'compose',
-        cible: c.nom,
-        texte: `Toujours sous la moitié de la valeur de référence (${fr(ref.valeur)} ${c.unite}) sur ${nMin} campagnes au moins, sans hausse : un allègement (fréquence, ouvrages) peut être proposé.`,
-        critere: `Concentrations inférieures aux valeurs seuils depuis plusieurs années, sans variation significative — ${GUIDE(20)}.`,
-      })
-    }
-  }
-
-  // ---- What the review lacks ----
-  const parents = ['tetrachloroethylene', 'trichloroethylene'].filter((n) => quantifiesNoms.has(n))
-  const analyses = new Set(base.composes.map((c) => compact(c.nom)))
-  const filles = [
-    { nom: 'cis-1,2-dichloroéthylène', variantes: ['cis12dichloroethylene', '12cisdichloroethylene', '12dichloroethylene'] },
-    { nom: 'chlorure de vinyle', variantes: ['chloruredevinyle', 'chloroethylene', 'monochloroethylene'] },
-  ].filter((f) => !f.variantes.some((v) => analyses.has(v)))
-  if (parents.length && filles.length) {
-    pistes.push({
-      type: 'completer',
-      portee: 'reseau',
-      cible: 'Produits de dégradation',
-      texte: `PCE / TCE quantifiés, mais ${filles.map((f) => f.nom).join(' et ')} non analysé${filles.length > 1 ? 's' : ''} : à ajouter au programme analytique.`,
-      critere: `Les produits fils de dégradation doivent être recherchés — ${GUIDE(15)}.`,
-    })
-  }
-  const carburants = quantifies.some((c) => /^(benzene|toluene|ethylbenzene|xylenes?.*)$/.test(compact(c.nom)) || /hydrocarbure/i.test(c.nom))
-  if (carburants && !['mtbe', 'methyltertbutylether', 'etbe', 'ethyltertbutylether'].some((v) => [...analyses].some((a) => a.includes(v)))) {
-    pistes.push({
-      type: 'completer',
-      portee: 'reseau',
-      cible: 'Additifs des carburants',
-      texte: "Hydrocarbures ou BTEX quantifiés sans recherche de MTBE / ETBE : si la pollution provient de carburants (station-service, dépôt), les adjuvants (plomb et MTBE pour les activités anciennes, ETBE pour les plus récentes, voire TBA) sont à ajouter.",
-      critere: `Substances suivies adaptées à l'activité, adjuvants des carburants — ${GUIDE(15)}.`,
-    })
-  }
-  const terrain = new Set(base.composes.filter((c) => c.terrain).map((c) => c.terrain))
-  const manquants = (['ph', 'od', 'orp'] as const).filter((t) => !terrain.has(t))
-  if (manquants.length && nC) {
-    pistes.push({
-      type: 'completer',
-      portee: 'reseau',
-      cible: 'Paramètres physico-chimiques',
-      texte: `${manquants.length === 3 ? 'Aucun paramètre de terrain chargé' : `Non suivis : ${manquants.map((t) => ({ ph: 'pH', od: 'oxygène dissous', orp: 'potentiel redox' })[t]).join(', ')}`} — ils sont nécessaires pour interpréter la dégradation des composés organiques et la réactivité des composés inorganiques ; chargez les fiches de prélèvement.`,
-      critere: `pH, oxygène dissous et potentiel redox exploités dans l'interprétation — ${GUIDE('15 et 18')}.`,
-    })
-  }
-  const regimes = new Set(campagnes.map((c) => c.regime).filter(Boolean))
-  if (nC >= 4 && regimes.size < 2) {
-    pistes.push({
-      type: 'completer',
-      portee: 'reseau',
-      cible: 'Calendrier',
-      texte: 'Les campagnes de la période ne couvrent pas à la fois les hautes et les basses eaux : la période n’est pas représentative des variations de la nappe.',
-      critere: `Représentativité de la période de surveillance au regard des variations piézométriques connues — ${GUIDE(16)}.`,
-    })
-  }
-  const sansCote = [...new Set(base.niveaux.filter((n) => n.charge === null && n.profondeur !== null).map((n) => n.ouvrage))]
-  if (sansCote.length) {
-    pistes.push({
-      type: 'completer',
-      portee: 'reseau',
-      cible: 'Nivellement des repères',
-      texte: `Les niveaux de ${sansCote.length} ouvrage${sansCote.length > 1 ? 's' : ''} ne sont connus qu'en profondeur sous le repère : sans cote NGF, ni le sens d'écoulement ni la position amont / aval ne se déduisent des mesures. Un nivellement des têtes d'ouvrages par un géomètre (précision centimétrique, m NGF) est attendu.`,
-      critere: `Mesures piézométriques en m NGF à chaque campagne, résultats du nivellement avec indication du niveau repère — ${GUIDE('14 et 16')}.`,
-    })
-  } else if (base.niveaux.length && !ecoulement && nC) {
-    pistes.push({
-      type: 'completer',
-      portee: 'reseau',
-      cible: "Sens d'écoulement",
-      texte: "Cotes NGF disponibles mais coordonnées des ouvrages manquantes (au moins trois, non alignés) : saisissez-les à l'étape 3 pour calculer le sens d'écoulement de chaque campagne.",
-      critere: `Sens d'écoulement déterminé à chaque campagne, variabilité saisonnière et interannuelle discutée — ${GUIDE(14)}.`,
-    })
-  }
-  if (!base.niveaux.length && nC) {
-    pistes.push({
-      type: 'completer',
-      portee: 'reseau',
-      cible: 'Piézométrie',
-      texte: "Aucun niveau d'eau chargé : la piézométrie de chaque campagne (chronique et carte) est attendue dans le bilan, pour le sens d'écoulement, le rôle de chaque ouvrage et l'interprétation des concentrations.",
-      critere: `Mesures piézométriques à chaque campagne, intégrées dans une chronique et une carte — ${GUIDE(16)}.`,
-    })
-  }
-  if (nC && nC < r.nRobuste) {
-    pistes.push({
-      type: 'completer',
-      portee: 'reseau',
-      cible: 'Durée',
-      texte: `${nC} campagnes sur la période : les tendances restent fragiles en dessous de ${r.nRobuste} résultats par série ; toute demande d'arrêt ou d'allègement appuyée sur elles est à étayer.`,
-      critere: 'Au moins 10 résultats par série (outil HYPE, BRGM).',
-    })
-  }
-  if (rebonds) {
-    if (rebonds.campagnesApres < 3)
-      pistes.push({
-        type: 'completer',
-        portee: 'reseau',
-        cible: 'Après le traitement',
-        texte: `${rebonds.campagnesApres} campagne${rebonds.campagnesApres > 1 ? 's' : ''} depuis l'arrêt du traitement : plusieurs campagnes sur l'ensemble du réseau sont nécessaires pour écarter un effet rebond avant toute demande d'allègement ou d'arrêt.`,
-        critere: `Durée suffisante après l'arrêt des installations, au-delà de la période d'éventuels effets rebonds — ${GUIDE('17 et 52')}.`,
-      })
-    else if (rebonds.series.length)
-      pistes.push({
-        type: 'renforcer',
-        portee: 'reseau',
-        cible: 'Effet rebond',
-        texte: `Remontée des concentrations depuis l'arrêt du traitement : ${rebonds.series.map((s) => `${s.compose.nom} sur ${s.ouvrage.nom}`).join(', ')} — maintenir la surveillance de ces ouvrages et examiner la source résiduelle.`,
-        critere: `Prise en compte des effets rebonds — ${GUIDE('12, 17 et 18')}.`,
-      })
-  }
-  if (series.some((s) => s.compose.terrain === null && s.classe === 'hausse' && /vinyle|chloroethylene/.test(compact(s.compose.nom)))) {
-    pistes.push({
-      type: 'completer',
-      portee: 'reseau',
-      cible: 'Accepteurs et donneurs d’électrons',
-      texte: "Le chlorure de vinyle augmente : l'analyse de l'éthène et de l'éthane (fin de la déchloration) et des indicateurs redox (O2, nitrates, fer II, sulfates, méthane) permet de juger si la dégradation va à son terme.",
-      critere: `Ajout des accepteurs et donneurs d'électrons pertinent pour évaluer l'atténuation — ${GUIDE(20)} ; USEPA (1998).`,
-    })
-  }
-  const ordre: TypePiste[] = ['renforcer', 'maintenir', 'completer', 'alleger', 'retirer']
-  return pistes.sort((a, b) => ordre.indexOf(a.type) - ordre.indexOf(b.type))
+  return out
 }
 
 // ---- Guide 2022: upgradient → downgradient, low water, rebound ---------------------------------------
@@ -1534,7 +1408,7 @@ function grilleGuide(a: Analyse): PointGrille[] {
       ? 'Pas d’ouvrage amont : pas de comparaison à l’environnement local témoin.'
       : a.fluxContinu.some((f) => f.recent)
         ? `Plus fort à l'aval qu'à l'amont sur plusieurs campagnes : ${a.fluxContinu.filter((f) => f.recent).map((f) => f.compose.nom).join(', ')} — flux continu, source potentiellement non maîtrisée.`
-        : 'Comparaison amont / aval disponible par campagne (volet Amont / aval).',
+        : 'Pas de concentrations plus fortes à l’aval qu’à l’amont campagne après campagne.',
     page: 17,
   })
   if (a.degradation.length)
@@ -1606,53 +1480,6 @@ function grilleGuide(a: Analyse): PointGrille[] {
     page: 37,
   })
   return g
-}
-
-// ---- Data quality -------------------------------------------------------------------------------------
-
-function notesQualite(base: Base, series: AnalyseSerie[], ouvrages: Ouvrage[], campagnes: Campagne[], jamais: Compose[], references: Map<string, Reference | null>): NoteQualite[] {
-  const notes: NoteQualite[] = []
-  if (base.sansDate.length) notes.push({ niveau: 'alerte', texte: `${base.sansDate.length} campagne${base.sansDate.length > 1 ? 's' : ''} sans date, hors analyse : saisissez leur date à l'étape 2.` })
-  for (const n of base.notes) notes.push({ niveau: 'info', texte: n })
-  const lqVar = new Map<string, AnalyseSerie[]>()
-  for (const s of series) if (s.lqVariable) (lqVar.get(s.compose.nom) ?? lqVar.set(s.compose.nom, []).get(s.compose.nom)!).push(s)
-  for (const [nom, ss] of lqVar) {
-    notes.push({
-      niveau: 'vigilance',
-      texte: `${nom} : LQ variables au cours du temps (${fr(Math.min(...ss.map((s) => s.lqMin!)))} à ${fr(Math.max(...ss.map((s) => s.lqMax!)))} ${ss[0].compose.unite}) — changement de laboratoire ou de méthode, à garder en tête pour lire les tendances.`,
-    })
-  }
-  const lqRef = series.filter((s) => s.lqSuperieureReference)
-  const parC = new Map<string, AnalyseSerie[]>()
-  for (const s of lqRef) (parC.get(s.compose.nom) ?? parC.set(s.compose.nom, []).get(s.compose.nom)!).push(s)
-  for (const [nom, ss] of parC) {
-    const ref = references.get(ss[0].compose.cle)
-    notes.push({ niveau: 'vigilance', texte: `${nom} : LQ jusqu'à ${fr(Math.max(...ss.map((s) => s.lqMax!)))} ${ss[0].compose.unite}, au-dessus de la valeur de référence (${fr(ref?.valeur)}) sur ${ss.map((s) => s.ouvrage.nom).join(', ')}.` })
-  }
-  const atyp = series.flatMap((s) => s.points.filter((p) => p.atypique && !p.exclu).map((p) => ({ s, p })))
-  for (const { s, p } of atyp) {
-    notes.push({ niveau: 'vigilance', texte: `Résultat atypique : ${s.compose.nom} sur ${s.ouvrage.nom} le ${formatDate(p.date)} (${p.resultat.brut} ${s.compose.unite}), très éloigné du reste de la chronique — à vérifier (rapport du laboratoire, conditions de prélèvement) ; il peut être écarté d'un clic sur le graphique.` })
-  }
-  const exclus = series.flatMap((s) => s.points.filter((p) => p.exclu).map((p) => ({ s, p })))
-  if (exclus.length) notes.push({ niveau: 'info', texte: `${exclus.length} résultat${exclus.length > 1 ? 's' : ''} écarté${exclus.length > 1 ? 's' : ''} par l'utilisateur : ${exclus.map(({ s, p }) => `${s.compose.nom} ${s.ouvrage.nom} ${formatDate(p.date)}`).join(' ; ')}.` })
-  for (const o of ouvrages) {
-    const prelevees = new Set(base.resultats.filter((x) => x.ouvrage === o.cle && campagnes.some((c) => c.id === x.campagne)).map((x) => x.campagne))
-    const manquees = campagnes.filter((c) => !prelevees.has(c.id))
-    if (manquees.length && manquees.length < campagnes.length) notes.push({ niveau: 'info', texte: `${o.nom} : pas de résultat aux campagnes du ${manquees.map((c) => formatDate(c.date)).join(', ')}.` })
-  }
-  const sansCote = ouvrages.filter((o) => base.niveaux.some((n) => n.ouvrage === o.cle) && base.niveaux.filter((n) => n.ouvrage === o.cle).every((n) => n.charge === null))
-  if (sansCote.length)
-    notes.push({
-      niveau: 'info',
-      texte: `Niveaux en profondeur sous le repère seulement (pas de cote NGF du repère) : ${sansCote.map((o) => o.nom).join(', ')}. Ils servent ouvrage par ouvrage (régime hautes / basses eaux, battement, lien avec les concentrations), pas à comparer les ouvrages entre eux.`,
-    })
-  const ctrl = base.controles.filter((c) => campagnes.some((k) => k.id === c.campagne))
-  if (ctrl.length) notes.push({ niveau: 'info', texte: `${ctrl.length} échantillon${ctrl.length > 1 ? 's' : ''} de contrôle (blancs, doublons) mis à part : ${[...new Set(ctrl.map((c) => c.echantillon))].join(', ')}.` })
-  const nonCompares = jamais.length
-  if (nonCompares) notes.push({ niveau: 'info', texte: `${nonCompares} composé${nonCompares > 1 ? 's' : ''} jamais quantifié${nonCompares > 1 ? 's' : ''} : pas de test de tendance.` })
-  const sansRef = base.composes.filter((c) => !c.terrain && !c.calcule && !references.get(c.cle) && series.some((s) => s.compose === c && s.nQ > 0))
-  if (sansRef.length) notes.push({ niveau: 'info', texte: `Sans valeur de référence (à saisir si besoin) : ${sansRef.map((c) => c.nom).join(', ')}.` })
-  return notes
 }
 
 // ---- Dechlorination over time -----------------------------------------------------------------------
@@ -1744,7 +1571,34 @@ function degradations(base: Base, ouvrages: Ouvrage[], campagnes: Campagne[], r:
       )
     if (stade === 'complete') lecture.push(`L'éthène / l'éthane représentent ${Math.round(pFin * 100)} % des moles : la déchloration va jusqu'à son terme sur cet ouvrage.`)
     if (!finAnalysee) lecture.push("Éthène et éthane non analysés : la fin de la chaîne n'est pas visible et le chlore moyen ne peut pas descendre sous 1.")
+    // Overview: the two ends of the record, never sharing a campaign.
+    const k = Math.min(3, Math.floor(quantifiees.length / 2))
+    const melange = (ls: typeof quantifiees): MelangeMoyen => ({
+      parts: especes.map((_, i) => ls.reduce((a, l) => a + l.moles[i] / l.total, 0) / ls.length),
+      total: ls.reduce((a, l) => a + l.total, 0) / ls.length,
+      chlores: ls.reduce((a, l) => a + l.chlores!, 0) / ls.length,
+    })
+    const enCours = signif(tendanceChlores, -1)
+    const bilan: Degradation['bilan'] =
+      stade === 'complete'
+        ? { niveau: 'ok', texte: "Déchloration jusqu'à l'éthène" }
+        : stade === 'accumulation-cv'
+          ? { niveau: 'alerte', texte: enCours ? 'Déchloration en cours, le CV s’accumule' : 'Accumulation de CV' }
+          : stade === 'stagnation-dce'
+            ? { niveau: 'vigilance', texte: 'Blocage possible au stade DCE' }
+            : enCours
+              ? { niveau: 'ok', texte: 'Déchloration en cours' }
+              : signif(tendanceChlores, 1)
+                ? { niveau: 'vigilance', texte: 'Mélange de plus en plus chloré : apport de composés parents' }
+                : signif(tendanceTotal, -1)
+                  ? { niveau: 'neutre', texte: 'Baisse sans déchloration nette (dilution, source)' }
+                  : signif(tendanceTotal, 1)
+                    ? { niveau: 'vigilance', texte: 'Total en hausse, composition inchangée' }
+                    : { niveau: 'neutre', texte: 'Pas d’évolution nette' }
     out.push({
+      debut: melange(quantifiees.slice(0, k)),
+      fin: melange(quantifiees.slice(-k)),
+      bilan,
       ouvrage: o,
       especes: especes.map((e) => ({ code: e.code, libelle: e.libelle, couleur: e.couleur, chlores: e.chlores })),
       campagnes: lignes,

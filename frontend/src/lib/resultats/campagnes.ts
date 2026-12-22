@@ -279,6 +279,17 @@ function composants(lecture: Lecture, famille: Famille): Parametre[] {
   return []
 }
 
+/** The family sum a compound counts in, if any. */
+export function familleSomme(p: Pick<Parametre, 'nom' | 'famille'>): Famille | null {
+  const n = compactDiag(p.nom)
+  if (TOTAL_HCT.test(p.nom)) return 'HCT'
+  if (/total|somme|\bsum/i.test(p.nom)) return null
+  if (BTEX_SIMPLES.includes(n) || XYLENES.includes(n) || XYLENES_TOTAL.includes(n)) return 'BTEX'
+  if (VARIANTES_HAP.includes(n)) return 'HAP'
+  if (ESPECES_COHV.has(n) || (FAMILLE_COHV.test(p.famille) && !/benz/i.test(p.nom))) return 'COHV'
+  return null
+}
+
 export interface Somme {
   /** Sum of the quantified results, in µg/l; 0 when none is. */
   valeur: number

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { analyser, REGLAGES_DEFAUT } from './analyse.ts'
+import { analyser, faitsParFamille, faitsPrincipaux, REGLAGES_DEFAUT } from './analyse.ts'
 import { exemple } from './exemple.ts'
 import { lireHistorique, lotsHistorique } from './historique.ts'
 import { construireBase, CORRECTIONS_VIDES, placerLots } from './modele.ts'
@@ -44,10 +44,44 @@ describe('analyse du jeu d’exemple', () => {
     expect(a.ecoulement!.ordre[0].ouvrage.nom).toBe('PZ1')
   })
 
-  it("ne propose jamais l'abandon de l'ouvrage amont ni d'une substance au-dessus de sa référence", () => {
-    expect(a.pistes.some((p) => p.cible === 'PZ1' && (p.type === 'alleger' || p.type === 'retirer'))).toBe(false)
-    expect(a.pistes.some((p) => p.cible === 'Benzène' && p.type === 'retirer')).toBe(false)
-    expect(a.pistes.some((p) => p.cible === 'Tétrachlorure de carbone' && p.type === 'retirer')).toBe(true)
+  it('ne propose de supprimer que des familles entières ou des ouvrages, jamais l’amont ni ce qui dépasse', () => {
+    const verdict = (cible: string) => a.pistes.find((p) => p.cible === cible)?.verdict
+    expect(verdict('PZ1')).toBe('conserver')
+    expect(verdict('COHV')).toBe('conserver')
+    expect(verdict('BTEX')).toBe('conserver')
+    const familles = new Set(a.base.composes.map((c) => c.famille))
+    for (const p of a.pistes) expect(p.portee === 'famille' ? familles.has(p.cle) : a.ouvrages.some((o) => o.cle === p.cle)).toBe(true)
+    for (const p of a.pistes.filter((x) => x.verdict === 'retirer')) {
+      const ss = a.series.filter((s) => !s.compose.terrain && !s.compose.calcule && (p.portee === 'famille' ? s.compose.famille : s.ouvrage.cle) === p.cle)
+      expect(ss.every((s) => s.depassements === 0 && s.classe !== 'hausse' && s.classe !== 'hausse-probable')).toBe(true)
+    }
+  })
+
+  it('envisage la suppression d’une famille stable et sous la valeur de référence', () => {
+    // Every compound of the family given a reference value far above its results.
+    const f = exemple()
+    const base = construireBase({ lots: f.lots, campagnes: placerLots([], f.lots), releves: f.releves, ouvragesDecrits: f.ouvrages, corrections: CORRECTIONS_VIDES })
+    const metaux = base.composes.filter((c) => c.famille === 'Métaux')
+    const lire = (valeur: number) => analyser(base, { ...CORRECTIONS_VIDES, references: Object.fromEntries(metaux.map((c) => [c.cle, valeur])) }, REGLAGES_DEFAUT)
+    const hausse = lire(1e6).series.some((s) => s.compose.famille === 'Métaux' && /hausse/.test(s.classe))
+    expect(lire(1e6).pistes.find((p) => p.cible === 'Métaux')!.verdict).toBe(hausse ? 'conserver' : 'retirer')
+    expect(lire(1e-6).pistes.find((p) => p.cible === 'Métaux')!.verdict).toBe('conserver')
+  })
+
+  it('limite les faits marquants à la famille choisie et à dix par niveau', () => {
+    const btex = faitsParFamille(a, ['BTEX'])
+    expect(btex.length).toBeGreaterThan(0)
+    const sommes = a.base.composes.filter((c) => c.calcule === 'BTEX').map((c) => c.cle)
+    for (const x of btex) if (x.compose) expect(sommes.includes(x.compose) || a.base.composes.find((c) => c.cle === x.compose)!.famille === 'BTEX').toBe(true)
+    const beaucoup = Array.from({ length: 25 }, (_, i) => ({ niveau: i % 2 ? ('alerte' as const) : ('info' as const), titre: `${i}`, detail: '', poids: -i }))
+    expect(faitsPrincipaux(beaucoup).map((x) => x.titre)).toEqual(Array.from({ length: 20 }, (_, i) => `${i}`))
+  })
+
+  it('résume la déchloration de chaque ouvrage', () => {
+    const d = a.degradation.find((x) => x.ouvrage.nom === 'PZ2')!
+    expect(d.debut.chlores).toBeGreaterThan(d.fin.chlores)
+    expect(d.fin.parts.reduce((x, y) => x + y, 0)).toBeCloseTo(1)
+    expect(d.bilan.texte).toMatch(/[Dd]échloration/)
   })
 
   it('remplit la grille du guide 2022', () => {

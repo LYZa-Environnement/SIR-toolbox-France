@@ -46,3 +46,16 @@ export interface OptionsVue {
 
 export const OPTIONS_VUE: OptionsVue = { log: 'auto', sen: true, lissage: false, niveaux: false, fenetreSeule: false }
 
+
+/** What each section of the results shows; an empty list: everything. */
+export interface Filtres {
+  faits: string[]
+  matrice: string[]
+  /** Matrix: every quantified compound, not only those that rise, fall or exceed. */
+  matriceComplete: boolean
+  fiches: string[]
+  tableauComposes: string[]
+  tableauOuvrages: string[]
+}
+
+export const FILTRES_VIDES: Filtres = { faits: [], matrice: [], matriceComplete: false, fiches: [], tableauComposes: [], tableauOuvrages: [] }

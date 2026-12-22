@@ -17,6 +17,7 @@ import Points from '../components/modele3d/Points'
 import Schema from '../components/modele3d/Schema'
 import Tableaux from '../components/modele3d/Tableaux'
 import Vue3D from '../components/modele3d/Vue3D'
+import VuePlan from '../components/modele3d/VuePlan'
 import type { Colonne, Couches, Coupe, MarqueurEaux, MarqueurGaz, MarqueurSol, Mesure, NomCouche, Outil, Rendu3D } from '../components/modele3d/rendu'
 import { useCalcul } from '../components/modele3d/useCalcul'
 import type { Repertoire } from '../lib/dossier/acces'
@@ -399,6 +400,27 @@ export default function Modele3D() {
     [modele, base, compose, etapeA, optionsPanache],
   )
   const comparaisonConc = !!(pan?.champ && panA?.champ && reglages.panache && !compose?.terrain)
+
+  // ---- The plume in plan, at every campaign -------------------------------------------------
+  const enPlan = reglages.affichage === '2d'
+  // The flow of the latest campaign for those without their own, as the 3D view does: independent of the
+  // date shown, so that playing the campaigns computes nothing again.
+  const azimutSchema = nappeSchema?.ecoulement?.azimut ?? null
+  const argsCartes = useMemo(
+    () =>
+      enPlan && modele && base && compose
+        ? ([modele, base, compose.cle, limites, { lineaire: !!compose.terrain, anisotropie: hydro.anisotropie, azimutDefaut: azimutSchema, garder: masque }] as const)
+        : null,
+    [enPlan, modele, base, compose, limites, hydro.anisotropie, azimutSchema, masque],
+  )
+  const calculCartes = useCalcul('cartesPanache', argsCartes)
+  const allerCampagne = useCallback(
+    (id: string) => {
+      const i = etapes.findIndex((e) => e.campagne === id)
+      if (i >= 0) surIndex(i)
+    },
+    [etapes, surIndex],
+  )
 
   // ---- Delineation of the plume ------------------------------------------------------------
   const chargesDate = useMemo(() => Object.fromEntries((nappe?.charges ?? []).map((c) => [c.cle, c.charge])), [nappe])
@@ -892,6 +914,35 @@ export default function Modele3D() {
   const lienLog = useCallback((nom: string) => `${import.meta.env.BASE_URL}logs-forage.html#forage=${encodeURIComponent(nom)}`, [])
   const motsClesLogs = useMemo(() => motsCles(donnees?.forages ?? []), [donnees])
 
+  const fiche = modele && selection && (selection.type !== 'virtuel' || virtuel) && (
+    <Fiche
+      selection={selection}
+      modele={modele}
+      base={base}
+      nappe={nappe}
+      campagne={campagne}
+      compose={compose}
+      echelleEaux={echelleEaux}
+      tendances={tendances}
+      parametresSol={parametresSol}
+      parametreSol={parametreSol}
+      guideSol={(c) => guides.get(c) ?? null}
+      enveloppe={enveloppe ?? null}
+      seuil={seuil}
+      filieres={filieres ?? null}
+      parametresGaz={parametresGaz}
+      gaz={donnees?.gaz ?? RIEN}
+      guideGaz={(c) => guidesGaz.get(c) ?? null}
+      batiments={ciblesCourantes?.batiments ?? RIEN}
+      propositions={delimitation?.propositions ?? AUCUNE_PROPOSITION}
+      referenceEaux={refEaux?.valeur ?? null}
+      panache3d={reglages.panacheVolume ? panache3d : null}
+      virtuel={virtuel}
+      lienLog={lienLog}
+      surFermer={() => setSelection(null)}
+    />
+  )
+
   return (
     <>
       <section className="section">
@@ -900,7 +951,7 @@ export default function Modele3D() {
           <h1 style={{ maxWidth: '24ch' }}>Modèle 3D du site</h1>
           <Chapo>
             Les logs de forage, la géologie, les eaux souterraines et les résultats d’analyses réunis dans une même vue en trois dimensions : formations géologiques continues
-            dans les parcelles du site, nappe krigée et sens d’écoulement à chaque date, panache, son évolution et sa délimitation, sols par filière, gaz du sol, schéma conceptuel. On choisit
+            dans les parcelles du site, nappe krigée et sens d’écoulement à chaque date, panache, son évolution et sa délimitation, sols par filière, gaz du sol, schéma conceptuel ; le même panache en cartes 2D, une par campagne, à lire en animation. On choisit
             ce qu’on affiche, on coupe le modèle, on compare deux dates.
             {' '}La page se bloque ? Rouvrez l’outil et ouvrez le <Link to="/diagnostic">diagnostic</Link> : il montre l’étape en cause.
           </Chapo>
@@ -1075,6 +1126,46 @@ export default function Modele3D() {
 
                 <div className="m3d-disposition">
                   <div className="m3d-principal">
+                    <div className="st-onglets m3d-affichage" role="radiogroup" aria-label="Affichage">
+                      {(
+                        [
+                          ['3d', 'Modèle 3D'],
+                          ['2d', 'Cartes 2D du panache'],
+                        ] as const
+                      ).map(([a, l]) => (
+                        <button key={a} type="button" role="radio" aria-checked={reglages.affichage === a} className={`st-onglet${reglages.affichage === a ? ' st-onglet--actif' : ''}`} onClick={() => {
+                            regler('affichage', a)
+                            // The settings that change the maps.
+                            if (a === '2d') setOnglet('eaux')
+                          }}>
+                          {l}
+                        </button>
+                      ))}
+                    </div>
+                    {enPlan ? (
+                      <VuePlan
+                        modele={modele}
+                        composes={base?.composes ?? RIEN}
+                        compose={compose}
+                        surCompose={(c) => regler('compose', c)}
+                        cartes={compose ? calculCartes.resultat : null}
+                        enCours={calculCartes.enCours}
+                        erreur={calculCartes.erreur}
+                        echelle={echelleEaux}
+                        campagne={campagnePanache3d}
+                        surCampagne={allerCampagne}
+                        etapes={etapes}
+                        marques={marquesFrise}
+                        fond={urlSol}
+                        isopiezes={reglages.couches.isopiezes}
+                        surIsopiezes={(v) => regler('couches', { ...reglages.couches, isopiezes: v })}
+                        surPoint={(cle) => setSelection({ type: 'point', cle })}
+                        dossier={dossier.etat === 'ouvert' ? dossier.dossier.fiche.nom : ''}
+                      >
+                        {fiche}
+                      </VuePlan>
+                    ) : (
+                    <>
                     <div className="m3d-barre" role="toolbar" aria-label="Préréglages">
                       <span className="m3d-barre__titre">Préréglages</span>
                       {(Object.keys(PRESETS) as Preset[]).map((k) => (
@@ -1178,34 +1269,7 @@ export default function Modele3D() {
                           {frM(Math.abs(mesure.verticale))}
                         </p>
                       )}
-                      {selection && (selection.type !== 'virtuel' || virtuel) && (
-                        <Fiche
-                          selection={selection}
-                          modele={modele}
-                          base={base}
-                          nappe={nappe}
-                          campagne={campagne}
-                          compose={compose}
-                          echelleEaux={echelleEaux}
-                          tendances={tendances}
-                          parametresSol={parametresSol}
-                          parametreSol={parametreSol}
-                          guideSol={(c) => guides.get(c) ?? null}
-                          enveloppe={enveloppe ?? null}
-                          seuil={seuil}
-                          filieres={filieres ?? null}
-                          parametresGaz={parametresGaz}
-                          gaz={donnees?.gaz ?? RIEN}
-                          guideGaz={(c) => guidesGaz.get(c) ?? null}
-                          batiments={ciblesCourantes?.batiments ?? RIEN}
-                          propositions={delimitation?.propositions ?? AUCUNE_PROPOSITION}
-                          referenceEaux={refEaux?.valeur ?? null}
-                          panache3d={reglages.panacheVolume ? panache3d : null}
-                          virtuel={virtuel}
-                          lienLog={lienLog}
-                          surFermer={() => setSelection(null)}
-                        />
-                      )}
+                      {fiche}
                     </Vue3D>
                     <p className="st-note m3d-aide">
                       {outil === 'virtuel'
@@ -1216,6 +1280,8 @@ export default function Modele3D() {
                     </p>
                     {etapes.length > 0 && (
                       <Frise etapes={etapes} index={indexEtape} surIndex={surIndex} comparaison={reglages.comparaison} surComparaison={surComparaison} marques={marquesFrise} />
+                    )}
+                    </>
                     )}
                     {nappe?.ecoulement && (
                       <p className="st-note">
