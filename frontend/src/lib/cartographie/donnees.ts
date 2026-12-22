@@ -230,6 +230,23 @@ export function series(jeu: JeuCarto, parametre: string, campagnes: Set<string>)
   return m
 }
 
+/** The parameters that can share a vertical axis, brought to the unit of the first one, comparison values included. */
+export function memeUnite(parametres: ParametreCarto[]): { parametre: ParametreCarto; facteur: number }[] {
+  const f = facteursParts(parametres)
+  return parametres.flatMap((p) => {
+    const facteur = p === parametres[0] ? 1 : f.get(p.cle)
+    return facteur ? [{ facteur, parametre: { ...p, unite: parametres[0].unite, reference: p.reference && { ...p.reference, valeur: p.reference.valeur * facteur } } }] : []
+  })
+}
+
+/** Measurements of several parameters by point, in the unit of the first one, one parameter after the other. */
+export function seriesReunies(jeu: JeuCarto, parametres: ParametreCarto[], campagnes: Set<string>): Map<string, MesureCarto[]> {
+  const out = new Map<string, MesureCarto[]>()
+  for (const { parametre, facteur } of memeUnite(parametres))
+    for (const [point, l] of series(jeu, parametre.cle, campagnes)) out.set(point, [...(out.get(point) ?? []), ...(facteur === 1 ? l : l.map((m) => ({ ...m, valeur: m.valeur * facteur })))])
+  return out
+}
+
 export type Agregat = 'derniere' | 'moyenne' | 'max'
 export const LIBELLES_AGREGAT: Record<Agregat, string> = {
   derniere: 'Dernière campagne de chaque point',
@@ -243,8 +260,6 @@ export interface Part {
   valeur: number
   quantifie: boolean
   depasse: boolean
-  /** How many times its comparison value; null without one or when not quantified. */
-  foisVc: number | null
 }
 
 export interface Camembert {
@@ -286,7 +301,7 @@ export function camemberts(jeu: JeuCarto, parametres: ParametreCarto[], campagne
       if (!siennes.length) continue
       const v = siennes.map((m) => (m.inferieur ? 0 : m.valeur))
       const brute = agregat === 'moyenne' ? v.reduce((a, b) => a + b, 0) / v.length : Math.max(...v)
-      parts.push({ parametre: p.cle, valeur: brute * facteurs.get(p.cle)!, quantifie: brute > 0, depasse: !!p.reference && brute > p.reference.valeur, foisVc: p.reference && brute > 0 ? brute / p.reference.valeur : null })
+      parts.push({ parametre: p.cle, valeur: brute * facteurs.get(p.cle)!, quantifie: brute > 0, depasse: !!p.reference && brute > p.reference.valeur })
     }
     out.set(point, { parts, total: parts.reduce((a, p) => a + p.valeur, 0), date: agregat === 'derniere' ? derniere.date : '' })
   }
@@ -315,6 +330,36 @@ export const ordreDegradation = <T extends { nom: string }>(l: T[]): T[] =>
     .map((p, i) => ({ p, i, r: rangDegradation(p.nom) ?? Infinity }))
     .sort((a, b) => (a.r === b.r ? a.i - b.i : a.r - b.r))
     .map((x) => x.p)
+
+/** One year of a point's measurements; those not quantified count at their limit of quantification. */
+export interface BoiteAnnee {
+  annee: number
+  mesures: MesureCarto[]
+  min: number
+  q1: number
+  mediane: number
+  q3: number
+  max: number
+}
+
+/** The measurements of a point gathered by year, quartiles interpolated between the values. */
+export function boitesParAnnee(mesures: MesureCarto[]): BoiteAnnee[] {
+  const par = new Map<number, MesureCarto[]>()
+  for (const m of mesures) {
+    const a = Number(m.date.slice(0, 4))
+    par.set(a, [...(par.get(a) ?? []), m])
+  }
+  return [...par]
+    .sort((a, b) => a[0] - b[0])
+    .map(([annee, l]) => {
+      const v = l.map((m) => m.valeur).sort((a, b) => a - b)
+      const q = (p: number) => {
+        const i = (v.length - 1) * p
+        return v[Math.floor(i)] + (v[Math.ceil(i)] - v[Math.floor(i)]) * (i % 1)
+      }
+      return { annee, mesures: l, min: v[0], q1: q(0.25), mediane: q(0.5), q3: q(0.75), max: v[v.length - 1] }
+    })
+}
 
 export type GroupeAxe = 'fort' | 'faible'
 /** Highest over lowest maximum from which one vertical axis flattens the lowest curves. */

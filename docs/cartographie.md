@@ -33,14 +33,23 @@ logs restent lus pour leurs coordonnées).
   courbes les plus lisibles ; réglable (commun, deux, propre à chaque point).
   Le niveau de la nappe et les paramètres de terrain se tracent
   aussi.
+- **Plusieurs composés** par graphique (sept au plus, ou une famille en un
+  clic), ramenés à l'unité du premier choisi : une couleur chacun, dans l'ordre
+  de dégradation, valeur de comparaison en tireté de la même couleur,
+  dépassements cerclés de rouge. Seuls les paramètres de même nature d'unité
+  se proposent.
+- **Boxplot par année** des mêmes paramètres, au choix : boîte du premier au
+  troisième quartile, médiane, moustaches du minimum au maximum, chaque mesure
+  en point (non quantifiés à la LQ). La légende signale les années de moins de
+  5 mesures ; une mesure seule reste un point. À plusieurs composés, les
+  boîtes sont côte à côte, sans les points.
 - **Camembert** : sept paramètres au plus, ramenés à l'unité du premier ; ceux
   qui ne s'additionnent pas sont écartés et signalés, ainsi qu'une somme
   choisie avec ses propres composés. Valeur : dernière campagne du point,
   moyenne ou maximum. Un résultat non quantifié compte zéro. Les
   solvants chlorés suivent l'ordre de dégradation (`cohv.ts` : PCE, TCE, DCE,
-  CV, éthène). Sous le disque, le total en noir, puis en rouge chaque composé
-  en dépassement et sa teneur en nombre de fois sa valeur de comparaison
-  (« CV ×180 »).
+  CV, éthène). Sous le disque, le total ; un anneau rouge
+  marque au moins un dépassement.
 
 ## Fond, couches, mise en page
 
@@ -56,7 +65,8 @@ logs restent lus pour leurs coordonnées).
   parcelle (à défaut, le contour des points) reste dégagée. Le cadrage laisse
   d'autant plus de place qu'il y a de courbes, et leur taille est la plus
   grande qui tienne ; un curseur la règle à la main. Les camemberts restent
-  sur leur point. Tout graphique se déplace en le glissant.
+  sur leur point. Tout graphique se déplace en le glissant,
+  sans que les autres bougent.
 
 ## Exports
 
