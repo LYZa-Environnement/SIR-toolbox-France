@@ -117,11 +117,126 @@ const cote = (a: Trait, X: number, Y: number) => Math.sign((a[2] - a[0]) * (Y - 
 const croise = (a: Trait, b: Trait) => cote(a, b[0], b[1]) !== cote(a, b[2], b[3]) && cote(b, a[0], a[1]) !== cote(b, a[2], a[3])
 /** Whether a leader line goes under a box. */
 const passeSous = (t: Trait, b: Boite) => {
-  for (let k = 1; k < 20; k++) {
-    const [X, Y] = [t[0] + ((t[2] - t[0]) * k) / 20, t[1] + ((t[3] - t[1]) * k) / 20]
-    if (X > b.x && X < b.x + b.l && Y > b.y && Y < b.y + b.h) return true
+  // Part of the segment within the box, one axis after the other.
+  let [de, a] = [0, 1]
+  for (const [p, d, min, max] of [
+    [t[0], t[2] - t[0], b.x, b.x + b.l],
+    [t[1], t[3] - t[1], b.y, b.y + b.h],
+  ]) {
+    if (Math.abs(d) < 1e-9) {
+      if (p <= min || p >= max) return false
+      continue
+    }
+    const [u, v] = [(min - p) / d, (max - p) / d]
+    de = Math.max(de, Math.min(u, v))
+    a = Math.min(a, Math.max(u, v))
   }
-  return false
+  return a - de > 1e-6
+}
+
+type Place = { cle: string; X: number; Y: number; l: number; h: number }
+const boiteDe = (v: Place, d: Decalage): Boite => ({ x: v.X + d.dx - v.l / 2, y: v.Y + d.dy - v.h / 2, l: v.l, h: v.h })
+const traitDe = (v: Place, d: Decalage): Trait => [v.X, v.Y, v.X + d.dx, v.Y + d.dy]
+
+/** Number of pairs of leader lines that cross. */
+export function croisements(vignettes: Place[], decalages: Record<string, Decalage>): number {
+  const t = vignettes.map((v) => traitDe(v, decalages[v.cle]))
+  return t.reduce((n, a, i) => n + t.slice(0, i).filter((b) => croise(a, b)).length, 0)
+}
+
+/**
+ * Leader lines that do not cross. Two charts of the same size whose lines
+ * cross swap their places: the two lines are then shorter together, so this
+ * always ends, with no crossing left among them. The lines still in the way
+ * (across that of a chart moved by hand, under a chart, over another point)
+ * then take a free place or another swap, never at the price of a crossing.
+ */
+function demeler(vignettes: Place[], places: Record<string, Decalage>, fixes: Record<string, Decalage>, points: [number, number][], obstacles: Boite[], feuille: { l: number; h: number }, eviter: [number, number][][] | null) {
+  const out = { ...places }
+  const libres = vignettes.filter((v) => !fixes[v.cle])
+  const echange = (a: Place, b: Place): [Decalage, Decalage] => {
+    const [p, q] = [out[a.cle], out[b.cle]]
+    return [{ dx: b.X + q.dx - a.X, dy: b.Y + q.dy - a.Y }, { dx: a.X + p.dx - b.X, dy: a.Y + p.dy - b.Y }]
+  }
+  const memeTaille = (a: Place, b: Place) => Math.abs(a.l - b.l) < 0.01 && Math.abs(a.h - b.h) < 0.01
+  const longueur = (d: Decalage) => Math.hypot(d.dx, d.dy)
+
+  for (let encore = true; encore; ) {
+    encore = false
+    libres.forEach((a, i) => {
+      for (const b of libres.slice(0, i)) {
+        if (!memeTaille(a, b) || !croise(traitDe(a, out[a.cle]), traitDe(b, out[b.cle]))) continue
+        const [da, db] = echange(a, b)
+        if (longueur(da) + longueur(db) > longueur(out[a.cle]) + longueur(out[b.cle]) - 1e-6) continue
+        out[a.cle] = da
+        out[b.cle] = db
+        encore = true
+      }
+    })
+  }
+
+  /** What is wrong with a chart's line at `d`, crossings first. */
+  const gene = (v: Place, d: Decalage, sauf?: Place) => {
+    const [t, b] = [traitDe(v, d), boiteDe(v, d)]
+    let g = 0
+    for (const w of vignettes) {
+      if (w === v || w === sauf) continue
+      const u = traitDe(w, out[w.cle])
+      if (croise(t, u)) g += 1000
+      if (passeSous(t, boiteDe(w, out[w.cle]))) g++
+      if (passeSous(u, b)) g++
+    }
+    for (const [X, Y] of points) if (Math.hypot(X - v.X, Y - v.Y) > 1 && passeSous(t, { x: X - 7, y: Y - 7, l: 14, h: 14 })) g++
+    return g
+  }
+  const place = (v: Place, d: Decalage) => {
+    const b = boiteDe(v, d)
+    return (
+      !vignettes.some((w) => w !== v && recouvrement(b, boiteDe(w, out[w.cle]))) &&
+      !obstacles.some((x) => recouvrement(b, x)) &&
+      !points.some(([X, Y]) => X > b.x - 6 && X < b.x + b.l + 6 && Y > b.y - 6 && Y < b.y + b.h + 6) &&
+      !(eviter && partDans(b, eviter))
+    )
+  }
+  for (let tour = 0; tour < 6; tour++) {
+    let change = false
+    for (const v of libres) {
+      const avant = gene(v, out[v.cle])
+      if (!avant) continue
+      // A finer search for a crossing than for a line in the way.
+      const pas = avant >= 1000 ? 12 : 24
+      let gain = 0
+      let long = Infinity
+      let faire: (() => void) | null = null
+      const proposer = (g: number, l: number, f: () => void) => {
+        if (g > gain || (g === gain && g > 0 && l < long)) [gain, long, faire] = [g, l, f]
+      }
+      for (let y = v.h / 2 + 8; y <= feuille.h - v.h / 2 - 22; y += pas)
+        for (let x = v.l / 2 + 8; x <= feuille.l - v.l / 2 - 8; x += pas) {
+          const d = { dx: x - v.X, dy: y - v.Y }
+          if (place(v, d)) proposer(avant - gene(v, d), longueur(d), () => (out[v.cle] = d))
+        }
+      for (const w of libres) {
+        if (w === v || !memeTaille(v, w)) continue
+        const [dv, dw] = echange(v, w)
+        const entre = (a: Decalage, b: Decalage) => {
+          const [ta, tb] = [traitDe(v, a), traitDe(w, b)]
+          return (croise(ta, tb) ? 1000 : 0) + (passeSous(ta, boiteDe(w, b)) ? 1 : 0) + (passeSous(tb, boiteDe(v, a)) ? 1 : 0)
+        }
+        const g = gene(v, out[v.cle], w) + gene(w, out[w.cle], v) + entre(out[v.cle], out[w.cle]) - gene(v, dv, w) - gene(w, dw, v) - entre(dv, dw)
+        proposer(g, longueur(dv), () => {
+          out[v.cle] = dv
+          out[w.cle] = dw
+        })
+      }
+      if (faire) {
+        ;(faire as () => void)()
+        change = true
+      }
+    }
+    if (!change) break
+  }
+  return out
 }
 
 /**
@@ -206,10 +321,10 @@ export function placerVignettes(
     poses.push(boite(v, mieux))
     traits.push(trait(v, mieux))
   }
-  return out
+  return demeler(vignettes, out, o.fixes, points, obstacles, feuille, eviter)
 }
 
-/** Surface of the charts over one another, the sheet's boxes, its edges or the site: nil when all has found its place. */
+/** Surface of the charts over one another, the sheet's boxes, its edges or the site, and lines that cross: nil when all has found its place. */
 export function defautsPlacement(
   vignettes: { cle: string; X: number; Y: number; l: number; h: number }[],
   decalages: Record<string, Decalage>,
@@ -218,13 +333,14 @@ export function defautsPlacement(
   eviter: [number, number][][],
 ): number {
   const b = vignettes.map((v) => ({ x: v.X + decalages[v.cle].dx - v.l / 2, y: v.Y + decalages[v.cle].dy - v.h / 2, l: v.l, h: v.h }))
-  let s = 0
+  let s = croisements(vignettes, decalages) * 1000
   b.forEach((x, i) => {
     for (let j = 0; j < i; j++) s += recouvrement(x, b[j])
     for (const o of obstacles) s += recouvrement(x, o)
     s += x.l * x.h - recouvrement(x, { x: 0, y: 0, l: feuille.l, h: feuille.h }) + (eviter.length ? partDans(x, eviter) * x.l * x.h : 0)
   })
-  return s < 1 ? 0 : s
+  // Edges that touch by a fraction of a pixel do not count.
+  return s < 10 ? 0 : s
 }
 
 /** Sizes tried when the size is automatic: the largest at which every chart finds its place. */

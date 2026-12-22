@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, test } from 'vitest'
 import { preparerDonnees } from '../modele3d/calcul'
 import { exemple } from '../modele3d/exemple'
-import { cadrer, contour, defautsPlacement, DIMENSIONS_COURBE, grandeurAuto, camembertSvg, carteSvg, courbeSvg, denominateur, domaine, FORMATS, hautRond, lignesDepassement, longueurEchelle, mppPour, placerVignettes, versFeuille, versTerrain, type OptionsCarte } from './carte'
+import { cadrer, contour, croisements, defautsPlacement, DIMENSIONS_COURBE, grandeurAuto, camembertSvg, carteSvg, courbeSvg, denominateur, domaine, FORMATS, hautRond, lignesDepassement, longueurEchelle, mppPour, placerVignettes, versFeuille, versTerrain, type OptionsCarte } from './carte'
 import { camemberts, donneesCarto, facteursParts, famillesParts, groupesAxe, ordreDegradation, parametreParDefaut, principaux, series, type DonneesCarto, type JeuCarto, type ParametreCarto } from './donnees'
 import { lireBss, SUPERPOSITIONS, urlCouche } from './fonds'
 import { isopiezesCarte } from './isopiezes'
@@ -98,6 +98,22 @@ describe('géométrie', () => {
     const k = grandeurAuto(essai)
     expect(essai(k)).toBe(0)
     expect(k).toBeGreaterThan(0.5)
+  })
+  test('les traits de rappel ne se croisent pas, même autour d’un graphique déplacé', () => {
+    // Repeatable pseudo-random sites.
+    let g = 7
+    const alea = () => (g = (g * 16807) % 2147483647) / 2147483647
+    const parcelle: [number, number][] = [[380, 270], [800, 270], [800, 590], [380, 590]]
+    const reste: string[] = []
+    for (let essai = 0; essai < 24; essai++) {
+      const pts = Array.from({ length: 5 + (essai % 4) * 5 }, () => [390 + alea() * 400, 280 + alea() * 300] as [number, number])
+      const v = pts.map(([X, Y], i) => ({ cle: `P${i}`, X, Y, l: 110, h: 70 }))
+      const fixes: Record<string, { dx: number; dy: number }> = essai % 2 ? { P0: { dx: 900 - pts[0][0], dy: 200 - pts[0][1] } } : {}
+      const d = placerVignettes(v, pts, [], FORMATS.paysage, { surPoint: false, fixes, eviter: [parcelle] })
+      if (fixes.P0) expect(d.P0).toEqual(fixes.P0)
+      if (defautsPlacement(v, d, [], FORMATS.paysage, [parcelle])) reste.push(`${essai} : ${croisements(v, d)}`)
+    }
+    expect(reste).toEqual([])
   })
   test('contour des points, faute de parcelle', () => {
     expect(contour([[0, 0], [10, 0], [5, 5], [10, 10], [0, 10]])).toHaveLength(4)
