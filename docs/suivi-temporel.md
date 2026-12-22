@@ -68,16 +68,41 @@ Par série ouvrage × composé, sur la période analysée (`analyse.ts`,
 - demi-vie apparente et horizon d'atteinte de la valeur de référence
   (projection indicative), résultats atypiques.
 
-À l'échelle du réseau : faits marquants classés, déchloration des
-chloroéthènes (parts molaires, chlore moyen, total en moles, blocage au
-stade DCE), piézométrie (battement, lien concentration – niveau, sens
+À l'échelle du réseau : faits marquants classés, par famille de composés
+(dix au plus par niveau), déchloration des chloroéthènes (parts molaires,
+chlore moyen, total en moles, blocage au stade DCE), piézométrie (battement, lien concentration – niveau, sens
 d'écoulement et gradient par campagne quand les cotes NGF et les
-coordonnées sont connues), comparaison amont / aval, plan des ouvrages.
+coordonnées sont connues). La comparaison amont / aval n'a plus de section
+à elle ; elle sert encore aux faits marquants et à la grille.
+
+## Lecture à l'écran
+
+- fichiers chargés repliés, avec le nombre d'avertissements ;
+- matrice des tendances : une ligne par famille, à déplier par composé ;
+  hausse, baisse, stable ou rien, et le dépassement de la valeur de
+  référence en rouge ;
+- fiches par ouvrage : choix de la famille ; tableau des tendances : choix
+  des composés et des ouvrages ;
+- dégradation des COHV : tableau d'ensemble (mélange au début et à la fin de
+  la période, lecture en une phrase), puis le graphique d'un ouvrage au clic ;
+- grille du guide : seuls les points non satisfaits au départ, les autres
+  statuts à la demande.
+
+Ces choix sont enregistrés avec le dossier.
+
+## Pistes pour le programme de surveillance
+
+Adapter, c'est supprimer une famille de composés dans son ensemble ou un
+ouvrage (`pistesSurveillance`). La suppression est envisageable quand rien
+n'est quantifié, ou que les concentrations sont stables ou en baisse et
+toujours sous la valeur de référence, sur 4 campagnes et 2 ans au moins ;
+« à confirmer » quand il manque une valeur de référence ; sinon la famille
+ou l'ouvrage est à conserver, avec la raison. L'ouvrage amont et deux
+ouvrages à l'aval sont toujours conservés.
 
 ## Guide « Évolution et arrêt de la surveillance des eaux souterraines »
 
-Pistes pour le programme de surveillance et grille de lecture des étapes 2
-à 4 du guide BRGM/INERIS (décembre 2022), chaque critère cité avec sa page :
+Grille de lecture des étapes 2 à 4 du guide BRGM/INERIS (décembre 2022), chaque critère cité avec sa page :
 réseau résiduel de 3 ouvrages (5 si le sens d'écoulement varie), ouvrage
 amont et substance au-dessus d'un critère de gestion jamais abandonnés,
 produits de dégradation, physico-chimie, LQ, piézométrie en m NGF, flux
@@ -97,8 +122,8 @@ mêmes à l'écran et dans les exports (`export.ts`) :
 
 - classeur Excel : synthèse et faits marquants, grille du guide 2022,
   tendances de toutes les séries, matrice colorée, chroniques par ouvrage et
-  par composé, graphiques intégrés, piézométrie et écoulement, amont / aval,
-  déchloration, pistes, qualité des données, méthode, données consolidées ;
+  par composé, graphiques intégrés, piézométrie et écoulement,
+  déchloration, pistes, données consolidées ;
 - archive des graphiques en PNG et SVG ;
 - données consolidées seules, rechargeables pour le bilan suivant.
 

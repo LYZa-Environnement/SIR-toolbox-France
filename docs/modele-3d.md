@@ -421,6 +421,23 @@ logements, étages, hauteur) ; tableau des bâtiments (usage, emplacement sur
 le site ou voisin, amont / aval d'après l'écoulement de la dernière
 campagne). Usages à confirmer par la visite du site et de ses abords.
 
+## Cartes 2D du panache
+
+Bouton « Modèle 3D | Cartes 2D du panache » au-dessus de la vue
+(`lib/modele3d/cartes2d.ts`, `components/modele3d/VuePlan.tsx`) :
+
+- une carte par campagne où le composé est analysé, avec la même
+  interpolation, la même emprise de calcul et la même échelle de couleurs que
+  la nappe de concentration de la vue 3D, calculées ensemble dans le Web
+  Worker ;
+- la frise fait défiler les campagnes (Lecture) ; toutes les cartes sont
+  aussi côte à côte, un clic en choisit une ; un clic sur un ouvrage ouvre sa
+  fiche ;
+- isoligne de la valeur de référence, isopièzes et sens d'écoulement de la
+  campagne, parcelles, fond du sol choisi dans Calques ;
+- moins de 3 ouvrages à une campagne : carte signalée comme indicative ;
+- export PNG de la carte affichée ou de toutes les campagnes sur une planche.
+
 ## Vue
 
 - Préréglages : Géologie, Nappe et panache, Sols et gaz, Bâtiments et

@@ -1,8 +1,8 @@
 /**
  * Exports of the time-series reading: the review workbook (summary, trend
  * statistics, coloured matrix, chronicles by well and by compound, charts
- * as images, water levels, upgradient / downgradient, dechlorination,
- * monitoring prompts, data quality, method, consolidated data), the charts
+ * as images, water levels, dechlorination, monitoring prompts,
+ * consolidated data), the charts
  * as an archive (PNG and SVG), and the consolidated data alone — in the
  * history table layout, so it can be loaded again for the next review.
  */
@@ -12,7 +12,7 @@ import { telechargerBlob, telechargerClasseurExcel } from '../fichiers.ts'
 import { LIBELLES_POSITION } from '../resultats/expert/amontAval.ts'
 import { argb, BANDEAU, eclaircir, ETAT } from '../resultats/couleurs.ts'
 import { ecrire, VERT_ENTETE, type Style } from '../resultats/export.ts'
-import { CLASSES, direction, fr, LIBELLES_CENSURE, LIBELLES_PISTE, LIBELLES_STATUT_GRILLE, ORDRE_CLASSES, pTexte, type Analyse, type AnalyseSerie, type NiveauFait } from './analyse.ts'
+import { CLASSES, direction, FAITS_PAR_NIVEAU, faitsParFamille, faitsPrincipaux, fr, LIBELLES_CENSURE, LIBELLES_PISTE, LIBELLES_STATUT_GRILLE, ORDRE_CLASSES, pTexte, type Analyse, type AnalyseSerie, type NiveauFait } from './analyse.ts'
 import { formatDate } from './dates.ts'
 import { figureCompose, figureDegradation, figureEcoulement, figureNiveaux, figureOuvrage, figureSerie } from './figures.ts'
 import { barresSvg, svgEnPng } from './graphique.ts'
@@ -96,7 +96,7 @@ function placerImages(wb: Workbook, ws: Worksheet, r: number, images: Image[]): 
 
 // ---- Sheets -------------------------------------------------------------------------------------
 
-function feuilleSynthese(wb: Workbook, a: Analyse, site: string) {
+function feuilleSynthese(wb: Workbook, a: Analyse, site: string, familles: string[]) {
   const ws = wb.addWorksheet('Synthèse', { views: [{ showGridLines: false }] })
   ws.getColumn(1).width = 14
   ws.getColumn(2).width = 48
@@ -123,9 +123,9 @@ function feuilleSynthese(wb: Workbook, a: Analyse, site: string) {
     r++
   }
   r++
-  r = bandeau(ws, r, 'Faits marquants (du plus important au moins important)', 3)
+  r = bandeau(ws, r, `Faits marquants${familles.length ? ` — ${familles.map((f) => f || 'sans famille').join(', ')}` : ''} (les ${FAITS_PAR_NIVEAU} plus importants de chaque niveau)`, 3)
   entete(ws, r++, ['Niveau', 'Constat', 'Détail'])
-  for (const f of a.faits) {
+  for (const f of faitsPrincipaux(faitsParFamille(a, familles))) {
     const c = COULEUR_NIVEAU[f.niveau]
     ecrire(ws, r, 1, LIBELLE_NIVEAU[f.niveau], { fond: c.fond, couleur: c.texte, gras: true, taille: 9 })
     ecrire(ws, r, 2, f.titre, { gras: true, wrap: true, taille: 9 })
@@ -135,10 +135,10 @@ function feuilleSynthese(wb: Workbook, a: Analyse, site: string) {
   }
   r++
   r = bandeau(ws, r, 'Pistes pour le programme de surveillance (détail : onglet « Pistes surveillance »)', 3)
-  for (const t of ['renforcer', 'maintenir', 'completer', 'alleger', 'retirer'] as const) {
-    const ps = a.pistes.filter((p) => p.type === t)
+  for (const v of ['retirer', 'a-confirmer', 'conserver'] as const) {
+    const ps = a.pistes.filter((p) => p.verdict === v)
     if (!ps.length) continue
-    ecrire(ws, r, 1, LIBELLES_PISTE[t].libelle, { gras: true, couleur: argb(LIBELLES_PISTE[t].couleur), taille: 9 })
+    ecrire(ws, r, 1, LIBELLES_PISTE[v].libelle, { gras: true, couleur: argb(LIBELLES_PISTE[v].couleur), taille: 9, wrap: true })
     ecrire(ws, r, 2, ps.map((p) => p.cible).join(', '), { taille: 9, wrap: true })
     ws.mergeCells(r, 2, r, 3)
     r++
@@ -519,35 +519,20 @@ function feuillePiezo(wb: Workbook, ws: Worksheet, a: Analyse, images: Image[]) 
   placerImages(wb, ws, r, images)
 }
 
-function feuilleAmontAval(ws: Worksheet, a: Analyse) {
-  ws.getColumn(1).width = 14
-  for (let i = 2; i <= 5; i++) ws.getColumn(i).width = 22
-  let r = 1
-  ecrire(ws, r++, 1, 'Amont / aval — maximum de chaque groupe d’ouvrages par campagne', { gras: true, taille: 12, bord: false })
-  if (!a.amontAval.length) {
-    ecrire(ws, r, 1, 'Positions amont / aval non renseignées.', { bord: false })
-    return
-  }
-  r++
-  const v = (p: { valeur: number; inferieur: boolean; ouvrage: string } | null) => (p ? `${p.inferieur ? '<' : ''}${fr(p.valeur)} (${p.ouvrage})` : '–')
-  for (const x of a.amontAval.filter((y) => !y.compose.calcule)) {
-    r = bandeau(ws, r, `${x.compose.nom} (${x.compose.unite}) — quantifié à l'amont à ${Math.round(x.frequenceAmont * 100)} % des campagnes`, 4)
-    entete(ws, r++, ['Campagne', 'Amont', 'Au droit du site', 'Aval'])
-    for (const l of x.campagnes) {
-      ecrire(ws, r, 1, dateExcel(l.campagne.date), { taille: 9, fmt: FMT_DATE })
-      ecrire(ws, r, 2, v(l.amont), { taille: 9 })
-      ecrire(ws, r, 3, v(l.droit), { taille: 9 })
-      ecrire(ws, r, 4, v(l.aval), { taille: 9 })
-      r++
-    }
-    r++
-  }
-}
-
 function feuilleDechloration(wb: Workbook, ws: Worksheet, a: Analyse, images: Image[]) {
   ws.getColumn(1).width = 12
   let r = 1
   ecrire(ws, r++, 1, 'Dégradation des chloroéthènes — concentrations molaires (µmol/l) et parts', { gras: true, taille: 12, bord: false })
+  r++
+  r = bandeau(ws, r, "Vue d'ensemble — moyenne des premières et des dernières campagnes (3 au plus)", 8)
+  entete(ws, r++, ['Ouvrage', 'Total début (µmol/l)', 'Total fin (µmol/l)', 'Cl moyen début', 'Cl moyen fin', 'Lecture'])
+  for (const d of a.degradation) {
+    ecrire(ws, r, 1, d.ouvrage.nom, { taille: 9, gras: true })
+    ;[d.debut.total, d.fin.total, d.debut.chlores, d.fin.chlores].forEach((x, i) => ecrire(ws, r, 2 + i, n3(x, i < 2 ? 3 : 2), { taille: 9 }))
+    ecrire(ws, r, 6, d.bilan.texte, { taille: 9 })
+    ws.mergeCells(r, 6, r, 13)
+    r++
+  }
   for (const d of a.degradation) {
     const n = d.especes.length
     for (let i = 0; i < 2 * n + 3; i++) ws.getColumn(2 + i).width = Math.max(ws.getColumn(2 + i).width ?? 9, 9)
@@ -589,98 +574,29 @@ function feuilleIndicateurs(wb: Workbook, ws: Worksheet, a: Analyse, images: Ima
 }
 
 function feuillePistes(ws: Worksheet, a: Analyse) {
-  ;[22, 12, 26, 90, 60].forEach((l, i) => (ws.getColumn(1 + i).width = l))
+  ;[24, 26, 90, 12, 14].forEach((l, i) => (ws.getColumn(1 + i).width = l))
   let r = 1
   ecrire(ws, r++, 1, 'Pistes pour le programme de surveillance', { gras: true, taille: 12, bord: false })
   r = texte(
     ws,
     r,
-    "Critères simples et explicites appliqués aux résultats de la période ; ils ne remplacent pas le jugement de l'ingénieur ni la démarche du guide BRGM/INERIS « Évolution et arrêt de la surveillance des eaux souterraines » (2022) — état de la source, usages et enjeux en aval, représentativité des ouvrages, prescriptions de l'arrêté préfectoral.",
+    "Adapter le programme, c'est supprimer une famille de composés dans son ensemble ou un ouvrage. À discuter au regard de l'arrêté préfectoral, de l'état de la source et des enjeux en aval (guide BRGM/INERIS « Évolution et arrêt de la surveillance des eaux souterraines », 2022).",
     5,
   )
-  r++
-  entete(ws, r++, ['Proposition', 'Portée', 'Cible', 'Constat et piste', 'Critère appliqué'])
-  for (const p of a.pistes) {
-    ecrire(ws, r, 1, LIBELLES_PISTE[p.type].libelle, { taille: 9, gras: true, couleur: argb(LIBELLES_PISTE[p.type].couleur) })
-    ecrire(ws, r, 2, p.portee === 'compose' ? 'composé' : p.portee === 'ouvrage' ? 'ouvrage' : 'réseau', { taille: 9 })
-    ecrire(ws, r, 3, p.cible, { taille: 9, gras: true })
-    ecrire(ws, r, 4, p.texte, { taille: 9, wrap: true })
-    ecrire(ws, r, 5, p.critere, { taille: 9, wrap: true, couleur: 'FF4F625F' })
-    ws.getRow(r).height = Math.max(15, Math.ceil(p.texte.length / 95) * 12.5)
+  for (const [portee, titre] of [['famille', 'Familles de composés'], ['ouvrage', 'Ouvrages']] as const) {
     r++
-  }
-}
-
-function feuilleQualite(ws: Worksheet, a: Analyse) {
-  ws.getColumn(1).width = 12
-  ws.getColumn(2).width = 130
-  let r = 1
-  ecrire(ws, r++, 1, 'Qualité et comparabilité des données', { gras: true, taille: 12, bord: false })
-  r++
-  for (const n of a.qualite) {
-    const c = n.niveau === 'alerte' ? ETAT.alerte : n.niveau === 'vigilance' ? ETAT.vigilance : { fond: 'FFE9EDF1', texte: 'FF3B4856' }
-    ecrire(ws, r, 1, n.niveau === 'info' ? 'Info' : n.niveau === 'alerte' ? 'Alerte' : 'Vigilance', { taille: 9, fond: c.fond, couleur: c.texte, gras: true })
-    ecrire(ws, r, 2, n.texte, { taille: 9, wrap: true })
-    ws.getRow(r).height = Math.max(15, Math.ceil(n.texte.length / 140) * 12.5)
-    r++
-  }
-}
-
-function feuilleMethode(ws: Worksheet, a: Analyse) {
-  const r0 = a.reglages
-  ws.getColumn(1).width = 150
-  const lignes: [string, boolean][] = [
-    ['Méthode', true],
-    [`Période analysée ${titrePeriode(a)}. Les tableaux et graphiques montrent toute la chronique ; les statistiques portent sur la période et les résultats non écartés.`, false],
-    [
-      `Test de Mann-Kendall (Mann, 1945 ; Kendall, 1975) : statistique S, variance corrigée des ex aequo, p bilatéral — loi exacte de S pour 10 résultats au plus sans ex aequo, approximation normale avec correction de continuité sinon. Test retenu par l'outil HYPE du BRGM (BRGM/RP-63066-FR) et par le guide européen CIS n° 18 sur les tendances des eaux souterraines.`,
-      false,
-    ],
-    [`Pente de Theil-Sen (Theil, 1950 ; Sen, 1968) en unité par an, sur les dates réelles ; intervalle de confiance à ${Math.round((1 - r0.alpha) * 100)} % selon Gilbert (1987).`, false],
-    [
-      `Classes de tendance inspirées de MAROS (AFCEE, 2004) : hausse / baisse significative si p ≤ ${fr(r0.alpha)}, probable si p ≤ ${fr(2 * r0.alpha)} ; sinon stable (coefficient de variation < ${fr(r0.covStable)}) ou sans tendance nette. Test dès ${r0.nMin} résultats ; série signalée comme courte en dessous de ${r0.nRobuste} (minimum de l'outil HYPE).`,
-      false,
-    ],
-    [`Résultats < LQ dans les tests : ${LIBELLES_CENSURE[r0.censure].long}`, false],
-    ['Moyennes et médianes : résultats < LQ comptés à LQ/2 (directive 2009/90/CE, art. 5). Sommes par famille : composés quantifiés seuls.', false],
-    ['Kendall saisonnier (Hirsch, Slack et Smith, 1982) quand hautes et basses eaux comptent au moins 3 résultats chacune ; test de Pettitt (1979) pour un changement de niveau (8 résultats et plus) ; lissage LOWESS (Cleveland, 1979).', false],
-    [
-      "Décroissance du premier ordre : pente de Theil-Sen sur ln C, demi-vie apparente ln 2 / k ; année à laquelle la tendance ajustée atteindrait la valeur de référence (projection indicative, qui suppose le rythme observé maintenu ; l'intervalle reprend celui de la pente).",
-      false,
-    ],
-    ['Résultats atypiques : écart au droit de Theil-Sen ajusté sur log C de plus de 4 écarts-types robustes (MAD) et d’un facteur 3 ; signalés, jamais écartés automatiquement.', false],
-    [
-      `Seuil de vigilance à ${Math.round(r0.vigilance * 100)} % de la valeur de référence : repris de l'arrêté du 17 décembre 2008 (art. 9), qui fixe à 75 % de la norme de qualité ou de la valeur seuil le point de départ de l'inversion d'une tendance à la hausse (directive 2006/118/CE).`,
-      false,
-    ],
-    ['Dégradation des chloroéthènes : parts molaires (PCE, TCE, DCE, chlorure de vinyle) et nombre moyen d’atomes de chlore par campagne, tendance de ce nombre (USEPA, 1998, EPA/600/R-98/128).', false],
-    ['Lien concentration – niveau de la nappe : tau-b de Kendall entre les deux, campagne par campagne (6 paires au moins).', false],
-    [
-      "Niveaux d'eau : niveau statique initial des fiches de prélèvement, ramené en cote NGF par la cote du repère (fiche, tableau des ouvrages ou saisie). Régime d'une campagne non renseigné : hautes eaux si les ouvrages sont en moyenne au-dessus de leur niveau médian, basses eaux sinon (4 relevés au moins par ouvrage), à défaut d'après le mois.",
-      false,
-    ],
-    ["Sans cote NGF du repère, seule la profondeur de l'eau sous le repère est connue : chaque ouvrage se lit seul (battement, tendance, lien avec les concentrations, régime), sans comparaison entre ouvrages ni sens d'écoulement ; les écarts au niveau médian de chaque ouvrage mettent les battements côte à côte.", false],
-    ["Sens d'écoulement : plan ajusté par moindres carrés sur les cotes de la nappe d'au moins trois ouvrages non alignés ; direction de la plus forte pente et gradient, moyenne circulaire des directions sur la période.", false],
-    ["Chlore moyen : nombre moyen d'atomes de chlore des chloroéthènes pondéré par les moles (PCE 4, TCE 3, DCE 2, CV 1, éthène et éthane 0), lu avec la tendance du total en moles (transformation ou dilution) et la composition des trois dernières campagnes (blocage au stade DCE : DCE ≥ 60 % et CV < 10 % des moles ; accumulation de CV : CV ≥ 30 %).", false],
-    ['', false],
-    ['Cadre', true],
-    ['Méthodologie nationale de gestion des sites et sols pollués (MTES, avril 2017) : bilan des résultats de la surveillance, par exemple tous les quatre ans, qui valide la surveillance en place ou propose son évolution.', false],
-    ['NF X31-620-2, prestation globale BQ — bilan quadriennal : interprétation (A270) de l’ensemble des données des quatre dernières années de suivi, mise à jour des enjeux (A300, A310, A320).', false],
-    [
-      'Guides BRGM/INERIS pour le ministère : « Surveillance de la qualité des eaux souterraines appropriée aux installations classées et sites pollués » (déc. 2022) et « Évolution et arrêt de la surveillance des eaux souterraines » (déc. 2022).',
-      false,
-    ],
-    [
-      "Pistes et grille : questions et critères du guide « Évolution et arrêt de la surveillance des eaux souterraines » (2022) — réseau résiduel d'au moins 3 ouvrages dont 1 amont et 2 aval, 5 si le sens d'écoulement varie (p. 12 et 19) ; ouvrage amont jamais abandonné (p. 30) ; substance au-dessus d'un critère de gestion, même stable, jamais abandonnée (p. 9 et 39) ; produits de dégradation, physico-chimie, LQ sous les valeurs de référence (p. 15) ; piézométrie en m NGF (p. 14 et 16) ; augmentation d'amont en aval sur plusieurs campagnes = flux continu (p. 18) ; baisse concomitante d'une nappe basse (p. 17) ; effets rebonds (p. 12 et 17). Ouvrages redondants : tau de Kendall ≥ 0,6 et médianes à un facteur 2 près pour chaque composé quantifié, à confirmer par la cartographie du panache (p. 19 et 46).",
-      false,
-    ],
-    ['Valeurs de comparaison : tableau ERM des valeurs indicatives pour les eaux souterraines (arrêté du 11 janvier 2007 modifié, arrêté du 17 décembre 2008 modifié, valeurs locales), sauf valeur saisie.', false],
-  ]
-  let r = 1
-  for (const [t, titre] of lignes) {
-    ecrire(ws, r, 1, t, titre ? { gras: true, fond: BANDEAU.fond, couleur: BANDEAU.texte } : { taille: 9, wrap: true, bord: false })
-    if (!titre) ws.getRow(r).height = Math.max(13, Math.ceil(t.length / 175) * 12.5)
-    r++
+    r = bandeau(ws, r, titre, 5)
+    entete(ws, r++, [titre === 'Ouvrages' ? 'Ouvrage' : 'Famille', 'Proposition', 'Pourquoi', 'Campagnes', 'Maximum / référence'])
+    for (const p of a.pistes.filter((x) => x.portee === portee)) {
+      const v = LIBELLES_PISTE[p.verdict]
+      ecrire(ws, r, 1, p.cible, { taille: 9, gras: true, wrap: true })
+      ecrire(ws, r, 2, v.libelle, { taille: 9, gras: true, fond: argb(v.fond), couleur: argb(v.couleur) })
+      ecrire(ws, r, 3, p.texte, { taille: 9, wrap: true })
+      ecrire(ws, r, 4, p.campagnes, { taille: 9, h: 'center' })
+      ecrire(ws, r, 5, n3(p.ratioMax, 2), { taille: 9, h: 'center' })
+      ws.getRow(r).height = Math.max(15, Math.ceil(p.texte.length / 95) * 12.5)
+      r++
+    }
   }
 }
 
@@ -813,14 +729,15 @@ function figures(a: Analyse): Figures {
 
 // ---- Workbooks -------------------------------------------------------------------------------------
 
-export async function construireClasseurSuivi(a: Analyse, site: string): Promise<Workbook> {
+/** `familles`: the families chosen for the key facts (none: all). */
+export async function construireClasseurSuivi(a: Analyse, site: string, familles: string[] = []): Promise<Workbook> {
   const { default: ExcelJS } = await import('exceljs')
   const wb = new ExcelJS.Workbook()
   wb.creator = 'SIR Toolbox — suivi temporel'
   const f = figures(a)
   const img = (x: { nom: string; svg: string; largeur: number; hauteur: number }, titre = x.nom) => image(titre, x.svg, x.largeur, x.hauteur)
 
-  feuilleSynthese(wb, a, site)
+  feuilleSynthese(wb, a, site, familles)
   feuilleGrille(wb.addWorksheet('Grille guide 2022', { views: [{ showGridLines: false }] }), a)
   feuilleTendances(wb.addWorksheet('Tendances'), a)
   feuilleMatrice(wb.addWorksheet('Matrice tendances', { views: [{ showGridLines: false }] }), a)
@@ -843,17 +760,14 @@ export async function construireClasseurSuivi(a: Analyse, site: string): Promise
 
   feuilleIndicateurs(wb, wb.addWorksheet('Évolution d’ensemble', { views: [{ showGridLines: false }] }), a, [await img(f.indicateurs, 'Dépassements par campagne')])
   feuillePiezo(wb, wb.addWorksheet('Piézométrie', { views: [{ showGridLines: false }] }), a, [...(f.niveaux ? [await img(f.niveaux)] : []), ...(f.battement ? [await img(f.battement, 'Battement de la nappe — écart au niveau médian de chaque ouvrage')] : []), ...(f.ecoulement ? [await img(f.ecoulement, 'Écoulement de la nappe')] : [])])
-  feuilleAmontAval(wb.addWorksheet('Amont-aval', { views: [{ showGridLines: false }] }), a)
   if (a.degradation.length) feuilleDechloration(wb, wb.addWorksheet('Déchloration', { views: [{ showGridLines: false }] }), a, await Promise.all(f.degradation.map((x) => img(x))))
   feuillePistes(wb.addWorksheet('Pistes surveillance', { views: [{ showGridLines: false }] }), a)
-  feuilleQualite(wb.addWorksheet('Qualité des données', { views: [{ showGridLines: false }] }), a)
-  feuilleMethode(wb.addWorksheet('Méthode', { views: [{ showGridLines: false }] }), a)
   feuillesDonnees(wb, a)
   return wb
 }
 
-export async function telechargerClasseurSuivi(a: Analyse, site: string) {
-  const wb = await construireClasseurSuivi(a, site)
+export async function telechargerClasseurSuivi(a: Analyse, site: string, familles: string[] = []) {
+  const wb = await construireClasseurSuivi(a, site, familles)
   await telechargerClasseurExcel(wb, `${nomFichier(site)} - suivi temporel.xlsx`)
 }
 

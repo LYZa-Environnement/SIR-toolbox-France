@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import type { OptionsSuivi } from '../lib/dossier/sorties'
 import ZoneDepot from '../components/ZoneDepot'
-import { analyser, CLASSES, fr, LIBELLES_CENSURE, REGLAGES_DEFAUT, type Analyse, type AnalyseSerie, type Censure, type Fait, type Reglages } from '../lib/suivi/analyse'
+import { analyser, CLASSES, famillesAnalysees, filtreFamilles, fr, LIBELLES_CENSURE, REGLAGES_DEFAUT, type Analyse, type AnalyseSerie, type Censure, type Fait, type Reglages } from '../lib/suivi/analyse'
 import { formatDate, moisAnnee, regimePropose } from '../lib/suivi/dates'
 import { exemple } from '../lib/suivi/exemple'
 import { telechargerModele } from '../lib/suivi/historique'
@@ -12,9 +12,10 @@ import { LIBELLES_POSITION, type Position } from '../lib/resultats/expert/amontA
 import { LectureImpossible } from '../lib/resultats/parse'
 import { Tuile, Volet, type TeinteVolet } from '../components/resultats/Volet'
 import { Explorateur } from '../components/suivi/Explorateur'
-import { OPTIONS_VUE, type OptionsVue, type Selection } from '../lib/suivi/ui'
-import { AmontAval, Degradation, Faits, GrilleGuide, Indicateurs, Methode, Piezometrie, Pistes, Plan, Qualite } from '../components/suivi/Panneaux'
-import { FichesOuvrages, LegendeClasses, MatriceTendances, TableauTendances } from '../components/suivi/Tendances'
+import { FILTRES_VIDES, OPTIONS_VUE, type Filtres, type OptionsVue, type Selection } from '../lib/suivi/ui'
+import { ChoixFamilles } from '../components/suivi/Choix'
+import { Degradation, Faits, GrilleGuide, Indicateurs, Piezometrie, Pistes } from '../components/suivi/Panneaux'
+import { FichesOuvrages, LegendeMatrice, MatriceTendances, TableauTendances } from '../components/suivi/Tendances'
 import type { PointDossier } from '../lib/dossier/points'
 import { usePointsDossier, useSynchroDossier } from '../lib/dossier/useSynchroDossier'
 import { useTransmission } from '../lib/dossier/useSynchroDossier'
@@ -47,17 +48,16 @@ export default function SuiviTemporel() {
   const [reglagesOuverts, setReglagesOuverts] = useState<Set<string>>(new Set())
   const [selection, setSelection] = useState<Selection>({ mode: 'compose', compose: '', ouvrage: '', ouvrages: [], composes: [] })
   const [options, setOptions] = useState<OptionsVue>(OPTIONS_VUE)
-  const [filtreFamille, setFiltreFamille] = useState('')
-  const [voirSommes, setVoirSommes] = useState(true)
-  const [voirNonQuantifies, setVoirNonQuantifies] = useState(false)
+  const [filtres, setFiltres] = useState<Filtres>(FILTRES_VIDES)
+  const filtrer = (p: Partial<Filtres>) => setFiltres((f) => ({ ...f, ...p }))
   const [titre, setTitre] = useState('')
   const [export_, setExport] = useState<string | null>(null)
   const [erreurExport, setErreurExport] = useState<string | null>(null)
 
   // Kept in the open dossier: the files read and every choice made on them.
   const sauve = useMemo(
-    () => ({ fichiers, campagnes, corrections, reglages, periode, titre, selection, options, filtreFamille, voirSommes, voirNonQuantifies }),
-    [fichiers, campagnes, corrections, reglages, periode, titre, selection, options, filtreFamille, voirSommes, voirNonQuantifies],
+    () => ({ fichiers, campagnes, corrections, reglages, periode, titre, selection, options, filtres }),
+    [fichiers, campagnes, corrections, reglages, periode, titre, selection, options, filtres],
   )
   useSynchroDossier({
     outil: 'suivi-temporel',
@@ -73,9 +73,7 @@ export default function SuiviTemporel() {
       setTitre(d.titre)
       setSelection(d.selection)
       setOptions({ ...OPTIONS_VUE, ...d.options })
-      setFiltreFamille(d.filtreFamille)
-      setVoirSommes(d.voirSommes)
-      setVoirNonQuantifies(d.voirNonQuantifies)
+      setFiltres({ ...FILTRES_VIDES, ...d.filtres })
       setErreurs([])
     },
   })
@@ -271,7 +269,7 @@ export default function SuiviTemporel() {
     setErreurExport(null)
     try {
       const m = await import('../lib/suivi/export')
-      if (type === 'classeur') await m.telechargerClasseurSuivi(analyse, libelleSite)
+      if (type === 'classeur') await m.telechargerClasseurSuivi(analyse, libelleSite, presentes(filtres.faits))
       else if (type === 'graphiques') await m.telechargerGraphiques(analyse, libelleSite)
       else await m.telechargerDonnees(analyse, libelleSite)
     } catch (e) {
@@ -283,24 +281,23 @@ export default function SuiviTemporel() {
 
   // ---- Derived for display -------------------------------------------------------------------------
 
-  const composesMatrice = useMemo(() => {
+  const familles = useMemo(() => (analyse ? famillesAnalysees(analyse) : []), [analyse])
+  /** Families chosen that the files still hold. */
+  const presentes = (choix: string[]) => choix.filter((f) => familles.includes(f))
+
+  const composesFiches = useMemo(() => {
     if (!analyse) return []
-    return analyse.base.composes.filter(
-      (c) =>
-        (!filtreFamille || c.famille === filtreFamille) &&
-        (voirSommes || !c.calcule) &&
-        !c.terrain &&
-        (voirNonQuantifies ? analyse.series.some((s) => s.compose === c && s.n > 0) : analyse.composesQuantifies.includes(c)),
-    )
-  }, [analyse, filtreFamille, voirSommes, voirNonQuantifies])
-  const familles = useMemo(() => (analyse ? [...new Set(analyse.base.composes.filter((c) => !c.terrain).map((c) => c.famille))] : []), [analyse])
+    const garde = filtreFamilles(analyse, filtres.fiches.filter((f) => familles.includes(f)))
+    return analyse.base.composes.filter((c) => !c.terrain && garde(c))
+  }, [analyse, filtres.fiches, familles])
 
   const seriesLabo = analyse ? analyse.series.filter((s) => s.n > 0 && !s.compose.terrain && !s.compose.calcule) : []
   const hausses = seriesLabo.filter((s) => s.classe === 'hausse' || s.classe === 'hausse-probable')
   const baisses = seriesLabo.filter((s) => s.classe === 'baisse' || s.classe === 'baisse-probable')
   const depassements = seriesLabo.filter((s) => (s.ratioDernier ?? 0) > 1)
-  const alertes = analyse?.faits.filter((f) => f.niveau === 'alerte').length ?? 0
+  const suppressions = analyse?.pistes.filter((p) => p.verdict === 'retirer') ?? []
   const sansDate = campagnes.filter((c) => !c.date)
+  const avertis = fichiers.reduce((n, f) => n + f.avertissements.length, 0)
 
   // Files handed by the dossier ("Analyser et exporter").
   useTransmission<OptionsSuivi | null>('suivi-temporel', (t) => {
@@ -361,11 +358,22 @@ export default function SuiviTemporel() {
           ))}
 
           {fichiers.length > 0 && (
-            <div className="card" style={{ marginTop: '1.25rem' }}>
-              <div className="st-entete-carte">
+            <details className="card repli-tableau" style={{ marginTop: '1.25rem' }}>
+              <summary>
                 <strong>
                   {fichiers.length} fichier{fichiers.length > 1 ? 's' : ''} chargé{fichiers.length > 1 ? 's' : ''}
                 </strong>
+                {avertis > 0 && (
+                  <>
+                    {' '}
+                    <span className="st-pastille st-pastille--vigilance">
+                      {avertis} avertissement{avertis > 1 ? 's' : ''}
+                    </span>
+                  </>
+                )}
+                <span className="st-note"> — voir ou retirer</span>
+              </summary>
+              <div className="st-entete-carte">
                 <button type="button" className="btn btn--ghost btn--petit" onClick={toutEffacer}>
                   Tout retirer
                 </button>
@@ -390,7 +398,7 @@ export default function SuiviTemporel() {
                   </li>
                 ))}
               </ul>
-            </div>
+            </details>
           )}
 
           {fichiers.length > 0 && !fichesChargees && !base?.niveaux.length && (
@@ -494,6 +502,13 @@ export default function SuiviTemporel() {
                   </tbody>
                 </table>
               </div>
+              {base && base.notes.length > 0 && (
+                <ul className="st-lecture st-note">
+                  {base.notes.map((n) => (
+                    <li key={n}>{n}</li>
+                  ))}
+                </ul>
+              )}
               </details>
 
               {base && base.campagnes.length > 0 && (
@@ -643,37 +658,21 @@ export default function SuiviTemporel() {
               <Tuile teinte="brique" etat={hausses.length ? 'alerte' : 'ok'} valeur={hausses.length} libelle="séries en hausse" detail={hausses.length ? [...new Set(hausses.map((s) => s.compose.nom))].slice(0, 3).join(', ') : 'aucune hausse détectée'} onClick={() => ouvrir('tableau')} />
               <Tuile teinte="vert" valeur={baisses.length} libelle="séries en baisse" detail={baisses.length ? [...new Set(baisses.map((s) => s.compose.nom))].slice(0, 3).join(', ') : '—'} onClick={() => ouvrir('tableau')} />
               <Tuile teinte="ocre" etat={depassements.length ? 'vigilance' : 'ok'} valeur={depassements.length} libelle="au-dessus de la référence" detail="au dernier prélèvement de chaque série" onClick={() => ouvrir('indicateurs')} />
-              <Tuile teinte="violet" valeur={analyse.pistes.length} libelle="pistes pour la surveillance" detail={`${analyse.pistes.filter((p) => p.type === 'alleger' || p.type === 'retirer').length} d'allègement`} onClick={() => ouvrir('pistes')} />
+              <Tuile teinte="violet" valeur={suppressions.length} libelle="suppressions envisageables" detail={suppressions.length ? suppressions.map((p) => p.cible).slice(0, 3).join(', ') : 'familles ou ouvrages'} onClick={() => ouvrir('pistes')} />
             </div>
 
-            <Volet id="faits" titre="Faits marquants" teinte="brique" ouvert={ouverts.has('faits')} onBasculer={() => basculer('faits')} resume={`${analyse.faits.length} constats, du plus important au moins important`} badges={alertes ? <span className="badge badge--elevee">{alertes} alerte{alertes > 1 ? 's' : ''}</span> : undefined}>
-              <Faits faits={analyse.faits} onChoisir={choisirFait} />
+            <Volet id="faits" titre="Faits marquants" teinte="brique" ouvert={ouverts.has('faits')} onBasculer={() => basculer('faits')} resume="Les plus importants d'abord, par famille de composés">
+              <Faits analyse={analyse} familles={familles} choix={filtres.faits} onChoix={(faits) => filtrer({ faits })} onChoisir={choisirFait} />
             </Volet>
 
-            <Volet id="matrice" titre="Matrice des tendances" teinte="bleu" ouvert={ouverts.has('matrice')} onBasculer={() => basculer('matrice')} resume="Ouvrages × composés : tendance de chaque série et dernier résultat rapporté à la valeur de référence">
-              <div className="st-commandes">
-                <label className="champ">
-                  Famille
-                  <select value={filtreFamille} onChange={(e) => setFiltreFamille(e.target.value)}>
-                    <option value="">toutes</option>
-                    {familles.map((f) => (
-                      <option key={f || '—'} value={f}>
-                        {f || 'sans famille'}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <div className="st-bascules">
-                  <label className="st-coche">
-                    <input type="checkbox" checked={voirSommes} onChange={(e) => setVoirSommes(e.target.checked)} /> sommes calculées
-                  </label>
-                  <label className="st-coche">
-                    <input type="checkbox" checked={voirNonQuantifies} onChange={(e) => setVoirNonQuantifies(e.target.checked)} /> composés jamais quantifiés
-                  </label>
-                </div>
-              </div>
-              <LegendeClasses comptes={analyse.comptes} />
-              <MatriceTendances analyse={analyse} composes={composesMatrice} onChoisir={choisirSerie} />
+            <Volet id="matrice" titre="Matrice des tendances" teinte="bleu" ouvert={ouverts.has('matrice')} onBasculer={() => basculer('matrice')} resume="Ce qui monte, ce qui baisse et ce qui dépasse, par famille et par ouvrage">
+              <ChoixFamilles familles={familles} choix={filtres.matrice} onChoix={(matrice) => filtrer({ matrice })} />
+              <LegendeMatrice />
+              <MatriceTendances analyse={analyse} familles={presentes(filtres.matrice).length ? familles.filter((f) => filtres.matrice.includes(f)) : familles} complete={filtres.matriceComplete} onChoisir={choisirSerie} />
+              <label className="st-coche">
+                <input type="checkbox" checked={filtres.matriceComplete} onChange={(e) => filtrer({ matriceComplete: e.target.checked })} /> afficher aussi les composés sans tendance ni dépassement
+              </label>
+              <p className="st-note">Cliquez une famille pour voir ses composés, une case pour ouvrir la série.</p>
             </Volet>
 
             <Volet id="explorateur" titre="Chroniques" teinte="vert" ouvert={ouverts.has('explorateur')} onBasculer={() => basculer('explorateur')} resume="Un composé sur tous les ouvrages, les composés d'un ouvrage, ou une série en détail avec toutes ses statistiques">
@@ -681,11 +680,19 @@ export default function SuiviTemporel() {
             </Volet>
 
             <Volet id="fiches" titre="Fiches par ouvrage" teinte="ardoise" ouvert={ouverts.has('fiches')} onBasculer={() => basculer('fiches')} resume="Les composés quantifiés de chaque ouvrage, leur courbe et leur tendance">
-              <FichesOuvrages analyse={analyse} composes={analyse.base.composes.filter((c) => !c.terrain && (voirSommes || !c.calcule))} onChoisir={choisirSerie} />
+              <ChoixFamilles familles={familles} choix={filtres.fiches} onChoix={(fiches) => filtrer({ fiches })} />
+              <FichesOuvrages analyse={analyse} composes={composesFiches} onChoisir={choisirSerie} />
             </Volet>
 
             <Volet id="tableau" titre="Tableau des tendances" teinte="bleu" ouvert={ouverts.has('tableau')} onBasculer={() => basculer('tableau')} resume="Toutes les séries et leurs statistiques, triables">
-              <TableauTendances analyse={analyse} onChoisir={choisirSerie} />
+              <TableauTendances
+                analyse={analyse}
+                composes={filtres.tableauComposes}
+                ouvrages={filtres.tableauOuvrages}
+                onComposes={(tableauComposes) => filtrer({ tableauComposes })}
+                onOuvrages={(tableauOuvrages) => filtrer({ tableauOuvrages })}
+                onChoisir={choisirSerie}
+              />
             </Volet>
 
             <Volet id="indicateurs" titre="Évolution d'ensemble" teinte="ocre" ouvert={ouverts.has('indicateurs')} onBasculer={() => basculer('indicateurs')} resume="Dépassements de la valeur de référence campagne par campagne">
@@ -693,7 +700,7 @@ export default function SuiviTemporel() {
             </Volet>
 
             {analyse.degradation.length > 0 && (
-              <Volet id="degradation" titre="Dégradation des solvants chlorés" teinte="violet" ouvert={ouverts.has('degradation')} onBasculer={() => basculer('degradation')} resume={`Parts molaires des chloroéthènes au fil des campagnes · ${analyse.degradation.length} ouvrage(s)`}>
+              <Volet id="degradation" titre="Dégradation des solvants chlorés" teinte="violet" ouvert={ouverts.has('degradation')} onBasculer={() => basculer('degradation')} resume={`Vue d'ensemble de ${analyse.degradation.length} ouvrage${analyse.degradation.length > 1 ? 's' : ''}, puis le graphique de chacun`}>
                 <Degradation analyse={analyse} />
               </Volet>
             )}
@@ -702,36 +709,19 @@ export default function SuiviTemporel() {
               <Piezometrie analyse={analyse} />
             </Volet>
 
-            <Volet id="amontaval" titre="Amont / aval" teinte="ocre" ouvert={ouverts.has('amontaval')} onBasculer={() => basculer('amontaval')} resume="Le maximum à l'amont, au droit du site et à l'aval, campagne par campagne">
-              <AmontAval analyse={analyse} />
-            </Volet>
-
-            <Volet id="plan" titre="Plan des ouvrages" teinte="vert" ouvert={ouverts.has('plan')} onBasculer={() => basculer('plan')} resume={analyse.ouvrages.filter((o) => o.x !== null).length >= 2 ? 'Tendance et dernier résultat à la position de chaque ouvrage' : 'coordonnées à saisir (étape 3)'}>
-              <Plan analyse={analyse} />
-            </Volet>
-
-            <Volet id="pistes" titre="Pistes pour le programme de surveillance" teinte="violet" ouvert={ouverts.has('pistes')} onBasculer={() => basculer('pistes')} resume="Renforcer, maintenir, compléter, alléger — avec le critère appliqué">
+            <Volet id="pistes" titre="Pistes pour le programme de surveillance" teinte="violet" ouvert={ouverts.has('pistes')} onBasculer={() => basculer('pistes')} resume="Familles de composés et ouvrages dont la suppression peut se discuter">
               <Pistes analyse={analyse} />
             </Volet>
 
             <Volet
               id="grille"
-              titre="Grille du guide « Évolution et arrêt de la surveillance » (2022)"
+              titre="Grille du guide : évolution et arrêt"
               teinte="vert"
               ouvert={ouverts.has('grille')}
               onBasculer={() => basculer('grille')}
-              resume={`${analyse.grille.filter((g) => g.statut === 'ok').length} points satisfaits, ${analyse.grille.filter((g) => g.statut === 'partiel' || g.statut === 'non').length} à compléter, ${analyse.grille.filter((g) => g.statut === 'a-verifier').length} à vérifier dans le dossier`}
-              badges={analyse.grille.some((g) => g.statut === 'non') ? <span className="badge badge--elevee">{analyse.grille.filter((g) => g.statut === 'non').length} non satisfait(s)</span> : undefined}
+              resume={`BRGM/INERIS 2022 · ${analyse.grille.filter((g) => g.statut === 'non').length} point(s) non satisfait(s) sur ${analyse.grille.length}`}
             >
               <GrilleGuide analyse={analyse} />
-            </Volet>
-
-            <Volet id="qualite" titre="Qualité et comparabilité des données" teinte="ardoise" ouvert={ouverts.has('qualite')} onBasculer={() => basculer('qualite')} resume={`${analyse.qualite.filter((q) => q.niveau !== 'info').length} point(s) d'attention`}>
-              <Qualite analyse={analyse} />
-            </Volet>
-
-            <Volet id="methode" titre="Méthode et références" teinte="ardoise" ouvert={ouverts.has('methode')} onBasculer={() => basculer('methode')} resume="Tests statistiques, conventions et textes de référence">
-              <Methode analyse={analyse} />
             </Volet>
 
             <h2 className="etape">
@@ -747,7 +737,7 @@ export default function SuiviTemporel() {
                 teinte="bleu"
                 titre="Classeur du bilan"
                 nom={`${libelleSite} - suivi temporel.xlsx`}
-                description="Synthèse et faits marquants, tendances de toutes les séries (Mann-Kendall, Sen, Pettitt, demi-vie), matrice colorée, chroniques par ouvrage et par composé, graphiques intégrés, piézométrie, amont / aval, pistes de surveillance, qualité des données, méthode, données consolidées."
+                description="Synthèse et faits marquants, tendances de toutes les séries (Mann-Kendall, Sen, Pettitt, demi-vie), matrice colorée, chroniques par ouvrage et par composé, graphiques intégrés, piézométrie, déchloration, pistes de surveillance, données consolidées. Les faits marquants reprennent les familles choisies plus haut."
                 enCours={export_ === 'classeur'}
                 desactive={!!export_}
                 onTelecharger={() => void exporter('classeur')}
@@ -815,7 +805,7 @@ function TableOuvrages({
     <>
       <p className="st-note">
         Les échantillons sont rattachés aux ouvrages par leur nom (« PZ 01 », « pz-1 » et « Pz1 » sont un même ouvrage). Un ouvrage renommé d'une campagne à l'autre se rattache à
-        l'autre nom ; un ouvrage écarté sort de l'analyse. La position (amont, au droit, aval) sert à la comparaison amont / aval et à l'ordre des tableaux : elle est proposée d'après
+        l'autre nom ; un ouvrage écarté sort de l'analyse. La position (amont, au droit, aval) sert aux pistes de surveillance, à la grille du guide et à l'ordre des tableaux : elle est proposée d'après
         le nom ou la cote de la nappe, à vérifier sur la carte piézométrique.
       </p>
       <div className="tableau-defile">

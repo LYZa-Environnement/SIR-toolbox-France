@@ -13,6 +13,8 @@ import type { Methode } from './krigeage'
 import type { CoucheTexte, Representation, SaisiePoint } from './modele'
 
 export interface Reglages {
+  /** The model in three dimensions, or the plume in plan at every campaign. */
+  affichage: '3d' | '2d'
   couches: Couches
   fond: FondSol
   opaciteSol: number
@@ -94,6 +96,7 @@ export const COUCHES_DEFAUT: Couches = {
 }
 
 export const REGLAGES_DEFAUT: Reglages = {
+  affichage: '3d',
   couches: COUCHES_DEFAUT,
   fond: 'aucun',
   opaciteSol: 0.45,

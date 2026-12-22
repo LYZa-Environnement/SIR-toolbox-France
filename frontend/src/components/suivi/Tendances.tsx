@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { Fragment, useMemo, useState } from 'react'
 import { CLASSES, fr, frAnnee, frPente, ORDRE_CLASSES, pTexte, type Analyse, type AnalyseSerie, type Classe } from '../../lib/suivi/analyse'
 import { sparkline } from '../../lib/suivi/graphique'
 import { infoSerie } from '../../lib/suivi/ui'
@@ -6,6 +6,7 @@ import type { Compose } from '../../lib/suivi/modele'
 import { LIBELLES_POSITION } from '../../lib/resultats/expert/amontAval'
 import { useTri } from '../../lib/tri'
 import { EnTete } from '../Tri'
+import { ChoixMultiple } from './Choix'
 
 export function BadgeClasse({ classe, court = false }: { classe: Classe; court?: boolean }) {
   const k = CLASSES[classe]
@@ -18,89 +19,136 @@ export function BadgeClasse({ classe, court = false }: { classe: Classe; court?:
 
 const ratioCourt = (r: number | null) => (r === null || r === 0 ? '' : r >= 100 ? `×${Math.round(r)}` : `×${fr(r, 2)}`)
 
-/** Wells in columns, compounds in rows: the trend of each series at a glance. */
-export function MatriceTendances({ analyse, composes, onChoisir }: { analyse: Analyse; composes: Compose[]; onChoisir: (s: AnalyseSerie) => void }) {
-  const familles: { famille: string; composes: Compose[] }[] = []
-  for (const c of composes) {
-    const f = familles.find((x) => x.famille === c.famille)
-    if (f) f.composes.push(c)
-    else familles.push({ famille: c.famille, composes: [c] })
+/** The matrix tells four things only: rising, falling, neither, never quantified. */
+const SENS = {
+  hausse: { symbole: '▲', libelle: 'hausse', classe: 'st-mx--hausse' },
+  baisse: { symbole: '▼', libelle: 'baisse', classe: 'st-mx--baisse' },
+  neutre: { symbole: '•', libelle: 'stable ou sans tendance', classe: 'st-mx--neutre' },
+  rien: { symbole: '', libelle: 'jamais quantifié ou non analysé', classe: 'st-mx--rien' },
+} as const
+type Sens = keyof typeof SENS
+
+function sensDe(s: AnalyseSerie | undefined): Sens {
+  if (!s || !s.nQ) return 'rien'
+  if (s.classe === 'hausse' || s.classe === 'hausse-probable') return 'hausse'
+  if (s.classe === 'baisse' || s.classe === 'baisse-probable') return 'baisse'
+  return 'neutre'
+}
+const depasseRef = (s: AnalyseSerie | undefined) => (s?.ratioDernier ?? 0) > 1
+
+/**
+ * Wells in columns, families in rows: how many compounds rise or fall, and
+ * where the reference value is exceeded. A family opens on its compounds —
+ * those that rise, fall or exceed, unless `complete`.
+ */
+export function MatriceTendances({ analyse, familles, complete, onChoisir }: { analyse: Analyse; familles: string[]; complete: boolean; onChoisir: (s: AnalyseSerie) => void }) {
+  const [depliees, setDepliees] = useState<Set<string>>(new Set())
+  const seule = familles.length === 1
+  const basculer = (f: string) => {
+    const suite = new Set(depliees)
+    if (suite.has(f)) suite.delete(f)
+    else suite.add(f)
+    setDepliees(suite)
   }
-  const largeur = analyse.ouvrages.length + 1
+  const serie = (o: { cle: string }, c: Compose) => analyse.parCle.get(`${o.cle}|${c.cle}`)
+  const quantifies = analyse.composesQuantifies.filter((c) => !c.terrain && !c.calcule)
+  const lignes = familles.map((f) => {
+    const composes = quantifies.filter((c) => c.famille === f)
+    const marquants = composes.filter((c) => analyse.ouvrages.some((o) => depasseRef(serie(o, c)) || ['hausse', 'baisse'].includes(sensDe(serie(o, c)))))
+    return { famille: f, composes, visibles: complete ? composes : marquants }
+  })
   return (
-    <div className="tableau-defile">
-      <table className="st-matrice">
+    <div className="tableau-defile st-mx__cadre">
+      <table className="st-mx">
         <thead>
           <tr>
-            <th scope="col">Composé</th>
+            <th scope="col">Famille, composé</th>
             {analyse.ouvrages.map((o) => (
-              <th key={o.cle} scope="col" title={LIBELLES_POSITION[o.position]}>
+              <th key={o.cle} scope="col">
                 {o.nom}
-                <span className="st-matrice__pos">{o.position === 'autre' ? '' : LIBELLES_POSITION[o.position]}</span>
+                <span className="st-mx__sous">{o.position === 'autre' ? '' : LIBELLES_POSITION[o.position]}</span>
               </th>
             ))}
           </tr>
         </thead>
         <tbody>
-          {familles.map((f) => (
-            <FamilleLignes key={f.famille || '—'} famille={f.famille} composes={f.composes} analyse={analyse} largeur={largeur} onChoisir={onChoisir} />
-          ))}
+          {lignes.map(({ famille, composes, visibles }) => {
+            const ouverte = seule || depliees.has(famille)
+            return (
+              <Fragment key={famille || '—'}>
+                <tr className="st-mx__famille">
+                  <th scope="row">
+                    <button type="button" aria-expanded={ouverte} disabled={seule || !visibles.length} onClick={() => basculer(famille)}>
+                      <span aria-hidden="true">{visibles.length ? (ouverte ? '▾' : '▸') : ''}</span> {famille || 'Sans famille'}
+                    </button>
+                    <span className="st-mx__sous">
+                      {composes.length ? `${composes.length} composé${composes.length > 1 ? 's' : ''} quantifié${composes.length > 1 ? 's' : ''}` : 'jamais quantifiée'}
+                      {ouverte && visibles.length < composes.length ? `, ${visibles.length} affiché${visibles.length > 1 ? 's' : ''}` : ''}
+                    </span>
+                  </th>
+                  {analyse.ouvrages.map((o) => {
+                    const ss = composes.map((c) => serie(o, c)).filter((s): s is AnalyseSerie => !!s && s.nQ > 0)
+                    const n = (k: Sens) => ss.filter((s) => sensDe(s) === k).length
+                    const [h, b] = [n('hausse'), n('baisse')]
+                    const k: Sens = h ? 'hausse' : b ? 'baisse' : ss.length ? 'neutre' : 'rien'
+                    const dep = ss.filter(depasseRef)
+                    return (
+                      <td
+                        key={o.cle}
+                        className={SENS[k].classe}
+                        title={ss.length ? `${o.nom} · ${famille}\n${h} en hausse, ${b} en baisse, ${ss.length - h - b} sans tendance${dep.length ? `\nAu-dessus de la référence : ${dep.map((s) => s.compose.nom).join(', ')}` : ''}` : `${o.nom} · ${famille} : ${SENS.rien.libelle}`}
+                      >
+                        {h > 0 && <span className="st-mx__hausse">▲ {h}</span>}
+                        {b > 0 && <span className="st-mx__baisse">▼ {b}</span>}
+                        {k === 'neutre' && SENS.neutre.symbole}
+                        {dep.length > 0 && <span className="st-mx__depasse">{dep.length} &gt; réf.</span>}
+                      </td>
+                    )
+                  })}
+                </tr>
+                {ouverte &&
+                  visibles.map((c) => {
+                    const ref = analyse.references.get(c.cle)
+                    return (
+                      <tr key={c.cle}>
+                        <th scope="row" title={ref ? `Valeur de référence : ${fr(ref.valeur)} ${c.unite}` : 'Sans valeur de référence'}>
+                          {c.nom}
+                        </th>
+                        {analyse.ouvrages.map((o) => {
+                          const s = serie(o, c)
+                          const k = sensDe(s)
+                          if (!s || k === 'rien') return <td key={o.cle} className={SENS.rien.classe} title={`${o.nom} · ${c.nom} : ${s?.n ? 'jamais quantifié' : 'non analysé'}`} />
+                          return (
+                            <td key={o.cle} className={SENS[k].classe}>
+                              <button type="button" onClick={() => onChoisir(s)} title={infoSerie(s)} aria-label={`${o.nom}, ${c.nom} : ${SENS[k].libelle}`}>
+                                {SENS[k].symbole}
+                                {depasseRef(s) && <span className="st-mx__depasse">{ratioCourt(s.ratioDernier)}</span>}
+                              </button>
+                            </td>
+                          )
+                        })}
+                      </tr>
+                    )
+                  })}
+              </Fragment>
+            )
+          })}
         </tbody>
       </table>
     </div>
   )
 }
 
-function FamilleLignes({ famille, composes, analyse, largeur, onChoisir }: { famille: string; composes: Compose[]; analyse: Analyse; largeur: number; onChoisir: (s: AnalyseSerie) => void }) {
-  return (
-    <>
-      {famille && (
-        <tr className="st-matrice__famille">
-          <td colSpan={largeur}>{famille}</td>
-        </tr>
-      )}
-      {composes.map((c) => {
-        const ref = analyse.references.get(c.cle)
-        return (
-          <tr key={c.cle}>
-            <th scope="row">
-              {c.nom}
-              <span className="st-matrice__ref">{ref ? `réf. ${fr(ref.valeur)} ${c.unite}` : c.unite}</span>
-            </th>
-            {analyse.ouvrages.map((o) => {
-              const s = analyse.parCle.get(`${o.cle}|${c.cle}`)
-              if (!s || !s.n) return <td key={o.cle} className="st-matrice__vide" title="non analysé sur la période" />
-              const k = CLASSES[s.classe]
-              const depasse = s.ratioDernier !== null && s.ratioDernier > 1
-              return (
-                <td key={o.cle} className={`st-matrice__case${depasse ? ' st-matrice__case--depasse' : ''}`} style={{ background: k.fond, color: k.texte }}>
-                  <button type="button" onClick={() => onChoisir(s)} title={infoSerie(s)}>
-                    <span className="st-matrice__symbole" style={{ color: k.couleur }}>
-                      {k.symbole}
-                    </span>
-                    <span className="st-matrice__ratio">{depasse || (s.ratioDernier ?? 0) >= analyse.reglages.vigilance ? ratioCourt(s.ratioDernier) : ''}</span>
-                  </button>
-                </td>
-              )
-            })}
-          </tr>
-        )
-      })}
-    </>
-  )
-}
-
-export function LegendeClasses({ comptes }: { comptes?: Record<Classe, number> }) {
+export function LegendeMatrice() {
   return (
     <div className="st-legende">
-      {ORDRE_CLASSES.map((c) => (
-        <span key={c} className="st-legende__item">
-          <BadgeClasse classe={c} court />
-          {comptes && <span className="st-legende__n">{comptes[c]}</span>}
+      {(['hausse', 'baisse', 'neutre', 'rien'] as Sens[]).map((k) => (
+        <span key={k} className="st-legende__item">
+          <span className={`st-mx__exemple ${SENS[k].classe}`}>{SENS[k].symbole}</span> {SENS[k].libelle}
         </span>
       ))}
       <span className="st-legende__item">
-        <span className="st-matrice__exemple-depasse" /> dernier résultat au-dessus de la valeur de référence (×n : rapport à la valeur)
+        <span className="st-mx__depasse">×3</span> dernier résultat : 3 fois la valeur de référence
       </span>
     </div>
   )
@@ -165,13 +213,36 @@ export function FichesOuvrages({ analyse, composes, onChoisir }: { analyse: Anal
 }
 
 /** Every series with its statistics, sortable, filtered by class. */
-export function TableauTendances({ analyse, onChoisir }: { analyse: Analyse; onChoisir: (s: AnalyseSerie) => void }) {
+export function TableauTendances({
+  analyse,
+  composes,
+  ouvrages,
+  onComposes,
+  onOuvrages,
+  onChoisir,
+}: {
+  analyse: Analyse
+  /** Compounds and wells chosen (empty: all). */
+  composes: string[]
+  ouvrages: string[]
+  onComposes: (c: string[]) => void
+  onOuvrages: (o: string[]) => void
+  onChoisir: (s: AnalyseSerie) => void
+}) {
   const [classes, setClasses] = useState<Set<Classe>>(new Set(ORDRE_CLASSES.filter((c) => c !== 'non-quantifie' && c !== 'insuffisant')))
   const [terrain, setTerrain] = useState(false)
-  const lignes = useMemo(
-    () => analyse.series.filter((s) => s.n > 0 && classes.has(s.classe) && (terrain || !s.compose.terrain)),
-    [analyse, classes, terrain],
+  const optionsComposes = useMemo(
+    () => analyse.base.composes.filter((c) => (terrain || !c.terrain) && analyse.series.some((s) => s.compose === c && s.n > 0)).map((c) => ({ cle: c.cle, nom: c.nom, groupe: c.famille })),
+    [analyse, terrain],
   )
+  const optionsOuvrages = useMemo(() => analyse.ouvrages.map((o) => ({ cle: o.cle, nom: o.nom })), [analyse])
+  // Everything chosen but the trend class, for the counts of the class buttons. A choice gone with its file no longer filters.
+  const choisies = useMemo(() => {
+    const cs = composes.filter((c) => optionsComposes.some((o) => o.cle === c))
+    const os = ouvrages.filter((o) => optionsOuvrages.some((x) => x.cle === o))
+    return analyse.series.filter((s) => s.n > 0 && (terrain || !s.compose.terrain) && (!cs.length || cs.includes(s.compose.cle)) && (!os.length || os.includes(s.ouvrage.cle)))
+  }, [analyse, composes, ouvrages, optionsComposes, optionsOuvrages, terrain])
+  const lignes = useMemo(() => choisies.filter((s) => classes.has(s.classe)), [choisies, classes])
   const { tries, tri, trier } = useTri(
     lignes,
     {
@@ -197,10 +268,14 @@ export function TableauTendances({ analyse, onChoisir }: { analyse: Analyse; onC
   }
   return (
     <>
+      <div className="st-commandes">
+        <ChoixMultiple libelle="Composés" tous="Tous" options={optionsComposes} choix={composes} onChoix={onComposes} />
+        <ChoixMultiple libelle="Ouvrages" tous="Tous" options={optionsOuvrages} choix={ouvrages} onChoix={onOuvrages} />
+      </div>
       <div className="st-filtres">
         {ORDRE_CLASSES.map((c) => (
           <button key={c} type="button" className={`st-filtre${classes.has(c) ? ' st-filtre--actif' : ''}`} onClick={() => basculer(c)} aria-pressed={classes.has(c)}>
-            <BadgeClasse classe={c} court /> {analyse.comptes[c]}
+            <BadgeClasse classe={c} court /> {choisies.filter((s) => s.classe === c).length}
           </button>
         ))}
         <label className="st-coche">

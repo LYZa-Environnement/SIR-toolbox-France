@@ -234,30 +234,6 @@ export function figureDegradation(a: Analyse, i: number, largeur?: number): stri
   })
 }
 
-/** Wells at their coordinates for a compound: trend class, last result over the reference. */
-export function figurePlan(a: Analyse, c: Compose, largeur?: number): { svg: string; cibles: { x: number; y: number; nom: string }[] } | null {
-  const ovs = a.ouvrages.filter((o) => o.x !== null && o.y !== null)
-  if (ovs.length < 2) return null
-  return planSvg({
-    titre: `${c.nom} — tendance et dernier résultat`,
-    largeur,
-    fleche: a.ecoulement ? { azimut: a.ecoulement.azimutMoyen, libelle: `écoulement ${direction(a.ecoulement.azimutMoyen)}` } : null,
-    points: ovs.map((o) => {
-      const s = a.parCle.get(`${o.cle}|${c.cle}`)
-      const d = s?.derniere
-      return {
-        nom: o.nom,
-        x: o.x!,
-        y: o.y!,
-        classe: s && s.n ? s.classe : null,
-        ratio: s?.ratioDernier ?? null,
-        position: o.position,
-        libelle: d ? `${d.inferieur ? '<' : ''}${fr(d.valeur)} ${c.unite}` : 'non analysé',
-      }
-    }),
-  })
-}
-
 export const tDate = (iso: string) => anneeDecimale(iso)
 
 /** Wells at their coordinates with their median head, and the mean flow direction. */

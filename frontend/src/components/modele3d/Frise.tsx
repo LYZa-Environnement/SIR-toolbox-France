@@ -17,8 +17,9 @@ interface Props {
   index: number
   surIndex: (i: number) => void
   /** Date compared with the one shown (index), or null. */
-  comparaison: number | null
-  surComparaison: (i: number | null) => void
+  comparaison?: number | null
+  /** Absent: no comparison offered. */
+  surComparaison?: (i: number | null) => void
   /** A mark under some dates (by step id), with its legend: the plume delineated or not at each campaign. */
   marques?: { parEtape: Record<string, { couleur: string; titre: string }>; legende: { couleur: string; libelle: string }[] } | null
 }
@@ -31,7 +32,7 @@ const COULEURS = { HE: '#2f6f9f', BE: '#b8701f', aucun: '#6b7a78' }
  * water in ochre. Previous / next, a reading that steps through them, and a
  * second date to compare with.
  */
-export default function Frise({ etapes, index, surIndex, comparaison, surComparaison, marques = null }: Props) {
+export default function Frise({ etapes, index, surIndex, comparaison = null, surComparaison, marques = null }: Props) {
   const [lecture, setLecture] = useState(false)
   // Drawn at its real width: marks and years keep their size on a phone.
   const [largeur, setLargeur] = useState(1000)
@@ -97,7 +98,7 @@ export default function Frise({ etapes, index, surIndex, comparaison, surCompara
         <button type="button" className="btn btn--ghost btn--petit" onClick={() => surIndex(n - 1)} disabled={i >= n - 1} aria-label="Dernière date">
           ⏭
         </button>
-        {n > 1 && (
+        {n > 1 && surComparaison && (
           <label className="st-coche m3d-frise__comparer">
             <input type="checkbox" checked={comparaison !== null} onChange={(ev) => surComparaison(ev.target.checked ? (i > 0 ? i - 1 : Math.min(1, n - 1)) : null)} />
             Comparer avec
