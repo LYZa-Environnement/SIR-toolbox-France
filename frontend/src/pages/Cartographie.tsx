@@ -364,6 +364,7 @@ export default function Cartographie() {
   const bssEnEchec = etatCouches.bss === false
   const legende = useMemo<LigneLegende[]>(() => {
     if (!avecLegende) return []
+    const avecVc = (p: (typeof parametres)[number]) => `${p.nom}${p.reference ? ` – VC ${nombre(p.reference.valeur)} ${p.unite}` : ' – sans VC'}`
     const l: LigneLegende[] = []
     if (mode === 'courbes' && parametre) {
       const toutes = points.flatMap((p) => mesures.get(p.cle) ?? [])
@@ -371,7 +372,7 @@ export default function Cartographie() {
       const depasse = toutes.some((m) => !m.inferieur && m.valeur > (refs.get(m.parametre)?.valeur ?? Infinity))
       const neutre = plusieurs
       if (plusieurs)
-        for (const { parametre: p, couleur } of suivis) l.push({ type: 'serie', couleur, texte: `${p.nom}${p.reference ? ` – VC ${nombre(p.reference.valeur)} ${p.unite}` : ' – sans VC'}` })
+        for (const { parametre: p, couleur } of suivis) l.push({ type: 'serie', couleur, texte: avecVc(p) })
       if (forme === 'boites') {
         l.push({ type: 'symbole', symbole: 'boite', neutre, texte: `${plusieurs ? 'Par' : `${parametre.nom}, ${parametre.unite}, par`} année : la boîte contient la moitié centrale des mesures, le trait épais est la médiane, les moustaches vont du minimum au maximum` })
         const peu = [...courbes.values()].some((m) => suivis.some((t) => boitesParAnnee(m.filter((x) => x.parametre === t.parametre.cle)).some((b) => b.mesures.length < 5)))
@@ -394,7 +395,10 @@ export default function Cartographie() {
       }
       if (matrice === 'sol') l.push({ type: 'texte', texte: 'Sols : valeur la plus forte sur la profondeur.' })
     } else if (mode === 'camemberts') {
-      for (const t of tranches) if (facteurs.get(t.parametre.cle) !== null) l.push({ type: 'part', couleur: t.couleur, texte: t.parametre.nom })
+      for (const t of tranches) if (facteurs.get(t.parametre.cle) !== null) l.push({ type: 'part', couleur: t.couleur, texte: avecVc(t.parametre) })
+      const sources = [...new Set(tranches.flatMap((t) => (facteurs.get(t.parametre.cle) !== null && t.parametre.reference ? [t.parametre.reference.source] : [])))]
+      if (sources.length) l.push({ type: 'texte', texte: 'VC : valeur de comparaison. Sources :' })
+      for (const texte of sources) l.push({ type: 'texte', texte })
       if (vignettes.length && points.some((p) => parts.get(p.cle)?.parts.some((x) => x.depasse))) {
         l.push({ type: 'symbole', symbole: 'anneau', texte: 'Au moins un composé dépasse sa valeur de comparaison (VC)' })
       }
@@ -850,7 +854,6 @@ export default function Cartographie() {
                   <div className="cart-coches">
                     {coche('Croix du nord', reglages.nord, (v) => regler('nord', v))}
                     {coche('Échelle', reglages.echelle, (v) => regler('echelle', v))}
-                    {coche('Légende', reglages.legende, (v) => regler('legende', v))}
                   </div>
                   <p className="st-note">Points affichés</p>
                   <div className="cart-coches cart-coches--longue">
@@ -882,6 +885,7 @@ export default function Cartographie() {
                     </span>
                     <input type="range" min={0.4} max={1.6} step={0.05} value={taille} onChange={(e) => regler('grandeur', Number(e.target.value))} />
                   </label>
+                  {coche('Afficher la légende', reglages.legende, (v) => regler('legende', v))}
                   <button type="button" className="btn btn--ghost btn--petit" disabled={grandeur === null} onClick={() => regler('grandeur', null)}>
                     Taille auto
                   </button>
